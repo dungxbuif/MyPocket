@@ -5,6 +5,7 @@ from typing import Any, Protocol
 
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
+from .wakeup import notify_jobs
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,7 +35,10 @@ class PostgresTelegramJobQueue:
                 "VALUES (%s,%s,%s,%s) ON CONFLICT(adapter_id,update_id) DO NOTHING RETURNING id",
                 (adapter_id, owner_id, update_id, Jsonb(payload)),
             )
-            return await result.fetchone() is not None
+            inserted = await result.fetchone() is not None
+            if inserted:
+                await notify_jobs(conn)
+            return inserted
 
     async def lease(self, worker_id: str, limit: int = 10) -> list[TelegramJob]:
         async with self.pool.connection() as conn:

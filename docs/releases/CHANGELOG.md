@@ -10,6 +10,17 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased — Event-driven assistant runtime, 2026-11-11
+
+- Replace the assistant worker's fixed 30-second sleep with transactional
+  PostgreSQL `LISTEN/NOTIFY` wake-up and a bounded recovery scan.
+- Preserve native finance tool call/result pairing, suppress repeated reads in
+  one turn and finalize from already fetched data when the call budget is hit.
+- Add context-budget compaction with checkpoint summaries and a retained recent
+  tail while keeping the complete PostgreSQL transcript and owner memory
+  separate.
+- Add best-effort Telegram typing heartbeat and explicit context/runtime config.
+
 ## Unreleased — External Finance Assistant and Telegram adapters, 2026-11-10
 
 - Add a private Python/FastAPI service using LangGraph, LangMem and PostgreSQL

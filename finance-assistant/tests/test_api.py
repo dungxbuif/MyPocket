@@ -339,7 +339,7 @@ def test_model_tool_loop_stops_after_three_execution_rounds(tmp_path) -> None:
         conversation_id="main", channel_id="app", platform_message_id="m1", text="loop",
     ), delegated_credential="mpa_ephemeral"))
 
-    assert tools.calls == 3
+    assert tools.calls == 1
     assert "giới hạn" in response.text.lower()
 
 

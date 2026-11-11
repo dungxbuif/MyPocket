@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     database_url_file: Path | None = None
     public_base_url: str = ""
     max_context_messages: int = Field(default=30, ge=4, le=100)
+    context_budget_tokens: int = Field(default=16000, ge=1024, le=100000)
     memory_recall_limit: int = Field(default=5, ge=1, le=20)
 
     @model_validator(mode="after")

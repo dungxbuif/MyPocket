@@ -74,3 +74,18 @@ financial data.
 
 The service's own OpenAPI document is available on its private network at
 `/openapi.json`; it is not an alternative public authentication surface.
+
+## Runtime behavior
+
+The webhook response only acknowledges durable enqueue. A PostgreSQL
+`NOTIFY` on `finance_assistant_jobs` wakes the worker immediately; a five-second
+reconciliation scan recovers missed notifications and expired leases. The
+conversation transcript remains complete in PostgreSQL. LangGraph compacts old
+turns into checkpoint summary state when the configured context budget is near
+capacity and retains a recent tail. Summaries are reference data and never
+replace fresh ledger reads or trusted memory.
+
+Tool continuation uses native call/result pairs and suppresses identical
+read-only calls within one turn. Telegram sends best-effort `typing` actions
+while a turn is running. These progress actions are not durable business
+events and do not alter retry or idempotency behavior.

@@ -56,6 +56,7 @@ def build_app(settings: Settings | None = None) -> FastAPI:
                     memory,
                     _model(settings),
                     max_context_messages=settings.max_context_messages,
+                    context_budget_tokens=settings.context_budget_tokens,
                     checkpointer=checkpointer,
                     store=store,
                 )

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import time
 import uuid
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -20,6 +22,9 @@ from .run_jobs import AssistantRunJob, AssistantRunQueue, PostgresAssistantRunQu
 from .telegram_adapter import TelegramAdapter
 from .telegram_jobs import PostgresTelegramJobQueue
 from .workspace import WorkspaceProjector
+from .wakeup import dispatch_loop, listen_jobs
+
+logger = logging.getLogger(__name__)
 
 
 async def process_assistant_run(
@@ -60,6 +65,7 @@ async def process_assistant_run(
 
 
 async def run_once() -> int:
+    started = time.monotonic()
     settings = get_settings()
     api_key = settings.model_api_key.get_secret_value()
     if not api_key:
@@ -87,6 +93,7 @@ async def run_once() -> int:
                     memory,
                     OpenAICompatibleModel(chat_model),
                     max_context_messages=settings.max_context_messages,
+                    context_budget_tokens=settings.context_budget_tokens,
                     checkpointer=checkpointer,
                     store=store,
                     finance_context=LiveFinanceContext(mypocket, credentials),
@@ -126,14 +133,16 @@ async def run_once() -> int:
     finally:
         await mypocket.close()
         await persistence.close()
+    logger.info("assistant_worker_cycle processed=%d duration_ms=%d", processed, int((time.monotonic() - started) * 1000))
     return processed
 
 
 async def main() -> None:
     await migrate()
-    while True:
-        await run_once()
-        await asyncio.sleep(30)
+    wake = asyncio.Event()
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(listen_jobs(get_settings().database_url, wake))
+        tasks.create_task(dispatch_loop(run_once, wake))
 
 
 if __name__ == "__main__":

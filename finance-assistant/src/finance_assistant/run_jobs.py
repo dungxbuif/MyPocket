@@ -188,6 +188,8 @@ class PostgresAssistantRunQueue:
                 )
                 inserted = await result.fetchone()
                 if inserted:
+                    from .wakeup import notify_jobs
+                    await notify_jobs(conn)
                     return payload
                 await conn.execute("DELETE FROM agent_runs WHERE id=%s AND owner_id=%s", (run_id, owner_id))
                 existing_result = await conn.execute(

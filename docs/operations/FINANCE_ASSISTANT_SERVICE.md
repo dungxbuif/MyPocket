@@ -55,6 +55,27 @@ including all model and finance-tool rounds, and remains below the five-minute
 queue lease. A deadline returns a safe completed message instead of allowing a
 second worker to reclaim still-running work.
 
+Interactive dispatch uses PostgreSQL `NOTIFY` after a durable app or Telegram
+job insert. The worker listens on `finance_assistant_jobs`, drains ready jobs,
+and performs a five-second recovery scan for reconnects, expired leases and
+notifications missed while disconnected. PostgreSQL rows remain authoritative;
+the notification contains no owner, credential or financial data. The worker
+does not use a fixed 30-second sleep.
+
+`FINANCE_ASSISTANT_CONTEXT_BUDGET_TOKENS` (default `16000`) controls the
+conservative UTF-8 budget for the active LangGraph context. When pressure is
+reached, older completed turns are summarized into checkpoint state and recent
+turns are retained. PostgreSQL conversation history remains complete and is
+the audit source. The summary is historical reference data; it cannot replace
+fresh MyPocket ledger reads or trusted owner memory. `MAX_CONTEXT_MESSAGES`
+remains a secondary retained-tail bound.
+
+The model tool loop preserves native tool-call/result pairing, suppresses an
+identical read request within a turn, bounds read results and asks for a final
+answer from already fetched data when the execution budget is exhausted.
+Telegram sends best-effort `typing` actions during model execution; action
+failure never retries or changes the durable business job.
+
 ## Backup and restore
 
 Back up the assistant PostgreSQL database with the normal database class and

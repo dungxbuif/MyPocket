@@ -16,6 +16,16 @@ shared_fields:
 updated: 2026-11-11
 ---
 
+## Finance Assistant runtime reliability — 2026-11-11
+
+| Behavior | Proof | Result |
+|---|---|---|
+| Event-driven wake-up and recovery loop | `finance-assistant/tests/test_runtime_reliability.py`, worker startup test | PASS locally; PostgreSQL listener integration pending container routing |
+| Native tool result pairing and repeated-read guard | `rtk .venv/bin/pytest -q` | PASS: 65 passed |
+| Context compaction and summary retention | runtime reliability regression tests | PASS locally; real provider summary quality remains E2E gate |
+| Telegram typing cleanup | mocked Bot API cancellation regression | PASS locally |
+| Production latency and Telegram E2E | protected app/ops release and live bot | PENDING release |
+
 ## External Finance Assistant — 2026-11-11
 
 | Check | Result |

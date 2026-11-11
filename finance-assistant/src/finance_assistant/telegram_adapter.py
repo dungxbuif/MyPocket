@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
 from typing import Any
 
 import httpx
@@ -14,6 +17,28 @@ class TelegramAdapter:
     def __init__(self, runtime: AgentRuntime, pairings: PairingRegistry) -> None:
         self.runtime = runtime
         self.pairings = pairings
+
+    @asynccontextmanager
+    async def typing(self, bot_token: str, chat_id: int, *, interval: float = 4):
+        async def heartbeat():
+            async with httpx.AsyncClient(timeout=3) as client:
+                while True:
+                    try:
+                        response = await client.post(
+                            f"https://api.telegram.org/bot{bot_token}/sendChatAction",
+                            json={"chat_id": chat_id, "action": "typing"},
+                        )
+                        response.raise_for_status()
+                    except httpx.HTTPError:
+                        logging.getLogger(__name__).debug("telegram_typing_unavailable")
+                    await asyncio.sleep(interval)
+        task = asyncio.create_task(heartbeat())
+        try:
+            yield
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
     @staticmethod
     def channel_id(adapter_id: str) -> str:
@@ -46,10 +71,11 @@ class TelegramAdapter:
         if binding is None or binding.owner_id != owner_id or not text:
             await self.send(bot_token, chat["id"], "Hãy kết nối Telegram từ ứng dụng MyPocket trước.")
             return None
-        response = await self.runtime.run_turn(
-            binding.owner_id,
-            TurnRequest(channel_id=self.channel_id(adapter_id), conversation_id=str(chat["id"]), platform_message_id=update_id, text=text),
-        )
+        async with self.typing(bot_token, chat["id"]):
+            response = await self.runtime.run_turn(
+                binding.owner_id,
+                TurnRequest(channel_id=self.channel_id(adapter_id), conversation_id=str(chat["id"]), platform_message_id=update_id, text=text),
+            )
         await self.send(bot_token, chat["id"], self.render(response))
         return response
 
