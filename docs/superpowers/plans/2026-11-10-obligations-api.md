@@ -33,8 +33,8 @@
 **Files:**
 - Create: `backend/internal/entity/obligation.go`
 - Create: `backend/internal/repository/obligation.go`
-- Create: `backend/migrations/000051_obligations.up.sql`
-- Create: `backend/migrations/000051_obligations.down.sql`
+- Create: `backend/migrations/000054_obligations.up.sql`
+- Create: `backend/migrations/000054_obligations.down.sql`
 - Test: `backend/internal/entity/obligation_test.go`
 
 **Interfaces:**
