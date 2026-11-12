@@ -65,3 +65,31 @@ async def test_uuid_adapters_produce_valid_distinct_channel_scopes() -> None:
     assert len(channels) == 2
     assert len(set(channels)) == 2
     assert all(channel.startswith("telegram-") and len(channel) <= 40 for channel in channels)
+
+
+@pytest.mark.asyncio
+async def test_paired_photo_gets_media_support_message_instead_of_pairing_error() -> None:
+    runtime = RecordingRuntime()
+    pairings = PairingRegistry()
+    telegram = RecordingTelegramAdapter(runtime, pairings)
+    adapter_id = "adapter-a"
+    code = await pairings.issue("owner-a", adapter_id)
+    await pairings.redeem(code, telegram_user_id=42, telegram_chat_id=99)
+
+    payload = update(1, 42, 99, "")
+    payload["message"]["photo"] = [{"file_id": "photo-file", "width": 100, "height": 100}]
+    await telegram.handle_update(
+        payload,
+        adapter_id=adapter_id,
+        owner_id="owner-a",
+        bot_token="test-token",
+    )
+
+    assert telegram.sent == [
+        (
+            "test-token",
+            99,
+            "Mình đã nhận ảnh, nhưng bot Telegram hiện chưa hỗ trợ đọc ảnh. Hãy gửi nội dung dạng chữ hoặc dùng ứng dụng MyPocket để phân tích ảnh.",
+        )
+    ]
+    assert runtime.requests == []

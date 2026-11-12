@@ -68,8 +68,22 @@ class TelegramAdapter:
             await self.send(bot_token, chat["id"], "Đã kết nối Telegram với MyPocket.")
             return None
         binding = await self.pairings.resolve(sender["id"], adapter_id)
-        if binding is None or binding.owner_id != owner_id or not text:
+        if binding is None or binding.owner_id != owner_id:
             await self.send(bot_token, chat["id"], "Hãy kết nối Telegram từ ứng dụng MyPocket trước.")
+            return None
+        has_image = bool(message.get("photo")) or (
+            isinstance(message.get("document"), dict)
+            and str(message["document"].get("mime_type", "")).lower().startswith("image/")
+        )
+        if has_image:
+            await self.send(
+                bot_token,
+                chat["id"],
+                "Mình đã nhận ảnh, nhưng bot Telegram hiện chưa hỗ trợ đọc ảnh. Hãy gửi nội dung dạng chữ hoặc dùng ứng dụng MyPocket để phân tích ảnh.",
+            )
+            return None
+        if not text:
+            await self.send(bot_token, chat["id"], "Hãy gửi nội dung dạng chữ để mình xử lý.")
             return None
         async with self.typing(bot_token, chat["id"]):
             response = await self.runtime.run_turn(

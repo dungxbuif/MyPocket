@@ -76,6 +76,12 @@ answer from already fetched data when the execution budget is exhausted.
 Telegram sends best-effort `typing` actions during model execution; action
 failure never retries or changes the durable business job.
 
+Telegram media behavior: photo and image-document updates are recognized after
+pairing and receive an explicit unsupported-media response. They must not be
+classified as an unpaired chat merely because Telegram omits `message.text`.
+Image understanding remains an application capability to add separately; the
+native MyPocket assistant is the current path for image analysis.
+
 ## Backup and restore
 
 Back up the assistant PostgreSQL database with the normal database class and
