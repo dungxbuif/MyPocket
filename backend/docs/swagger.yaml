@@ -739,6 +739,41 @@ definitions:
       title:
         type: string
     type: object
+  entity.Obligation:
+    properties:
+      counterparty:
+        type: string
+      created_at:
+        type: string
+      direction:
+        $ref: '#/definitions/entity.ObligationDirection'
+      due_on:
+        $ref: '#/definitions/entity.CalendarDate'
+      id:
+        type: string
+      note:
+        type: string
+      owner_id:
+        type: string
+      principal_amount:
+        type: integer
+      remaining_amount:
+        type: integer
+      repaid_amount:
+        type: integer
+      updated_at:
+        type: string
+      version:
+        type: integer
+    type: object
+  entity.ObligationDirection:
+    enum:
+    - borrowed
+    - lent
+    type: string
+    x-enum-varnames:
+    - ObligationBorrowed
+    - ObligationLent
   entity.PortfolioAsset:
     properties:
       created_at:
@@ -1780,6 +1815,33 @@ definitions:
     properties:
       note:
         type: string
+    type: object
+  httpapi.obligationInput:
+    properties:
+      counterparty:
+        type: string
+      direction:
+        $ref: '#/definitions/entity.ObligationDirection'
+      due_on:
+        type: string
+      expected_version:
+        type: integer
+      note:
+        type: string
+      principal_amount:
+        type: integer
+    required:
+    - counterparty
+    - direction
+    - due_on
+    - principal_amount
+    type: object
+  httpapi.obligationVersionInput:
+    properties:
+      expected_version:
+        type: integer
+    required:
+    - expected_version
     type: object
   httpapi.portfolioAssetInput:
     properties:
@@ -4478,6 +4540,155 @@ paths:
       summary: Revoke an iOS push token owned by the authenticated user
       tags:
       - Notifications
+  /api/v1/obligations:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/entity.Obligation'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: List active borrowing and lending obligations
+      tags:
+      - Obligations
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Obligation
+        in: body
+        name: obligation
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.obligationInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/entity.Obligation'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Create a borrowing or lending obligation
+      tags:
+      - Obligations
+  /api/v1/obligations/{id}:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Obligation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Obligation fields and expected version
+        in: body
+        name: obligation
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.obligationInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/entity.Obligation'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Replace obligation fields using optimistic concurrency
+      tags:
+      - Obligations
+  /api/v1/obligations/{id}/archive:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Obligation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Expected version
+        in: body
+        name: version
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.obligationVersionInput'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Archive an obligation using optimistic concurrency
+      tags:
+      - Obligations
+  /api/v1/obligations/{id}/repayments/{transaction_id}:
+    post:
+      parameters:
+      - description: Obligation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Transaction ID
+        in: path
+        name: transaction_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/entity.Obligation'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Link one existing transaction as a principal repayment
+      tags:
+      - Obligations
   /api/v1/portfolio/assets:
     get:
       produces:

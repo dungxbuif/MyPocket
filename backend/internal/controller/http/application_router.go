@@ -10,34 +10,35 @@ import (
 // in the executable. Empty service values still register their routes so route
 // contract verification never depends on a live database or provider.
 type ApplicationHandlers struct {
-	Auth          *AuthHandler
-	Profile       *ProfileHandler
-	Home          *HomeHandler
-	Category      *CategoryHandler
-	Wallet        *WalletHandler
-	Transaction   *TransactionHandler
-	Middleware    *AuthMiddleware
-	Notification  *NotificationHandler
-	APIKey        *APIKeyHandler
-	Budget        *BudgetHandler
-	BudgetSeries  *BudgetSeriesHandler
-	BudgetReport  *BudgetReportHandler
-	Savings       *SavingsReportHandler
-	Jar           *JarHandler
-	Month         *MonthHandler
-	Recurring     *RecurringHandler
-	Credit        *CreditHandler
-	Travel        *TravelHandler
-	Portfolio     *PortfolioHandler
-	AssetMarket   *AssetMarketHandler
-	Insider       *InsiderHandler
-	MonthlyReport *MonthlyReportHandler
+	Auth           *AuthHandler
+	Profile        *ProfileHandler
+	Home           *HomeHandler
+	Category       *CategoryHandler
+	Wallet         *WalletHandler
+	Transaction    *TransactionHandler
+	Middleware     *AuthMiddleware
+	Notification   *NotificationHandler
+	APIKey         *APIKeyHandler
+	Budget         *BudgetHandler
+	BudgetSeries   *BudgetSeriesHandler
+	BudgetReport   *BudgetReportHandler
+	Savings        *SavingsReportHandler
+	Jar            *JarHandler
+	Month          *MonthHandler
+	Recurring      *RecurringHandler
+	Credit         *CreditHandler
+	Travel         *TravelHandler
+	Obligation     *ObligationHandler
+	Portfolio      *PortfolioHandler
+	AssetMarket    *AssetMarketHandler
+	Insider        *InsiderHandler
+	MonthlyReport  *MonthlyReportHandler
 	ReportAnalysis *ReportAnalysisHandler
-	AIEntry       *AIEntryHandler
-	Advisor       *AdvisorHandler
-	Feedback      *FeedbackHandler
-	Changelog     *ChangelogHandler
-	FeedbackAgent *FeedbackAgentMiddleware
+	AIEntry        *AIEntryHandler
+	Advisor        *AdvisorHandler
+	Feedback       *FeedbackHandler
+	Changelog      *ChangelogHandler
+	FeedbackAgent  *FeedbackAgentMiddleware
 }
 
 type ApplicationRouterOptions struct {
@@ -66,6 +67,7 @@ func NewApplicationRouter(handlers ApplicationHandlers, options ApplicationRoute
 	r.RegisterRecurringRoutes(applicationHandler(handlers.Recurring))
 	r.RegisterCreditRoutes(applicationHandler(handlers.Credit))
 	r.RegisterTravelRoutes(applicationHandler(handlers.Travel))
+	r.RegisterObligationRoutes(applicationHandler(handlers.Obligation))
 	r.RegisterPortfolioRoutes(applicationHandler(handlers.Portfolio))
 	r.RegisterAssetMarketRoutes(applicationHandler(handlers.AssetMarket))
 	r.RegisterInsiderRoutes(applicationHandler(handlers.Insider))
