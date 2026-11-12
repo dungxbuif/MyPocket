@@ -13,8 +13,25 @@ ai_fields:
 shared_fields:
   - matrix_rows
   - validation_status
-updated: 2026-11-07
+updated: 2026-11-10
 ---
+
+## Borrowing/lending obligations API — 2026-11-10
+
+| Check | Result |
+| --- | --- |
+| Domain RED→GREEN | PASS: missing obligation types failed compilation; final focused run 9 tests |
+| Migration | PASS: disposable PostgreSQL migrated through `000054`, clean forward apply |
+| Repository behavior | PASS: race-enabled PostgreSQL tests cover owner isolation, CAS, idempotent link, direction, special rows, reuse and overpayment |
+| REST/OpenAPI | PASS: five authenticated routes registered and documented; handler tests cover auth, validation, envelopes, not-found and conflict |
+| MCP | PASS: RED on missing five tools/count mismatch; controller suite 324 tests with 121 owner operations and 19 exclusions |
+| Full backend regression | PASS: `TEST_DATABASE_URL=<disposable PostgreSQL> go test ./... -count=1`; all 20 packages green, including real migration/repository tests |
+| Static analysis | PASS: `go vet ./...` reported no issues |
+| Migration preflight | PASS: read-only rollout preflight requires ordered schema through `000054`; no production migration was run |
+| Diff hygiene | PASS: `git diff --check` |
+| Native/web UI | NOT IMPLEMENTED in this backend slice |
+| Production migration/deploy | NOT RUN; source candidate only |
+
 
 ## MCP owner API parity — 2026-11-07
 

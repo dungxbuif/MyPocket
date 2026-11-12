@@ -238,6 +238,19 @@ Credit wallets use a separate debt ledger. `POST /api/v1/credit/wallets/{wallet_
 
 Travel Mode is an owner-scoped event dimension, not a fourth wallet type. `GET/POST/PATCH/DELETE /api/v1/travel/events`, `POST /api/v1/travel/events/{id}/activate`, and `POST /api/v1/travel/events/{id}/deactivate` manage events with at most one active event per owner. Ordinary income/expense creation auto-links the active event when no explicit event is supplied unless auto_link_travel=false; recurring, transfer, adjustment and AI approval paths do not auto-link. `PATCH /api/v1/transactions/{id}/travel` links or clears one ordinary transaction. Deleting an event clears links without deleting transactions or changing report inclusion. See [Travel Mode page contract](../design/pages/travel/README.md) and [implementation plan](../superpowers/plans/2026-10-01-travel-mode.md).
 
+Personal borrowing/lending is a separate owner-scoped obligation ledger, not a
+credit-wallet balance and not a `debt` category inferred from ordinary rows.
+`GET/POST /api/v1/obligations`, `PATCH /api/v1/obligations/{id}`, and
+`POST /api/v1/obligations/{id}/archive` manage `borrowed`/`lent` principal,
+counterparty, due date, note and optimistic `version`. Updates and archive take
+`expected_version`. `POST /api/v1/obligations/{id}/repayments/{transaction_id}`
+idempotently links one existing ordinary transaction: borrowed debt requires an
+expense, lent debt requires income, and transfer/credit/adjustment rows or an
+overpayment are rejected. Linking never rewrites the transaction or its report
+inclusion. List results derive `repaid_amount` and `remaining_amount` from live
+linked transactions. Interest/report/hũ classification remains a separate open
+business rule.
+
 2026-09-21 ownership correction: system category wallet applicability is read/replaced within the authenticated owner's wallets. Changing a shared category's selection preserves other owners' assignments. AI catalog and confirmation use the same scope.
 
 ## Account timezone and calendar dates — Stage v1 baseline
@@ -315,6 +328,7 @@ Document HTTP endpoints, RPC methods, events, CLI commands, or any other public 
 | `/api/v1/credit/wallets/{id}/payments` | HTTP REST | JWT or owner API key | implemented; automated backend checks | Atomic payment pair from a non-credit source wallet; both rows are excluded from reports. |
 | `/api/v1/credit/wallets/{id}/statement` | HTTP REST | JWT or owner API key | implemented; automated backend checks | Owner-scoped credit statement with debt balance and available limit. |
 | `/api/v1/travel/events` | HTTP REST | JWT or owner API key | implemented; automated backend checks | Owner-scoped event CRUD with one active event; deleting an event clears transaction links without deleting ledger rows. |
+| `/api/v1/obligations` and `/api/v1/obligations/{id}/...` | HTTP REST / MCP | JWT or owner API key | implemented locally; production rollout and native UI pending | Owner-scoped borrowing/lending CRUD, CAS archive and idempotent principal-repayment links. MCP exposes five matching `obligations.*` tools. |
 | `/api/v1/transactions/{id}/travel` | HTTP REST | JWT or owner API key | implemented; automated backend checks | Link or clear one ordinary income/expense transaction; transfers, adjustments and credit rows are rejected. |
 | `/api/v1/portfolio/*` | HTTP REST | JWT or owner API key | implemented; unit/API contract checks | Owner-scoped assets, metadata rename, append-only buy/sell trades, weighted-average positions and optional manual valuation. Portfolio rows never mutate wallet/report ledger. |
 | `/api/v1/reports/insider` | HTTP REST | JWT or full-owner API key | implemented; unit/API contract checks | Deterministic Money Insider summary for an account-local month: report-included totals, previous-period comparison, average/day, zero-safe spending/income ratio, top three categories and top five expenses. Optional owner wallet/category filters. |

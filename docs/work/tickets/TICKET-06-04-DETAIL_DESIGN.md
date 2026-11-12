@@ -49,7 +49,7 @@ Khôi phục nghiệp vụ vay/cho vay đã có trong implementation cũ thành 
 
 `obligations`:
 
-- `id uuid`, `owner_id uuid`
+- `id text` (UUID do ứng dụng tạo), `owner_id text`
 - `direction text check (borrowed, lent)`
 - `principal_amount bigint > 0`
 - `counterparty text non-empty`

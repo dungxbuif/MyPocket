@@ -49,12 +49,14 @@ referenced user data; restore from a database backup is the recovery path.
 | `000038` | Adds optimistic portfolio asset versions and immutable trade correction revisions. | Additive; original trades remain unchanged, corrections are owner-scoped and replayed from the full history. |
 | `000039` | Adds durable owner-scoped APNs delivery hand-off rows. | Additive; deduped route payloads only, no provider call or token exposure. |
 | `000040` | Adds optimistic-lock versions to ordinary transactions and personal categories. | Additive; existing rows default to version `1`; stale writes fail closed with a conflict. |
+| `000054` | Adds owner-scoped borrowing/lending obligations and principal-repayment links. | Additive tables and indexes only; existing transactions are not rewritten. Composite owner foreign keys and one-debt-per-transaction uniqueness reject cross-owner or duplicate links. |
 
 The dedicated native fixture database on local55434 is verified version `32`, `dirty=false`;
 the stage-v1 baseline and later additive migrations own the complete schema.
 
-The current unreleased candidate must advance a version-34 production database
-through `000035` → `000036` → `000037` → `000038` → `000039` → `000040` in order.
+Production is recorded at migration `000053`; the obligations candidate advances
+it to `000054` after a validated backup. Earlier environments must still apply
+every ordered migration without skipping.
 The API image must be compatible with the schema before the worker is enabled.
 Validate a custom
 format backup and a clean migration version (`dirty=false`) before the change;

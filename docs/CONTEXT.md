@@ -19,18 +19,29 @@ shared_fields:
   - active_phase
   - active_ticket
   - active_bug
-updated: 2026-11-07
+updated: 2026-11-10
 ---
 
-## MCP owner API parity — implemented locally, 2026-11-07
+## Borrowing/lending obligations — backend in review, 2026-11-10
 
-MCP now exposes all 116 authenticated owner operations available to a valid JWT
+[TICKET-06-04](work/tickets/TICKET-06-04-vay-cho-vay.md) now has an
+owner-scoped obligation schema/repository, five REST/OpenAPI routes and five MCP
+tools. Principal repayment links are idempotent, direction-checked,
+owner-isolated and version-safe; list results derive repaid/remaining amounts.
+The MCP owner inventory grows from 116 to 121. Native UI, Assistant proposal
+flow, interest/report/hũ semantics, production migration and release remain
+open; do not present the backend slice as the full ticket.
+
+## MCP owner API parity baseline — implemented locally, 2026-11-07
+
+At this baseline MCP exposed 116 authenticated owner operations available to a valid JWT
 or `mpk_` API key. The catalog added the 15 previously omitted report, advisor
 entry/action, and portfolio catalog operations, plus `transactions.list.jar_id`
 and report snapshot query fields. Non-owner credential, public, service-token,
 and transport routes remain excluded (19 exclusions). Focused MCP, route,
 OpenAPI, and JWT/API-key middleware gates passed 155 tests; commit `bbfe275`.
-This is source-only evidence: no production image, deployment, route exposure,
+The 2026-11-10 obligation slice above supersedes the tool count to 121. This
+baseline was source-only evidence: no production image, deployment, route exposure,
 or authenticated production probe has run yet. See the [detail design](work/tickets/MCP-API-PARITY-OWNER-COVERAGE-20261107-DETAIL_DESIGN.md)
 and [MCP contract](ai/mcp-api-parity.md).
 

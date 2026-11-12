@@ -10,6 +10,19 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased — Borrowing and lending obligations, 2026-11-10
+
+- Add an owner-scoped obligation ledger for borrowed/lent principal,
+  counterparty, due date, notes, derived repaid/remaining amounts and
+  optimistic version updates/archive.
+- Link existing ordinary transactions as principal repayments without changing
+  their amount, wallet, category, jar or report inclusion; reject wrong
+  direction, special ledger rows, reuse and overpayment.
+- Publish five authenticated REST/OpenAPI routes and five matching MCP tools;
+  the owner catalog now contains 121 operations. Migration `000054` is additive.
+- This is a source candidate. Native UI, Assistant proposal flow, interest/report
+  classification and production release remain open.
+
 ## Unreleased — MCP owner API parity, 2026-11-07
 
 - Expose all 116 authenticated owner operations through MCP with the same owner

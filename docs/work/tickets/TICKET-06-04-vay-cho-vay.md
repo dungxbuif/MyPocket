@@ -1,7 +1,7 @@
 ---
 artifact_type: ticket
 id: TICKET-06-04
-status: in_progress
+status: in_review
 owner: human
 parent: TICKET-06
 trace:
@@ -23,8 +23,8 @@ Ghi đối tác, gốc, chiều vay/cho vay, hạn và các lần giải ngân/t
 
 ## Tiêu chí nghiệm thu
 
-- [ ] Xem khoản còn phải thu/trả theo đối tác và hạn.
-- [ ] Mỗi lần thanh toán liên kết với khoản nợ và cập nhật gốc còn lại.
+- [x] Xem khoản còn phải thu/trả theo đối tác và hạn qua API/MCP.
+- [x] Mỗi lần thanh toán liên kết với khoản nợ và cập nhật gốc còn lại.
 - [ ] Tiền gốc và lãi được phân biệt trong hoạt động và báo cáo.
 
 ## Cần chốt
@@ -43,3 +43,11 @@ Phân loại thu hồi gốc/tiền vay khi tính tổng thu thực tế của h
 ## Phê duyệt
 
 Owner yêu cầu “làm luôn” ngày 2026-11-10 sau khi xác nhận module cũ tồn tại nhưng chưa được port. Phê duyệt này bao phủ lát cắt backend/API/MCP mô tả trong [detail design](TICKET-06-04-DETAIL_DESIGN.md).
+
+## Verification và giới hạn
+
+- Domain: 9 obligation tests PASS.
+- PostgreSQL disposable: migration `000054` và repository/race tests PASS cho owner isolation, CAS, idempotency, direction, special rows, reuse và overpayment.
+- HTTP/OpenAPI/MCP: controller suite PASS 324 tests; catalog có 121 owner tools và năm `obligations.*` operations.
+- Backend full suite và `go vet` được ghi trong [validation matrix](../VALIDATION_MATRIX.md).
+- Chưa triển khai native UI, Assistant proposal/confirmation, interest split hoặc production release; ticket giữ `in_review`.
