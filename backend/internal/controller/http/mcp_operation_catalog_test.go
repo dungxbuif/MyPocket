@@ -85,6 +85,11 @@ GET /api/v1/notifications
 POST /api/v1/notifications/{id}/read
 POST /api/v1/notifications/devices
 DELETE /api/v1/notifications/devices/{id}
+GET /api/v1/obligations
+POST /api/v1/obligations
+PATCH /api/v1/obligations/{id}
+POST /api/v1/obligations/{id}/archive
+POST /api/v1/obligations/{id}/repayments/{transaction_id}
 GET /api/v1/portfolio/summary
 GET /api/v1/portfolio/catalog
 GET /api/v1/portfolio/catalog-config
@@ -399,6 +404,7 @@ func TestMCPCatalogEncodeRejectsOwnerSelectorsAndMalformedArguments(t *testing.T
 		arguments, meta map[string]any
 	}{
 		{"owner", "wallets.create", map[string]any{"owner_id": "foreign"}, nil},
+		{"obligation owner", "obligations.create", map[string]any{"owner_id": "foreign", "direction": "borrowed", "principal_amount": 1000, "counterparty": "A", "due_on": "2026-12-31"}, nil},
 		{"user", "reports.savings", map[string]any{"user_id": "foreign"}, nil},
 		{"nested owner", "feedback.create", map[string]any{"metadata": map[string]any{"owner_id": "foreign"}}, nil},
 		{"nested array owner", "transactions.bulk_delete", map[string]any{"transaction_ids": []any{map[string]any{"user_id": "foreign"}}}, nil},

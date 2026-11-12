@@ -37,7 +37,7 @@ second static list of schemas in Swagger. Each entry publishes its stable
 domain-qualified `name`, a description containing its canonical `METHOD /path`,
 and an `inputSchema` with a closed object (`additionalProperties: false`). Path
 parameters are required fields; handler business validation still applies.
-The current tested inventory is 116 named tools covering every authenticated
+The current tested inventory is 121 named tools covering every authenticated
 owner operation, with 19 excluded credential-establishment, public,
 service-token, and MCP transport method/path entries. Owner operations cannot be
 excluded merely because a client is an agent. New owner routes must update the
@@ -54,7 +54,7 @@ are route classifications, not permission scopes:
   "authority": "same_owner_user_operations_no_scopes",
   "catalog_method": "tools/list",
   "schema_field": "inputSchema",
-  "tool_count": 116,
+  "tool_count": 121,
   "excluded_operations": [
     "POST /api/v1/login",
     "POST /api/v1/auth/refresh",
@@ -146,6 +146,13 @@ Updates preserve `expected_version` and existing compare-and-swap rules; a stale
 snapshot returns `409` without a write. Do not invent a version after conflict:
 fetch current state and explicitly prepare a new change. Transfer pairs remain
 atomic and portfolio corrections retain their append-only revision contract.
+
+Borrowing and lending use `obligations.list`, `obligations.create`,
+`obligations.update`, `obligations.archive`, and
+`obligations.repayment.link`. Updates and archive calls require the current
+`expected_version`. Repayment linking accepts only an existing ordinary
+owner-owned transaction with the direction required by the obligation and does
+not rewrite its amount, category, jar, wallet, or report inclusion.
 
 ## Results, errors and limits
 
