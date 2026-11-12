@@ -1,0 +1,31 @@
+package repository
+
+import (
+	"errors"
+
+	"github.com/mypocket/backend/internal/entity"
+)
+
+var (
+	ErrObligationInvalid   = errors.New("invalid obligation")
+	ErrObligationNotFound  = errors.New("obligation not found")
+	ErrObligationConflict  = errors.New("obligation version conflict")
+	ErrObligationRepayment = errors.New("invalid obligation repayment")
+)
+
+type ObligationUpdate struct {
+	Direction       entity.ObligationDirection
+	PrincipalAmount int64
+	Counterparty    string
+	DueOn           entity.CalendarDate
+	Note            string
+	ExpectedVersion int64
+}
+
+type ObligationRepository interface {
+	List(ownerID string) ([]entity.Obligation, error)
+	Create(ownerID string, obligation *entity.Obligation) error
+	Update(ownerID, id string, update ObligationUpdate) (*entity.Obligation, error)
+	Archive(ownerID, id string, expectedVersion int64) error
+	LinkRepayment(ownerID, obligationID, transactionID string) (*entity.Obligation, error)
+}
