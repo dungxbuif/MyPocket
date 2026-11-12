@@ -85,10 +85,12 @@ Thêm năm owner tools tương ứng: `obligations.list`, `obligations.create`, 
 
 - Repository query luôn có `owner_id`.
 - Link repayment khóa obligation và transaction trong một DB transaction.
+- Link và transaction update cùng khóa theo thứ tự transaction → obligation để tránh race/deadlock; transaction edit phải giữ đúng chiều và tổng gốc không vượt principal.
 - Tổng đã trả được tính lại dưới lock trước khi insert.
 - Link lặp lại đúng obligation/transaction là thành công không nhân đôi.
 - Archive không xóa lịch sử; archived obligation không nhận thêm repayment.
 - Update/archive dùng `expected_version`; stale request không ghi một phần.
+- Khi đã có repayment, update không được đổi chiều `borrowed`/`lent`.
 
 ## Verification
 

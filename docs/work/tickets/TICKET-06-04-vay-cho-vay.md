@@ -49,5 +49,6 @@ Owner yêu cầu “làm luôn” ngày 2026-11-10 sau khi xác nhận module c�
 - Domain: 9 obligation tests PASS.
 - PostgreSQL disposable: migration `000054` và repository/race tests PASS cho owner isolation, CAS, idempotency, direction, special rows, reuse và overpayment.
 - HTTP/OpenAPI/MCP: controller suite PASS 324 tests; catalog có 121 owner tools và năm `obligations.*` operations.
+- Independent review phát hiện và regression-cover: list aggregate từng bị bỏ qua bởi GORM, transaction update có thể phá principal/direction, đổi chiều sau repayment và preflight còn ghim `053`; các lỗi quan trọng đã được sửa trong một RED→GREEN pass.
 - Backend full suite và `go vet` được ghi trong [validation matrix](../VALIDATION_MATRIX.md).
 - Chưa triển khai native UI, Assistant proposal/confirmation, interest split hoặc production release; ticket giữ `in_review`.

@@ -20,6 +20,31 @@ type versionedTransactionStub struct {
 	deleteVersionCalled bool
 }
 
+type obligationLockedTransactionStub struct{ transactionRepositoryStub }
+
+func (s *obligationLockedTransactionStub) UpdateWithVersion(string, string, int64, map[string]any) (*entity.Transaction, error) {
+	return nil, repository.ErrTransactionObligationConflict
+}
+func (s *obligationLockedTransactionStub) DeleteWithVersion(string, string, int64) error { return nil }
+
+func TestUpdateTransactionReturnsConflictWhenRepaymentWouldBecomeInvalid(t *testing.T) {
+	categoryID := "category"
+	transactions := &obligationLockedTransactionStub{transactionRepositoryStub: transactionRepositoryStub{existing: &entity.Transaction{
+		ID: "transaction", OwnerID: "owner-1", WalletID: "wallet", CategoryID: &categoryID,
+		Type: entity.TransactionTypeExpense, Amount: 100, OccurredAt: time.Now().UTC(), Version: 1,
+	}}}
+	wallets := &transactionWalletRepositoryStub{wallets: map[string]entity.Wallet{"wallet": {ID: "wallet", OwnerID: "owner-1", Type: entity.WalletTypeBasic}}}
+	categories := &transactionCategoryRepositoryStub{categories: []entity.Category{{ID: categoryID, Kind: entity.TransactionTypeExpense, IsActive: true}}}
+	router := transactionTestRouter(NewTransactionHandler(transactions, wallets, categories))
+	req := httptest.NewRequest(http.MethodPatch, "/transactions/transaction", bytes.NewBufferString(`{"wallet_id":"wallet","category_id":"category","type":"expense","amount":1100,"expected_version":1}`))
+	req.Header.Set("Content-Type", "application/json")
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+	if res.Code != http.StatusConflict || !bytes.Contains(res.Body.Bytes(), []byte(`"code":"obligation_repayment_conflict"`)) {
+		t.Fatalf("status=%d body=%s", res.Code, res.Body.String())
+	}
+}
+
 func (s *versionedTransactionStub) UpdateWithVersion(string, string, int64, map[string]any) (*entity.Transaction, error) {
 	s.updateVersionCalled = true
 	return nil, repository.ErrTransactionVersionConflict

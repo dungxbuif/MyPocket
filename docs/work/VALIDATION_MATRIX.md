@@ -29,6 +29,7 @@ updated: 2026-11-10
 | Static analysis | PASS: `go vet ./...` reported no issues |
 | Migration preflight | PASS: read-only rollout preflight requires ordered schema through `000054`; no production migration was run |
 | Diff hygiene | PASS: `git diff --check` |
+| Independent review corrections | PASS: regressions reproduced list aggregate loss, post-link direction change, invalidating transaction edits and stale preflight assertion; fixes pass, including concurrent link/update under `-race -count=10` |
 | Native/web UI | NOT IMPLEMENTED in this backend slice |
 | Production migration/deploy | NOT RUN; source candidate only |
 

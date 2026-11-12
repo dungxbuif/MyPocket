@@ -673,6 +673,10 @@ func (h *TransactionHandler) UpdateTransaction(c *gin.Context) {
 			Fail(c, http.StatusConflict, Problem{Code: problemCodeBadRequest, Title: problemTitleBadRequest, Detail: transactionVersionMessage})
 			return
 		}
+		if errors.Is(err, transactionrepo.ErrTransactionObligationConflict) {
+			Fail(c, http.StatusConflict, Problem{Code: "obligation_repayment_conflict", Title: problemTitleBadRequest, Detail: "Giao dịch đang là một lần trả gốc; thay đổi này sẽ làm khoản vay không còn hợp lệ."})
+			return
+		}
 		Fail(c, http.StatusNotFound, Problem{Code: problemCodeTransactionNotFound, Title: problemTitleNotFound, Detail: transactionNotFoundMessage})
 		return
 	}

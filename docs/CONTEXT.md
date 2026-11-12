@@ -28,6 +28,9 @@ updated: 2026-11-10
 owner-scoped obligation schema/repository, five REST/OpenAPI routes and five MCP
 tools. Principal repayment links are idempotent, direction-checked,
 owner-isolated and version-safe; list results derive repaid/remaining amounts.
+Transaction edits and obligation direction changes now preserve those
+repayment invariants atomically under a consistent transaction→obligation lock
+order.
 The MCP owner inventory grows from 116 to 121. Native UI, Assistant proposal
 flow, interest/report/hũ semantics, production migration and release remain
 open; do not present the backend slice as the full ticket.

@@ -19,20 +19,26 @@ func NewObligationPostgresRepository(db *gorm.DB) obligationrepo.ObligationRepos
 }
 
 func (r *ObligationPostgresRepository) List(ownerID string) ([]entity.Obligation, error) {
-	rows := []entity.Obligation{}
+	type obligationProjection struct {
+		entity.Obligation
+		AggregateRepaid int64 `gorm:"column:aggregate_repaid"`
+	}
+	projections := []obligationProjection{}
 	err := r.db.Table("obligations AS o").
-		Select("o.*, COALESCE(SUM(t.amount), 0) AS repaid_amount").
+		Select("o.*, COALESCE(SUM(t.amount), 0) AS aggregate_repaid").
 		Joins("LEFT JOIN obligation_repayments repayment ON repayment.obligation_id = o.id AND repayment.owner_id = o.owner_id").
 		Joins("LEFT JOIN transactions t ON t.id = repayment.transaction_id AND t.owner_id = o.owner_id").
 		Where("o.owner_id = ? AND o.archived_at IS NULL", strings.TrimSpace(ownerID)).
 		Group("o.id").
 		Order("o.due_on ASC, o.created_at DESC").
-		Scan(&rows).Error
+		Scan(&projections).Error
 	if err != nil {
 		return nil, err
 	}
-	for i := range rows {
-		if err := rows[i].SetRepaidAmount(rows[i].RepaidAmount); err != nil {
+	rows := make([]entity.Obligation, len(projections))
+	for i := range projections {
+		rows[i] = projections[i].Obligation
+		if err := rows[i].SetRepaidAmount(projections[i].AggregateRepaid); err != nil {
 			return nil, err
 		}
 	}
@@ -77,6 +83,9 @@ func (r *ObligationPostgresRepository) Update(ownerID, id string, update obligat
 		if repaid > candidate.PrincipalAmount {
 			return obligationrepo.ErrObligationInvalid
 		}
+		if repaid > 0 && current.Direction != candidate.Direction {
+			return obligationrepo.ErrObligationInvalid
+		}
 		updates := map[string]any{
 			"direction": candidate.Direction, "principal_amount": candidate.PrincipalAmount,
 			"counterparty": candidate.Counterparty, "due_on": candidate.DueOn,
@@ -118,6 +127,13 @@ func (r *ObligationPostgresRepository) LinkRepayment(ownerID, obligationID, tran
 	}
 	var result *entity.Obligation
 	err := r.db.Transaction(func(tx *gorm.DB) error {
+		var transaction entity.Transaction
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("owner_id = ? AND id = ?", ownerID, transactionID).First(&transaction).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return obligationrepo.ErrObligationRepayment
+			}
+			return err
+		}
 		obligation, err := lockObligation(tx, ownerID, obligationID)
 		if err != nil {
 			return err
@@ -130,13 +146,6 @@ func (r *ObligationPostgresRepository) LinkRepayment(ownerID, obligationID, tran
 		}
 		if existing > 0 {
 			result, err = obligationSummary(tx, ownerID, obligationID)
-			return err
-		}
-		var transaction entity.Transaction
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("owner_id = ? AND id = ?", ownerID, transactionID).First(&transaction).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return obligationrepo.ErrObligationRepayment
-			}
 			return err
 		}
 		expectedType := entity.TransactionTypeExpense

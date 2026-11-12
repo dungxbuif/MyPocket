@@ -37,6 +37,13 @@ func TestObligationLifecycleIsOwnerScopedAndVersioned(t *testing.T) {
 	if err != nil || linked.RepaidAmount != 400 {
 		t.Fatalf("idempotent link = %+v, %v", linked, err)
 	}
+	listed, err := repo.List(owner)
+	if err != nil || len(listed) != 1 || listed[0].RepaidAmount != 400 || listed[0].RemainingAmount != 600 {
+		t.Fatalf("listed repayment totals = %+v, %v", listed, err)
+	}
+	if _, err = repo.Update(owner, row.ID, contract.ObligationUpdate{Direction: entity.ObligationLent, PrincipalAmount: 1_000, Counterparty: "A", DueOn: due, ExpectedVersion: 1}); !errors.Is(err, contract.ErrObligationInvalid) {
+		t.Fatalf("direction change with repayments error = %v", err)
+	}
 
 	if _, err = repo.Update(owner, row.ID, contract.ObligationUpdate{Direction: entity.ObligationBorrowed, PrincipalAmount: 300, Counterparty: "A", DueOn: due, ExpectedVersion: 1}); !errors.Is(err, contract.ErrObligationInvalid) {
 		t.Fatalf("principal below repayments error = %v", err)
@@ -59,6 +66,67 @@ func TestObligationLifecycleIsOwnerScopedAndVersioned(t *testing.T) {
 	}
 	if _, err = repo.LinkRepayment(owner, row.ID, repayment.ID); !errors.Is(err, contract.ErrObligationNotFound) {
 		t.Fatalf("archived link error = %v", err)
+	}
+}
+
+func TestLinkedRepaymentUpdateCannotInvalidateObligation(t *testing.T) {
+	db, owner, _, wallet, category := obligationFixture(t)
+	obligations := NewObligationPostgresRepository(db)
+	due, _ := entity.ParseCalendarDate("2026-12-31")
+	debt := &entity.Obligation{OwnerID: owner, Direction: entity.ObligationBorrowed, PrincipalAmount: 1_000, Counterparty: "A", DueOn: due}
+	if err := obligations.Create(owner, debt); err != nil {
+		t.Fatal(err)
+	}
+	repayment := obligationTransaction(t, db, owner, wallet, category, entity.TransactionTypeExpense, 400)
+	if _, err := obligations.LinkRepayment(owner, debt.ID, repayment.ID); err != nil {
+		t.Fatal(err)
+	}
+	transactions := NewTransactionPostgresRepository(db).(contract.VersionedTransactionRepository)
+	if _, err := transactions.UpdateWithVersion(owner, repayment.ID, 1, map[string]any{"amount": int64(1_100)}); !errors.Is(err, contract.ErrTransactionObligationConflict) {
+		t.Fatalf("overpaying linked transaction update error = %v", err)
+	}
+	if _, err := transactions.UpdateWithVersion(owner, repayment.ID, 1, map[string]any{"type": entity.TransactionTypeIncome}); !errors.Is(err, contract.ErrTransactionObligationConflict) {
+		t.Fatalf("direction-changing linked transaction update error = %v", err)
+	}
+}
+
+func TestConcurrentLinkAndTransactionUpdatePreservePrincipalInvariant(t *testing.T) {
+	db, owner, _, wallet, category := obligationFixture(t)
+	obligations := NewObligationPostgresRepository(db)
+	due, _ := entity.ParseCalendarDate("2026-12-31")
+	debt := &entity.Obligation{OwnerID: owner, Direction: entity.ObligationBorrowed, PrincipalAmount: 1_000, Counterparty: "A", DueOn: due}
+	if err := obligations.Create(owner, debt); err != nil {
+		t.Fatal(err)
+	}
+	repayment := obligationTransaction(t, db, owner, wallet, category, entity.TransactionTypeExpense, 400)
+	transactions := NewTransactionPostgresRepository(db).(contract.VersionedTransactionRepository)
+	start := make(chan struct{})
+	linkResult, updateResult := make(chan error, 1), make(chan error, 1)
+	go func() {
+		<-start
+		_, err := obligations.LinkRepayment(owner, debt.ID, repayment.ID)
+		linkResult <- err
+	}()
+	go func() {
+		<-start
+		_, err := transactions.UpdateWithVersion(owner, repayment.ID, 1, map[string]any{"amount": int64(1_100)})
+		updateResult <- err
+	}()
+	close(start)
+	linkErr, updateErr := <-linkResult, <-updateResult
+	if linkErr == nil && updateErr == nil {
+		t.Fatal("link and invalidating transaction update both succeeded")
+	}
+	var links int64
+	if err := db.Model(&entity.ObligationRepayment{}).Where("owner_id = ? AND transaction_id = ?", owner, repayment.ID).Count(&links).Error; err != nil {
+		t.Fatal(err)
+	}
+	var stored entity.Transaction
+	if err := db.Where("owner_id = ? AND id = ?", owner, repayment.ID).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if links == 1 && stored.Amount > debt.PrincipalAmount {
+		t.Fatalf("concurrent operations violated principal: links=%d amount=%d linkErr=%v updateErr=%v", links, stored.Amount, linkErr, updateErr)
 	}
 }
 

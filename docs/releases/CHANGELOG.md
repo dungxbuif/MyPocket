@@ -18,6 +18,9 @@ shared_fields: [status]
 - Link existing ordinary transactions as principal repayments without changing
   their amount, wallet, category, jar or report inclusion; reject wrong
   direction, special ledger rows, reuse and overpayment.
+- Keep those invariants atomic after linking: transaction edits that would
+  reverse repayment direction or overpay principal return a conflict, and debt
+  direction cannot change while repayment links exist.
 - Publish five authenticated REST/OpenAPI routes and five matching MCP tools;
   the owner catalog now contains 121 operations. Migration `000054` is additive.
 - This is a source candidate. Native UI, Assistant proposal flow, interest/report

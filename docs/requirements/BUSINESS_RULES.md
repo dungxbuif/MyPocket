@@ -144,7 +144,9 @@ Trạng thái triển khai 2026-11-10: backend đã có obligation ledger cho ch
 `borrowed`/`lent`, số gốc, đối tác, hạn, optimistic version và liên kết một
 ordinary transaction làm trả/thu gốc. Liên kết không tự đổi
 `included_in_reports`, category hoặc hũ. Vì vậy phần đối chiếu gốc còn lại của
-DEBT-01 đã có API; tách lãi và quy tắc report/hũ của DEBT-02 vẫn chưa hoàn tất.
+DEBT-01 đã có API. Giao dịch đã liên kết chỉ sửa được khi chiều và tổng gốc vẫn
+hợp lệ; khoản nợ đã có repayment không được đổi chiều. Tách lãi và quy tắc
+report/hũ của DEBT-02 vẫn chưa hoàn tất.
 
 ## AST — Portfolio
 

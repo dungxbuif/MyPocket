@@ -248,7 +248,10 @@ idempotently links one existing ordinary transaction: borrowed debt requires an
 expense, lent debt requires income, and transfer/credit/adjustment rows or an
 overpayment are rejected. Linking never rewrites the transaction or its report
 inclusion. List results derive `repaid_amount` and `remaining_amount` from live
-linked transactions. Interest/report/hũ classification remains a separate open
+linked transactions. A later transaction edit may change other fields, but its
+direction and amount must keep the linked obligation valid; otherwise PATCH
+returns `409 obligation_repayment_conflict`. An obligation with repayments
+cannot change between `borrowed` and `lent`. Interest/report/hũ classification remains a separate open
 business rule.
 
 2026-09-21 ownership correction: system category wallet applicability is read/replaced within the authenticated owner's wallets. Changing a shared category's selection preserves other owners' assignments. AI catalog and confirmation use the same scope.
