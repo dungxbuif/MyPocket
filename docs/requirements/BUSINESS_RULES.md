@@ -140,6 +140,14 @@ inbox đọc được, không phải lịch gửi tự động.
 - DEBT-01: Khoản vay/cho vay có đối tác, gốc, chiều, ngày/hạn và các lần giải ngân/thu hồi/trả liên kết. Số gốc còn lại đối chiếu được với các lần phát sinh.
 - DEBT-02: Phải tách chuyển động tiền gốc, lãi và thu/chi thường trong reports. Quy tắc hoàn tiền và phân loại vào tổng thu của hũ còn cần thống nhất.
 
+Trạng thái triển khai 2026-11-10: backend đã có obligation ledger cho chiều
+`borrowed`/`lent`, số gốc, đối tác, hạn, optimistic version và liên kết một
+ordinary transaction làm trả/thu gốc. Liên kết không tự đổi
+`included_in_reports`, category hoặc hũ. Vì vậy phần đối chiếu gốc còn lại của
+DEBT-01 đã có API. Giao dịch đã liên kết chỉ sửa được khi chiều và tổng gốc vẫn
+hợp lệ; khoản nợ đã có repayment không được đổi chiều. Tách lãi và quy tắc
+report/hũ của DEBT-02 vẫn chưa hoàn tất.
+
 ## AST — Portfolio
 
 - AST-01: Vị thế có tài sản, đơn vị/số lượng, lịch sử mua/bán, giá/phí VND; số lượng dùng số thập phân chính xác.

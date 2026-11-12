@@ -13,7 +13,7 @@ ai_fields:
 shared_fields:
   - matrix_rows
   - validation_status
-updated: 2026-11-11
+updated: 2026-11-12
 ---
 
 ## Finance Assistant runtime reliability — 2026-11-11
@@ -45,6 +45,23 @@ Security gate: a Telegram bot token was pasted into the conversation and was
 used for the temporary production E2E at the owner's direction. It must be
 revoked/rotated and the adapter replaced before long-lived use; the token value
 is not recorded in repository evidence.
+
+## Borrowing/lending obligations API — 2026-11-10
+
+| Check | Result |
+| --- | --- |
+| Domain RED→GREEN | PASS: missing obligation types failed compilation; final focused run 9 tests |
+| Migration | PASS on the feature branch through `000054`; merge reconciliation renumbered the additive obligations migration to `000055` because current `main` already owns `000054` |
+| Repository behavior | PASS: race-enabled PostgreSQL tests cover owner isolation, CAS, idempotent link, direction, special rows, reuse and overpayment |
+| REST/OpenAPI | PASS: five authenticated routes registered and documented; handler tests cover auth, validation, envelopes, not-found and conflict |
+| MCP | PASS: RED on missing five tools/count mismatch; controller suite 324 tests with 121 owner operations and 19 exclusions |
+| Full backend regression | PASS: `TEST_DATABASE_URL=<disposable PostgreSQL> go test ./... -count=1`; all 20 packages green, including real migration/repository tests |
+| Static analysis | PASS: `go vet ./...` reported no issues |
+| Migration preflight | PASS on merged tree: read-only rollout preflight requires ordered schema through `000055`; production migration remains a protected release step |
+| Diff hygiene | PASS: `git diff --check` |
+| Independent review corrections | PASS: regressions reproduced list aggregate loss, post-link direction change, invalidating transaction edits and stale preflight assertion; fixes pass, including concurrent link/update under `-race -count=10` |
+| Native/web UI | NOT IMPLEMENTED in this backend slice |
+| Production migration/deploy | PENDING protected release pipeline |
 
 ## MCP owner API parity — 2026-11-07
 

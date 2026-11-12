@@ -27,6 +27,10 @@ var candidateRouteContract = map[string][]string{
 	"/api/v1/reports/savings/transactions":                    {"get"},
 	"/api/v1/portfolio/assets/{id}/trade-corrections/preview": {"post"},
 	"/api/v1/portfolio/assets/{id}/trade-corrections":         {"post"},
+	"/api/v1/obligations":                                     {"get", "post"},
+	"/api/v1/obligations/{id}":                                {"patch"},
+	"/api/v1/obligations/{id}/archive":                        {"post"},
+	"/api/v1/obligations/{id}/repayments/{transaction_id}":    {"post"},
 }
 
 func TestCandidateRouteContractIsRegisteredAndDocumented(t *testing.T) {
@@ -37,6 +41,7 @@ func TestCandidateRouteContractIsRegisteredAndDocumented(t *testing.T) {
 	router.RegisterBudgetReportRoutes(&BudgetReportHandler{})
 	router.RegisterNotificationRoutes(&NotificationHandler{})
 	router.RegisterPortfolioRoutes(&PortfolioHandler{})
+	router.RegisterObligationRoutes(&ObligationHandler{})
 	// Reports are registered in main directly rather than through a Router
 	// method; mirror that composition here so the parity test covers the real
 	// route shape without constructing repositories or a database.
@@ -47,7 +52,8 @@ func TestCandidateRouteContractIsRegisteredAndDocumented(t *testing.T) {
 
 	registered := make(map[string]map[string]bool)
 	for _, route := range router.Engine.Routes() {
-		path := strings.ReplaceAll(route.Path, ":id", "{id}")
+		path := strings.ReplaceAll(route.Path, ":transaction_id", "{transaction_id}")
+		path = strings.ReplaceAll(path, ":id", "{id}")
 		if registered[path] == nil {
 			registered[path] = make(map[string]bool)
 		}
@@ -101,7 +107,7 @@ func TestCandidateRouteContractIsRegisteredAndDocumented(t *testing.T) {
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
-	if len(paths) != 12 {
+	if len(paths) != 16 {
 		t.Fatalf("candidate route contract unexpectedly changed: %d routes (%v)", len(paths), paths)
 	}
 }

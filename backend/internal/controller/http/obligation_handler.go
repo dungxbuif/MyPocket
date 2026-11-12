@@ -1,0 +1,236 @@
+package httpapi
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"github.com/mypocket/backend/internal/entity"
+	obligationrepo "github.com/mypocket/backend/internal/repository"
+)
+
+type ObligationHandler struct {
+	Obligations obligationrepo.ObligationRepository
+}
+
+type obligationInput struct {
+	Direction       entity.ObligationDirection `json:"direction" binding:"required"`
+	PrincipalAmount int64                      `json:"principal_amount" binding:"required"`
+	Counterparty    string                     `json:"counterparty" binding:"required"`
+	DueOn           string                     `json:"due_on" binding:"required"`
+	Note            string                     `json:"note"`
+	ExpectedVersion int64                      `json:"expected_version"`
+}
+
+type obligationVersionInput struct {
+	ExpectedVersion int64 `json:"expected_version" binding:"required"`
+}
+
+func (r *Router) RegisterObligationRoutes(h *ObligationHandler) {
+	g := r.Engine.Group("/api/v1/obligations")
+	g.Use(r.AuthMiddleware.RequireAuth)
+	g.GET("", h.List)
+	g.POST("", h.Create)
+	g.PATCH("/:id", h.Update)
+	g.POST("/:id/archive", h.Archive)
+	g.POST("/:id/repayments/:transaction_id", h.LinkRepayment)
+}
+
+// ListObligations godoc
+// @Summary List active borrowing and lending obligations
+// @Tags Obligations
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {array} entity.Obligation
+// @Router /api/v1/obligations [get]
+func (h *ObligationHandler) List(c *gin.Context) {
+	owner, ok := obligationOwner(c)
+	if !ok {
+		return
+	}
+	if h.Obligations == nil {
+		obligationUnavailable(c)
+		return
+	}
+	rows, err := h.Obligations.List(owner)
+	if err != nil {
+		obligationFailure(c)
+		return
+	}
+	OK(c, rows)
+}
+
+// CreateObligation godoc
+// @Summary Create a borrowing or lending obligation
+// @Tags Obligations
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param obligation body obligationInput true "Obligation"
+// @Success 201 {object} entity.Obligation
+// @Failure 400 {object} Problem
+// @Router /api/v1/obligations [post]
+func (h *ObligationHandler) Create(c *gin.Context) {
+	owner, ok := obligationOwner(c)
+	if !ok {
+		return
+	}
+	if h.Obligations == nil {
+		obligationUnavailable(c)
+		return
+	}
+	input, due, ok := bindObligation(c, false)
+	if !ok {
+		return
+	}
+	row := &entity.Obligation{OwnerID: owner, Direction: input.Direction, PrincipalAmount: input.PrincipalAmount, Counterparty: input.Counterparty, DueOn: due, Note: input.Note}
+	if err := h.Obligations.Create(owner, row); err != nil {
+		obligationMapError(c, err)
+		return
+	}
+	Created(c, row)
+}
+
+// UpdateObligation godoc
+// @Summary Replace obligation fields using optimistic concurrency
+// @Tags Obligations
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Obligation ID"
+// @Param obligation body obligationInput true "Obligation fields and expected version"
+// @Success 200 {object} entity.Obligation
+// @Failure 400 {object} Problem
+// @Failure 404 {object} Problem
+// @Failure 409 {object} Problem
+// @Router /api/v1/obligations/{id} [patch]
+func (h *ObligationHandler) Update(c *gin.Context) {
+	owner, ok := obligationOwner(c)
+	if !ok {
+		return
+	}
+	if h.Obligations == nil {
+		obligationUnavailable(c)
+		return
+	}
+	input, due, ok := bindObligation(c, true)
+	if !ok {
+		return
+	}
+	row, err := h.Obligations.Update(owner, strings.TrimSpace(c.Param("id")), obligationrepo.ObligationUpdate{
+		Direction: input.Direction, PrincipalAmount: input.PrincipalAmount, Counterparty: input.Counterparty,
+		DueOn: due, Note: input.Note, ExpectedVersion: input.ExpectedVersion,
+	})
+	if err != nil {
+		obligationMapError(c, err)
+		return
+	}
+	OK(c, row)
+}
+
+// ArchiveObligation godoc
+// @Summary Archive an obligation using optimistic concurrency
+// @Tags Obligations
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Obligation ID"
+// @Param version body obligationVersionInput true "Expected version"
+// @Success 204
+// @Failure 404 {object} Problem
+// @Failure 409 {object} Problem
+// @Router /api/v1/obligations/{id}/archive [post]
+func (h *ObligationHandler) Archive(c *gin.Context) {
+	owner, ok := obligationOwner(c)
+	if !ok {
+		return
+	}
+	if h.Obligations == nil {
+		obligationUnavailable(c)
+		return
+	}
+	var input obligationVersionInput
+	if err := c.ShouldBindJSON(&input); err != nil || input.ExpectedVersion <= 0 {
+		transactionBadRequest(c, "expected_version dương là bắt buộc.")
+		return
+	}
+	if err := h.Obligations.Archive(owner, strings.TrimSpace(c.Param("id")), input.ExpectedVersion); err != nil {
+		obligationMapError(c, err)
+		return
+	}
+	NoContent(c)
+}
+
+// LinkObligationRepayment godoc
+// @Summary Link one existing transaction as a principal repayment
+// @Tags Obligations
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Obligation ID"
+// @Param transaction_id path string true "Transaction ID"
+// @Success 200 {object} entity.Obligation
+// @Failure 400 {object} Problem
+// @Failure 404 {object} Problem
+// @Router /api/v1/obligations/{id}/repayments/{transaction_id} [post]
+func (h *ObligationHandler) LinkRepayment(c *gin.Context) {
+	owner, ok := obligationOwner(c)
+	if !ok {
+		return
+	}
+	if h.Obligations == nil {
+		obligationUnavailable(c)
+		return
+	}
+	row, err := h.Obligations.LinkRepayment(owner, strings.TrimSpace(c.Param("id")), strings.TrimSpace(c.Param("transaction_id")))
+	if err != nil {
+		obligationMapError(c, err)
+		return
+	}
+	OK(c, row)
+}
+
+func bindObligation(c *gin.Context, requireVersion bool) (obligationInput, entity.CalendarDate, bool) {
+	var input obligationInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		transactionBadRequest(c, problemDetailInvalidJSON)
+		return obligationInput{}, entity.CalendarDate{}, false
+	}
+	input.Counterparty, input.Note = strings.TrimSpace(input.Counterparty), strings.TrimSpace(input.Note)
+	due, err := entity.ParseCalendarDate(strings.TrimSpace(input.DueOn))
+	row := entity.Obligation{OwnerID: "validation", Direction: input.Direction, PrincipalAmount: input.PrincipalAmount, Counterparty: input.Counterparty, DueOn: due, Note: input.Note}
+	if err != nil || row.Validate() != nil || (requireVersion && input.ExpectedVersion <= 0) {
+		transactionBadRequest(c, "Khoản vay cần chiều vay/cho vay, tiền gốc dương, đối tác, hạn YYYY-MM-DD và phiên bản hợp lệ.")
+		return obligationInput{}, entity.CalendarDate{}, false
+	}
+	return input, due, true
+}
+
+func obligationOwner(c *gin.Context) (string, bool) {
+	owner, ok := transactionOwner(c)
+	if !ok {
+		transactionUnauthorized(c)
+	}
+	return owner, ok
+}
+
+func obligationMapError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, obligationrepo.ErrObligationInvalid), errors.Is(err, obligationrepo.ErrObligationRepayment):
+		transactionBadRequest(c, "Khoản vay hoặc giao dịch trả gốc không hợp lệ.")
+	case errors.Is(err, obligationrepo.ErrObligationNotFound):
+		Fail(c, http.StatusNotFound, Problem{Code: "obligation_not_found", Title: problemTitleNotFound, Detail: "Không tìm thấy khoản vay trong tài khoản."})
+	case errors.Is(err, obligationrepo.ErrObligationConflict):
+		Fail(c, http.StatusConflict, Problem{Code: "version_conflict", Title: "Conflict", Detail: "Khoản vay đã thay đổi; hãy tải lại trước khi sửa."})
+	default:
+		obligationFailure(c)
+	}
+}
+
+func obligationFailure(c *gin.Context) {
+	Fail(c, http.StatusInternalServerError, Problem{Code: "obligation_failed", Title: problemTitleInternalServer, Detail: "Không xử lý được khoản vay."})
+}
+
+func obligationUnavailable(c *gin.Context) {
+	Fail(c, http.StatusServiceUnavailable, Problem{Code: "obligation_unavailable", Title: problemTitleInternalServer, Detail: "Dịch vụ khoản vay chưa sẵn sàng."})
+}

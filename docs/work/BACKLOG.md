@@ -1249,6 +1249,11 @@ Documentation checks and remaining product proof are recorded in [VALIDATION_MAT
 
 ## Current Business Ticket Queue
 
+2026-11-10: [TICKET-06-04](tickets/TICKET-06-04-vay-cho-vay.md) đã port
+obligation backend/API/MCP và đang `in_review`. Native UI, Assistant proposal,
+phân tách lãi và quy tắc report/hũ vẫn xếp hàng; production migration/release
+không thuộc thay đổi source này.
+
 | Group | Review item | Status |
 | --- | --- | --- |
 | TICKET-01 | [Tài khoản, ví và danh mục](tickets/TICKET-01-tai-khoan-va-vi.md) | draft |

@@ -126,6 +126,7 @@ func main() {
 	transactionHandler.Jars = jarRepository
 	travelRepository := repo.NewTravelPostgresRepository(database)
 	transactionHandler.Travel = travelRepository
+	obligationRepository := repo.NewObligationPostgresRepository(database)
 	verifySession := func(sessionID string) (string, error) {
 		return authUc.VerifySession(context.Background(), sessionID)
 	}
@@ -158,6 +159,7 @@ func main() {
 	creditRepository, _ := transactionRepository.(transactionrepo.CreditRepository)
 	handlers.Credit = &httpapi.CreditHandler{Credits: creditRepository, Wallets: walletRepository, Categories: categoryRepository}
 	handlers.Travel = &httpapi.TravelHandler{Events: travelRepository}
+	handlers.Obligation = &httpapi.ObligationHandler{Obligations: obligationRepository}
 	portfolioRepository := repo.NewPortfolioPostgresRepository(database)
 	handlers.Portfolio = &httpapi.PortfolioHandler{Portfolio: portfolioRepository}
 	marketRepository := repo.NewAssetMarketPostgresRepository(database)

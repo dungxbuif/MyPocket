@@ -25,6 +25,11 @@ func TestMCPOwnerCoverageQueryAndBodyDispatch(t *testing.T) {
 		{"advisor.entry.decide", "POST", "/api/v1/ai/advisor/entries/task/decisions", "", map[string]any{"id": "task", "task_id": "task", "batch_id": "batch", "batch_version": 2, "item_id": "item", "item_version": 1, "decision": "approve", "client_request_id": "request"}},
 		{"portfolio.asset.update_unit", "PATCH", "/api/v1/portfolio/assets/asset/unit", "", map[string]any{"id": "asset", "expected_version": 2, "unit_label": "chỉ"}},
 		{"portfolio.asset.update_price_source", "PATCH", "/api/v1/portfolio/assets/asset/price-source", "", map[string]any{"id": "asset", "expected_version": 2, "price_mode": "manual", "product_id": nil}},
+		{"obligations.list", "GET", "/api/v1/obligations", "", map[string]any{}},
+		{"obligations.create", "POST", "/api/v1/obligations", "", map[string]any{"direction": "borrowed", "principal_amount": 1000, "counterparty": "A", "due_on": "2026-12-31", "note": "test"}},
+		{"obligations.update", "PATCH", "/api/v1/obligations/debt", "", map[string]any{"id": "debt", "direction": "lent", "principal_amount": 1200, "counterparty": "B", "due_on": "2026-12-31", "expected_version": 1}},
+		{"obligations.archive", "POST", "/api/v1/obligations/debt/archive", "", map[string]any{"id": "debt", "expected_version": 2}},
+		{"obligations.repayment.link", "POST", "/api/v1/obligations/debt/repayments/transaction", "", map[string]any{"id": "debt", "transaction_id": "transaction"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -34,7 +39,7 @@ func TestMCPOwnerCoverageQueryAndBodyDispatch(t *testing.T) {
 				if r.Method != tc.method || r.URL.Path != tc.path || r.URL.RawQuery != tc.query {
 					t.Errorf("request = %s %s?%s", r.Method, r.URL.Path, r.URL.RawQuery)
 				}
-				if tc.method != "GET" {
+				if tc.method != "GET" && tc.name != "obligations.repayment.link" {
 					var body map[string]any
 					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 						t.Fatal(err)

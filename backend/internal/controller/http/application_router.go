@@ -28,6 +28,7 @@ type ApplicationHandlers struct {
 	Recurring      *RecurringHandler
 	Credit         *CreditHandler
 	Travel         *TravelHandler
+	Obligation     *ObligationHandler
 	Portfolio      *PortfolioHandler
 	AssetMarket    *AssetMarketHandler
 	Insider        *InsiderHandler
@@ -67,6 +68,7 @@ func NewApplicationRouter(handlers ApplicationHandlers, options ApplicationRoute
 	r.RegisterRecurringRoutes(applicationHandler(handlers.Recurring))
 	r.RegisterCreditRoutes(applicationHandler(handlers.Credit))
 	r.RegisterTravelRoutes(applicationHandler(handlers.Travel))
+	r.RegisterObligationRoutes(applicationHandler(handlers.Obligation))
 	r.RegisterPortfolioRoutes(applicationHandler(handlers.Portfolio))
 	r.RegisterAssetMarketRoutes(applicationHandler(handlers.AssetMarket))
 	r.RegisterInsiderRoutes(applicationHandler(handlers.Insider))

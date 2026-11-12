@@ -19,7 +19,7 @@ shared_fields:
   - active_phase
   - active_ticket
   - active_bug
-updated: 2026-11-11
+updated: 2026-11-12
 ---
 
 ## Assistant runtime reliability — implemented pending release, 2026-11-11
@@ -53,15 +53,30 @@ merge to `main`, verify protected runners/secrets/tag rules, create exactly one
 owner source tag `prod-<semver>`, then let the app and homelab-ops pipelines
 build, promote, migrate, deploy and health-check immutable digests.
 
-## MCP owner API parity — implemented locally, 2026-11-07
+## Borrowing/lending obligations — backend in review, 2026-11-10
 
-MCP now exposes all 116 authenticated owner operations available to a valid JWT
+[TICKET-06-04](work/tickets/TICKET-06-04-vay-cho-vay.md) now has an
+owner-scoped obligation schema/repository, five REST/OpenAPI routes and five MCP
+tools. Principal repayment links are idempotent, direction-checked,
+owner-isolated and version-safe; list results derive repaid/remaining amounts.
+Transaction edits and obligation direction changes now preserve those
+repayment invariants atomically under a consistent transaction→obligation lock
+order.
+The MCP owner inventory grows from 116 to 121. Native UI, Assistant proposal
+flow and interest/report/hũ semantics remain open; migration `000055` is the
+release candidate in this merge and must not be presented as the full native
+ticket.
+
+## MCP owner API parity baseline — implemented locally, 2026-11-07
+
+At this baseline MCP exposed 116 authenticated owner operations available to a valid JWT
 or `mpk_` API key. The catalog added the 15 previously omitted report, advisor
 entry/action, and portfolio catalog operations, plus `transactions.list.jar_id`
 and report snapshot query fields. Non-owner credential, public, service-token,
 and transport routes remain excluded (19 exclusions). Focused MCP, route,
 OpenAPI, and JWT/API-key middleware gates passed 155 tests; commit `bbfe275`.
-This is source-only evidence: no production image, deployment, route exposure,
+The 2026-11-10 obligation slice above supersedes the tool count to 121. This
+baseline was source-only evidence: no production image, deployment, route exposure,
 or authenticated production probe has run yet. See the [detail design](work/tickets/MCP-API-PARITY-OWNER-COVERAGE-20261107-DETAIL_DESIGN.md)
 and [MCP contract](ai/mcp-api-parity.md).
 

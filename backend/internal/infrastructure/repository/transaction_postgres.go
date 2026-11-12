@@ -710,13 +710,22 @@ func (r *TransactionPostgresRepository) UpdateWithVersion(ownerID, id string, ex
 	var updated entity.Transaction
 	err := r.db.Transaction(func(tx *gorm.DB) error {
 		var existing entity.Transaction
-		if err := tx.Where("id = ? AND owner_id = ?", id, ownerID).First(&existing).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND owner_id = ?", id, ownerID).First(&existing).Error; err != nil {
 			return err
 		}
 		if maxVersion(existing.Version) != expectedVersion {
 			return transactionrepo.ErrTransactionVersionConflict
 		}
 		next := existing
+		if value, ok := updates["type"].(string); ok {
+			next.Type = value
+		}
+		if value, ok := updates["amount"].(int64); ok {
+			next.Amount = value
+		}
+		if err := validateLinkedObligationMutation(tx, ownerID, id, next.Type, next.Amount); err != nil {
+			return err
+		}
 		if categoryID, ok := updates["category_id"].(*string); ok && categoryID != nil && (existing.CategoryID == nil || *existing.CategoryID != *categoryID) {
 			kind := existing.Type
 			if value, valid := updates["type"].(string); valid {
@@ -758,6 +767,39 @@ func (r *TransactionPostgresRepository) UpdateWithVersion(ownerID, id string, ex
 		return nil, err
 	}
 	return &updated, nil
+}
+
+func validateLinkedObligationMutation(tx *gorm.DB, ownerID, transactionID, transactionType string, amount int64) error {
+	var repayment entity.ObligationRepayment
+	if err := tx.Where("owner_id = ? AND transaction_id = ?", ownerID, transactionID).First(&repayment).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		return err
+	}
+	var obligation entity.Obligation
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("owner_id = ? AND id = ?", ownerID, repayment.ObligationID).First(&obligation).Error; err != nil {
+		return transactionrepo.ErrTransactionObligationConflict
+	}
+	expectedType := entity.TransactionTypeExpense
+	if obligation.Direction == entity.ObligationLent {
+		expectedType = entity.TransactionTypeIncome
+	}
+	if transactionType != expectedType || amount <= 0 {
+		return transactionrepo.ErrTransactionObligationConflict
+	}
+	var otherRepayments int64
+	if err := tx.Table("obligation_repayments AS repayment").
+		Select("COALESCE(SUM(t.amount), 0)").
+		Joins("JOIN transactions t ON t.id = repayment.transaction_id AND t.owner_id = repayment.owner_id").
+		Where("repayment.owner_id = ? AND repayment.obligation_id = ? AND repayment.transaction_id <> ?", ownerID, repayment.ObligationID, transactionID).
+		Scan(&otherRepayments).Error; err != nil {
+		return err
+	}
+	if otherRepayments > obligation.PrincipalAmount || amount > obligation.PrincipalAmount-otherRepayments {
+		return transactionrepo.ErrTransactionObligationConflict
+	}
+	return nil
 }
 
 func validateActiveCategoryAssignment(tx *gorm.DB, ownerID, categoryID, kind string) error {

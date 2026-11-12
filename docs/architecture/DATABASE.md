@@ -50,12 +50,14 @@ referenced user data; restore from a database backup is the recovery path.
 | `000039` | Adds durable owner-scoped APNs delivery hand-off rows. | Additive; deduped route payloads only, no provider call or token exposure. |
 | `000040` | Adds optimistic-lock versions to ordinary transactions and personal categories. | Additive; existing rows default to version `1`; stale writes fail closed with a conflict. |
 | `000054` | Adds revocable owner-bound `assistant_delegations` for the external Finance Assistant. | Additive; secrets are hashed, operations are explicit, and active rows can be revoked without changing owner API keys. |
+| `000055` | Adds owner-scoped borrowing/lending obligations and principal-repayment links. | Additive tables and indexes only; existing transactions are not rewritten. Composite owner foreign keys and one-debt-per-transaction uniqueness reject cross-owner or duplicate links. |
 
 The dedicated native fixture database on local55434 is verified version `32`, `dirty=false`;
 the stage-v1 baseline and later additive migrations own the complete schema.
 
-The current unreleased candidate must advance a version-34 production database
-through `000035` → `000036` → `000037` → `000038` → `000039` → `000040` in order.
+Production is recorded at migration `000054`; the obligations candidate advances
+it to `000055` after a validated backup. Earlier environments must still apply
+every ordered migration without skipping.
 The API image must be compatible with the schema before the worker is enabled.
 Validate a custom
 format backup and a clean migration version (`dirty=false`) before the change;
