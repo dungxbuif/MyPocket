@@ -37,6 +37,18 @@ an inter-process lock prevents a stale worker snapshot from overwriting newer
 `USER.md`/`MEMORY.md`/`DREAMS.md`. This closes the cross-process publication
 ordering gap; production release and restore proof remain separate gates.
 
+## Transaction lookup/edit/delete/duplicate — implemented locally, in_review, 2026-11-17
+
+The transaction ledger already had owner-scoped wallet/time/category filtering,
+single-row edit/delete, and bounded bulk delete. This slice adds the missing
+duplicate affordance as a draft-only transition: ordinary unlinked income or
+expense rows open a new Quick Add form prefilled with their safe fields, with no
+source ID or copied travel link; the user must explicitly save. Transfer pairs,
+adjustments, and credit rows stay on their dedicated flows. Local typecheck,
+design checks, transaction logic tests, and ledger UI contract tests pass.
+
+[Detail design](tickets/TICKET-02-03-tra-cuu-sua-xoa.md)
+
 ## Portfolio trade ↔ wallet settlement — implemented locally, in_review, 2026-11-17
 
 New portfolio trades can opt into an owner-selected non-credit VND wallet. Buy

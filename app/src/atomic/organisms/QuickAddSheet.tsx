@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ImagePlus, Trash2 } from "lucide-react";
+import { Copy, ImagePlus, Trash2 } from "lucide-react";
 
 import { BaseButton } from "../atoms/BaseButton";
 import { TransactionFields, type TransactionFormState } from "../molecules/TransactionFields";
@@ -48,6 +48,8 @@ const COPY = {
   saveError: "Không thể lưu giao dịch. Dữ liệu bạn nhập vẫn được giữ lại.",
   deleteError: "Không thể xóa giao dịch. Vui lòng thử lại.",
   confirmDelete: "Xóa giao dịch này? Số dư ví và báo cáo sẽ được tính lại.",
+  duplicateTitle: "Nhân bản giao dịch",
+  duplicate: "Nhân bản",
   transfer: "Chuyển ví",
   transaction: "Giao dịch",
 } as const;
@@ -76,10 +78,10 @@ function initialTransferState(timezone: string): TransferFormState {
   return { sourceWalletID: "", destinationWalletID: "", amount: "", occurredAt: localDateTimeValue(new Date(), timezone), note: "" };
 }
 
-export function QuickAddSheet({ onClose, onSaved, onAiEntry, transaction, initialWalletID, transferOnly = false }: { onClose: () => void; onSaved: () => void; onAiEntry?: () => void; transaction?: Transaction; initialWalletID?: string; transferOnly?: boolean }) {
+export function QuickAddSheet({ onClose, onSaved, onAiEntry, onDuplicate, transaction, duplicateFrom, initialWalletID, transferOnly = false }: { onClose: () => void; onSaved: () => void; onAiEntry?: () => void; onDuplicate?: () => void; transaction?: Transaction; duplicateFrom?: Transaction; initialWalletID?: string; transferOnly?: boolean }) {
   const timezone=useAccountTimezone();
   const [mode, setMode] = useState<"transaction" | "transfer">(transferOnly ? "transfer" : "transaction");
-  const [state, setState] = useState(() => ({...initialState(transaction,timezone), walletID:transaction?.wallet_id ?? initialWalletID ?? ""}));
+  const [state, setState] = useState(() => ({...initialState(transaction ?? duplicateFrom,timezone), walletID:transaction?.wallet_id ?? duplicateFrom?.wallet_id ?? initialWalletID ?? ""}));
   const [transferState, setTransferState] = useState(() => initialTransferState(timezone));
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -112,7 +114,11 @@ export function QuickAddSheet({ onClose, onSaved, onAiEntry, transaction, initia
           const walletID = current.walletID || ledgerWallets[0]?.id || "";
           const walletType = ledgerWallets.find(wallet => wallet.id === walletID)?.type;
           const fallback = nextCategories.find(category => categoryAppliesToTransaction(category, current.type, walletID, walletType));
-          return { ...current, walletID, categoryID: current.categoryID || fallback?.id || "" };
+          const currentCategoryValid = current.categoryID && nextCategories.some(category => category.id === current.categoryID && categoryAppliesToTransaction(category, current.type, walletID, walletType));
+          const categoryID = transaction
+            ? current.categoryID || fallback?.id || ""
+            : currentCategoryValid ? current.categoryID : (fallback?.id || "");
+          return { ...current, walletID, categoryID };
         });
         setTransferState((current) => ({ ...current, sourceWalletID: current.sourceWalletID || ledgerWallets[0]?.id || "", destinationWalletID: current.destinationWalletID || ledgerWallets.find(wallet => wallet.id !== (current.sourceWalletID || ledgerWallets[0]?.id))?.id || "" }));
       })
@@ -223,8 +229,8 @@ export function QuickAddSheet({ onClose, onSaved, onAiEntry, transaction, initia
   try { instantFromLocalDateTime(state.occurredAt,timezone); } catch { validTime=false; }
   const transferValid = wallets.some(wallet => wallet.id === transferState.sourceWalletID) && wallets.some(wallet => wallet.id === transferState.destinationWalletID) && transferState.sourceWalletID !== transferState.destinationWalletID && Number.isSafeInteger(Number(transferState.amount)) && Number(transferState.amount) > 0 && (() => { try { instantFromLocalDateTime(transferState.occurredAt, timezone); return true; } catch { return false; } })();
   const valid = mode === "transfer" ? transferValid : wallets.some(wallet => wallet.id === state.walletID) && applicableCategories.some(category => category.id === state.categoryID) && Number.isSafeInteger(Number(state.amount)) && Number(state.amount) > 0 && validTime;
-  return <BaseBottomSheet presentation="form" closingDisabled={saving} title={transaction ? COPY.editTitle : transferOnly ? "Chuyển tiền đến ví khác" : COPY.addTitle} closeLabel="Hủy" onClose={() => { if (!saving) onClose(); }}
-    footer={<div className="flex gap-3"><BaseButton className="flex-1" size="lg" loading={saving} disabled={loading || !valid} onClick={() => void submit()}>Lưu</BaseButton>{transaction ? <BaseButton variant="danger" disabled={saving} aria-label={COPY.delete} onClick={() => void remove()}><Trash2 size={20} /></BaseButton> : onAiEntry ? <BaseButton disabled={saving} aria-label="Nhập bằng AI từ ảnh hoặc nội dung" onClick={onAiEntry}><ImagePlus size={22} /></BaseButton> : null}</div>}>
+  return <BaseBottomSheet presentation="form" closingDisabled={saving} title={transaction ? COPY.editTitle : duplicateFrom ? COPY.duplicateTitle : transferOnly ? "Chuyển tiền đến ví khác" : COPY.addTitle} closeLabel="Hủy" onClose={() => { if (!saving) onClose(); }}
+    footer={<div className="flex gap-3"><BaseButton className="flex-1" size="lg" loading={saving} disabled={loading || !valid} onClick={() => void submit()}>Lưu</BaseButton>{transaction && onDuplicate ? <BaseButton variant="ghost" disabled={saving} aria-label={COPY.duplicate} onClick={onDuplicate}><Copy size={20} /></BaseButton> : null}{transaction ? <BaseButton variant="danger" disabled={saving} aria-label={COPY.delete} onClick={() => void remove()}><Trash2 size={20} /></BaseButton> : !duplicateFrom && onAiEntry ? <BaseButton disabled={saving} aria-label="Nhập bằng AI từ ảnh hoặc nội dung" onClick={onAiEntry}><ImagePlus size={22} /></BaseButton> : null}</div>}>
     <div className="space-y-3">
       {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
       {loading ? <StatusMessage>{COPY.loading}</StatusMessage> : null}

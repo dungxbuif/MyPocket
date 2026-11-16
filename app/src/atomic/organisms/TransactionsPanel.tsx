@@ -32,6 +32,7 @@ import { transactionsSearch, walletIDFromTransactionsSearch } from "../../servic
 const COPY = { title: "Giao dịch", loading: "Đang tải giao dịch...", empty: "Chưa có giao dịch. Dùng nút + để ghi khoản thu hoặc chi đầu tiên.", noMatch: "Không có giao dịch trong phạm vi đã chọn.", error: "Không thể tải giao dịch.", retry: "Thử lại" } as const;
 
 type TransactionGroup = { key: string; label: string; rows: Transaction[] };
+type BulkResult = { succeeded: string[]; failed: string[] };
 
 function groupLabel(key: string, timezone:string): string {
   const today = todayDateKey(timezone);
@@ -58,12 +59,14 @@ export function TransactionsPanel({ refreshKey = 0, onChanged }: { refreshKey?: 
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [editing, setEditing] = useState<Transaction | null>(null);
+  const [duplicating, setDuplicating] = useState<Transaction | null>(null);
   const [creatingTransfer, setCreatingTransfer] = useState(false);
   const [creatingAdjustment, setCreatingAdjustment] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIDs, setSelectedIDs] = useState<string[]>([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkError, setBulkError] = useState("");
+  const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [localRefresh, setLocalRefresh] = useState(0);
@@ -110,14 +113,17 @@ export function TransactionsPanel({ refreshKey = 0, onChanged }: { refreshKey?: 
   const leaveSelectionMode = () => { setSelectionMode(false); setSelectedIDs([]); setBulkError(""); };
   const bulkDelete = async () => {
     if (bulkDeleting || selectedIDs.length === 0 || selectedIDs.length > 100 || !window.confirm(`Xóa ${selectedIDs.length} giao dịch đã chọn?`)) return;
+    const attempted = [...selectedIDs];
     try {
       setBulkDeleting(true);
       setBulkError("");
-      await deleteTransactions({ transaction_ids: selectedIDs });
+      await deleteTransactions({ transaction_ids: attempted });
+      setBulkResult({ succeeded: attempted, failed: [] });
       leaveSelectionMode();
       setLocalRefresh(value => value + 1);
       onChanged();
     } catch {
+      setBulkResult({ succeeded: [], failed: attempted });
       setBulkError("Không thể xóa các giao dịch đã chọn. Không dòng nào bị xóa.");
     } finally { setBulkDeleting(false); }
   };
@@ -129,6 +135,11 @@ export function TransactionsPanel({ refreshKey = 0, onChanged }: { refreshKey?: 
     });
     return [...byDate.entries()].map(([key, rows]) => ({ key, label: byCategory ? categoryByID.get(key)?.name ?? (key === "income" ? "Khoản thu" : "Khoản chi") : groupLabel(key,timezone), rows }));
   }, [visible, byCategory, categoryByID,timezone]);
+  const transactionLabel = (id: string) => {
+    const transaction = transactions.find(item => item.id === id);
+    if (!transaction) return id;
+    return categoryByID.get(transaction.category_id ?? "")?.name ?? (transaction.type === "income" ? "Khoản thu" : "Khoản chi");
+  };
 
   return (
     <section className="space-y-3">
@@ -136,6 +147,7 @@ export function TransactionsPanel({ refreshKey = 0, onChanged }: { refreshKey?: 
       <WalletScopeSelector wallets={wallets} selectedID={walletFilter || null} onSelect={id => selectWallet(id ?? "")} onAdd={() => void navigate({ to: "/account/wallets" })} onEdit={() => void navigate({ to: "/account/wallets" })} />
       {!isGoalWallet && !isCreditWallet ? <LedgerPeriodSelector mode={periodMode} range={periodRange} weekOffset={weekOffset} onModeChange={selectPeriodMode} onPreviousWeek={() => setWeekOffset(value => value - 1)} onNextWeek={() => setWeekOffset(value => Math.min(value + 1, 0))} onEditCustom={openCustomPeriod} /> : null}
       {selectionMode ? <SurfaceCard tone="form" padding="sm"><div className="flex items-center justify-between gap-3"><Text size="sm">Đã chọn {selectedIDs.length}/100</Text><div className="flex gap-2"><BaseButton variant="ghost" size="sm" disabled={bulkDeleting} onClick={leaveSelectionMode}>Hủy</BaseButton><BaseButton size="sm" loading={bulkDeleting} disabled={selectedIDs.length === 0 || selectedIDs.length > 100} onClick={() => void bulkDelete()}>Xóa</BaseButton></div></div>{bulkError ? <StatusMessage tone="danger">{bulkError}</StatusMessage> : <Text size="xs" tone="secondary" className="mt-1">Không thể chọn giao dịch chuyển ví hoặc điều chỉnh số dư.</Text>}</SurfaceCard> : null}
+      {bulkResult ? <StatusMessage tone={bulkResult.failed.length > 0 ? "danger" : "muted"}>{bulkResult.succeeded.length > 0 ? `Đã xử lý ${bulkResult.succeeded.length} giao dịch: ${bulkResult.succeeded.map(transactionLabel).join(" · ")}.` : `Chưa xóa được ${bulkResult.failed.length} giao dịch: ${bulkResult.failed.map(transactionLabel).join(" · ")}.`}</StatusMessage> : null}
       {loading ? <StatusMessage>{COPY.loading}</StatusMessage> : null}
       {error ? <StatusMessage tone="danger">{COPY.error}</StatusMessage> : null}
       {isGoalWallet && !loading && !error && selectedWallet ? <WalletDetailPanel embedded wallet={selectedWallet} transactions={transactions} categories={categories} onBack={() => selectWallet("")} onChanged={() => { setLocalRefresh(value => value + 1); onChanged(); }} /> : null}
@@ -155,7 +167,8 @@ export function TransactionsPanel({ refreshKey = 0, onChanged }: { refreshKey?: 
       }) : null}
       {menu ? <BaseModal label="Tùy chọn giao dịch" onClose={() => setMenu(false)}><div className="space-y-2">{!isGoalWallet && !isCreditWallet ? <><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); openCustomPeriod(); }}>Khoảng thời gian</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setByCategory(!byCategory); setMenu(false); }}>{byCategory ? "Xem theo ngày" : "Xem theo nhóm"}</BaseButton></> : null}<BaseButton className="w-full" variant="chip" onClick={() => { setLocalRefresh(v => v + 1); setMenu(false); }}>Tải lại giao dịch</BaseButton>{!isCreditWallet ? <><BaseButton className="w-full" variant="chip" disabled={visible.length === 0} onClick={() => { setMenu(false); setSelectionMode(true); setSelectedIDs([]); setBulkError(""); }}>Xóa nhiều giao dịch</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); setCreatingTransfer(true); }}>Chuyển tiền đến ví khác</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); setCreatingAdjustment(true); }}>Điều chỉnh số dư</BaseButton></> : null}<BaseButton className="w-full" variant="chip" disabled>Đồng bộ ví</BaseButton><Text size="xs" tone="secondary">Giao dịch chuyển ví và điều chỉnh số dư cần thao tác riêng để bảo toàn số dư.</Text><BaseButton variant="ghost" onClick={() => setMenu(false)}>Đóng</BaseButton></div></BaseModal> : null}
       {period ? <BaseModal label="Khoảng thời gian" onClose={() => setPeriod(false)}><DateField label="Từ ngày" value={draftFrom} stepper={false} onChange={setDraftFrom} /><DateField label="Đến ngày" value={draftTo} stepper={false} onChange={setDraftTo} />{draftFrom && draftTo && draftTo < draftFrom ? <StatusMessage tone="danger">Ngày kết thúc phải sau ngày bắt đầu.</StatusMessage> : null}<div className="flex gap-2"><BaseButton variant="ghost" onClick={() => { setFrom(""); setTo(""); setWeekOffset(0); setPeriodMode("week"); setPeriod(false); }}>Tuần này</BaseButton><BaseButton disabled={!!(draftFrom && draftTo && draftTo < draftFrom)} onClick={() => { setFrom(draftFrom); setTo(draftTo); setPeriodMode(draftFrom || draftTo ? "custom" : "week"); if (!draftFrom && !draftTo) setWeekOffset(0); setPeriod(false); }}>Xong</BaseButton></div></BaseModal> : null}
-      {editing ? <QuickAddSheet transaction={editing} onClose={() => setEditing(null)} onSaved={() => { setLocalRefresh((value) => value + 1); onChanged(); }} /> : null}
+      {editing ? <QuickAddSheet transaction={editing} onClose={() => setEditing(null)} onDuplicate={editing.type !== "adjustment" && !editing.transfer_id && !editing.credit_kind ? () => { setEditing(null); setDuplicating(editing); } : undefined} onSaved={() => { setLocalRefresh((value) => value + 1); onChanged(); }} /> : null}
+      {duplicating ? <QuickAddSheet duplicateFrom={duplicating} onClose={() => setDuplicating(null)} onSaved={() => { setDuplicating(null); setLocalRefresh((value) => value + 1); onChanged(); }} /> : null}
       {creatingTransfer ? <QuickAddSheet transferOnly onClose={() => setCreatingTransfer(false)} onSaved={() => { setCreatingTransfer(false); setLocalRefresh((value) => value + 1); onChanged(); }} /> : null}
       {creatingAdjustment ? <WalletAdjustmentSheet wallets={wallets} onClose={() => setCreatingAdjustment(false)} onSaved={() => { setCreatingAdjustment(false); setLocalRefresh((value) => value + 1); onChanged(); }} /> : null}
     </section>

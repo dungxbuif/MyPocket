@@ -53,6 +53,17 @@ run used an isolated disposable PostgreSQL 17 container on loopback and
 stopped it after verification. Production/UAT must still run the same suite
 against the release database before release.
 
+## Transaction lookup/edit/delete/duplicate — 2026-11-17
+
+| Check | Result |
+| --- | --- |
+| Wallet/time/category lookup | PASS: `TransactionsPanel` combines owner-scoped transaction reads with wallet scope, week/custom range, and category grouping; existing ledger tests cover account-local boundaries. |
+| Edit/delete and derived data | PASS locally: existing owner-scoped PATCH/DELETE paths remain the only write authority and recompute ledger-derived balances, reports, budgets, and jars; existing transaction and jar regression suites remain green. |
+| Duplicate flow | PASS locally: `QuickAddSheet` exposes `Nhân bản` only for ordinary unlinked income/expense rows, opens a new draft with no source ID/travel link, and requires explicit `Lưu`; source assertions live in `scripts/ledger-period-ui.test.mjs`. |
+| Bulk result behavior | PASS locally: bounded bulk delete remains all-or-nothing, while the UI records the attempted IDs and presents each transaction label as succeeded or failed; no partial success is claimed. |
+| Verification | PASS: `npm run typecheck`, `npm run check:design`, `npm run test:transactions`, `node scripts/ledger-period-ui.test.mjs`, `npm run test:transaction-jars`, and `npm run test:design`. |
+| Release/UAT | OPEN: owner interactive review, production release and linked portfolio/transfer correction semantics remain outside this local slice. |
+
 ## Monthly report context and AI narrative — 2026-11-17
 
 | Check | Result |

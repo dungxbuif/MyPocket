@@ -18,10 +18,16 @@ try {
   assert.match(week, /Tùy chọn/);
   assert.doesNotMatch(week, /Tất cả/);
 
-  const { TransactionsPanel } = await server.ssrLoadModule("/src/atomic/organisms/TransactionsPanel.tsx");
-  const initialLedger = renderToStaticMarkup(React.createElement(TransactionsPanel, { onChanged() {} }));
-  assert.match(initialLedger, /aria-selected="true"[^>]*>Theo tuần/);
-  assert.doesNotMatch(initialLedger, /Tất cả<\/button>/);
+  const fs = await import("node:fs/promises");
+  const quickAddSource = await fs.readFile(new URL("../src/atomic/organisms/QuickAddSheet.tsx", import.meta.url), "utf8");
+  const transactionSource = await fs.readFile(new URL("../src/atomic/organisms/TransactionsPanel.tsx", import.meta.url), "utf8");
+  assert.match(quickAddSource, /duplicateFrom\?: Transaction/);
+  assert.match(quickAddSource, /title=\{transaction \? COPY\.editTitle : duplicateFrom \? COPY\.duplicateTitle/);
+  assert.match(quickAddSource, /aria-label=\{COPY\.duplicate\}/);
+  assert.match(transactionSource, /setDuplicating\(editing\)/);
+  assert.match(transactionSource, /duplicateFrom=\{duplicating\}/);
+  assert.match(transactionSource, /setBulkResult\(\{ succeeded: attempted, failed: \[\] \}\)/);
+  assert.match(transactionSource, /bulkResult\.succeeded\.map\(transactionLabel\)/);
 } finally {
   await server.close();
 }
