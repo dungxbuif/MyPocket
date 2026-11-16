@@ -15,16 +15,17 @@ ai_fields:
 shared_fields:
   - queue_items
   - status
-updated: 2026-11-02
+updated: 2026-11-17
 ---
 
 ## Bank notification import via Apple Shortcut — implemented locally, device gate open, 2026-11-17
 
 Added owner-scoped notification inbox/mapping tables (`000058`), conservative
 review/automatic state transitions, idempotent ledger creation, authenticated
-REST/OpenAPI/MCP routes, and an iOS App Intent/Shortcut action. Apple Pay is
-out of scope. Device notification payload/locked execution, revoke/account
-switch, and production migration/UAT remain open.
+REST/OpenAPI/MCP routes, and an iOS App Intent/Shortcut action with a
+deterministic retry identity. Apple Pay is out of scope. Device notification
+payload/locked execution, physical revoke/account-switch UAT, and production
+migration/UAT remain open.
 
 [Detail design](tickets/BANK-NOTIFICATION-IMPORT-20261117-DETAIL_DESIGN.md)
 
