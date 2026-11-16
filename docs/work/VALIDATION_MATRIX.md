@@ -270,6 +270,14 @@ plus simulator screenshots (Overview shows the saved 350,000 VND finding after r
 | iOS source review | Confirmed: `AssistantViews.swift:1036` sets pending `uncertain: true` before the request, so the "Yêu cầu có thể đã được tiếp nhận" banner/retry and disabled composer show during every normal send | Low: hard-coded v3 provenance makes future versions look stale (`ReportModels.swift:422`) |
 | Native base guard | INVALID EVIDENCE: `scripts/check-base-components.sh` prints PASS and exits 0 when `rg` is missing (`rg: command not found` in a clean shell) | Earlier "native base guard PASS" records are unproven on this host |
 
+The budget carryover finding in this historical audit is superseded by the
+current implementation: `budgetSelectionLimit` now removes same-series
+carryover duplication, and `TestBudgetSelectionLimitDoesNotCountCarryoverTwice`
+plus `TestMonthlyBudgetPreviewCarryoverAndExclusiveAsOf` cover the selection and
+report paths. The remaining wallet-scoped report note is retained as a
+historical observation only; current regression coverage keeps all-wallet
+budgets all-wallet inside a filtered report.
+
 ## Report findings local slice — done (owner accepted), 2026-11-02
 
 [Detail design](tickets/REPORTS-AI-USEFULNESS-20261102-DETAIL_DESIGN.md),
