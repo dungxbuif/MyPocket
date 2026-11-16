@@ -72,6 +72,7 @@ run the same suite with the migrated database before release.
 | Assistant runtime image | PASS: Python 3.13 image built with pinned direct dependencies |
 | Promotion and migration preflight contracts | PASS; production preflight warns that backup evidence is absent |
 | Native generic simulator build and focused model/run tests | PASS: project/base/icon guards and focused `AIModelsTests` on iPhone 16 Simulator; no new physical-device UAT |
+| Apple Shortcuts AI transaction entry | PASS: `MyPocketAppShortcuts` exposes `Ghi giao dịch bằng AI` and opens the authenticated `mypocket://app/ai-entry` review flow; device Shortcuts gallery/UAT remains pending |
 | Production release and webhook/provider probe | `prod-1.3.21` app pipeline `#888` and ops pipeline `#890` PASS; deploy and production verify jobs PASS; Telegram selected the jars read path, recalled an explicit preference and truthfully acknowledged a new durable remember request |
 | Backup/restore drill | PASS on disposable PostgreSQL 17 and workspace tree: checksums, memory, separate app/Telegram history, owner isolation, snapshot 0700 and Markdown 0600; production DR drill not run |
 

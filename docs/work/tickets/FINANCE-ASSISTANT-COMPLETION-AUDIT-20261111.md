@@ -75,6 +75,10 @@ mutation is exposed.
   preservation. Each integration case uses its own migrated schema; the
   container was isolated and removed after verification. Production
   migration/DR remains a separate gate.
+- The native target now publishes one App Intent shortcut, `Ghi giao dịch bằng
+  AI`, which opens the existing review-first AI entry route. It carries no
+  financial identifiers and cannot approve or write a ledger row by itself;
+  manual Shortcuts gallery/device UAT remains pending.
 
 ## Affected contracts
 
