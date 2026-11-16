@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: PORTFOLIO-WALLET-SETTLEMENT-20261117
-status: approved_for_local_implementation
+status: implemented_local_in_review
 owner: shared
 trace:
   source_spec: ../../../Documents/ChatGPT/Homelab/docs/superpowers/plans/2026-11-16-mypocket-completion-spec.md
