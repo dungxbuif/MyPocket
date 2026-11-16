@@ -186,3 +186,9 @@ CREATE TABLE IF NOT EXISTS dream_candidates (
     UNIQUE(owner_id, content_hash)
 );
 CREATE INDEX IF NOT EXISTS dream_candidates_owner ON dream_candidates(owner_id, status, updated_at DESC);
+
+INSERT INTO memory_projection_revisions(owner_id, revision)
+SELECT owner_id, 1 FROM memories
+UNION
+SELECT owner_id, 1 FROM dream_candidates
+ON CONFLICT (owner_id) DO NOTHING;
