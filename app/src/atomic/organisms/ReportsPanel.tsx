@@ -5,31 +5,21 @@ import { Text } from "../atoms/Text";
 import { SectionTitle } from "../atoms/SectionTitle";
 import { BaseButton } from "../atoms/BaseButton";
 import { StatusMessage } from "../atoms/StatusMessage";
-import { fetchAdvisorOverview } from "../../services/aiAdvisor";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 import { accountMonthKey } from "../../services/accountTime";
 import { formatVND } from "../utils/format";
-import { fetchMonthSummary, type MonthCategoryTotal } from "../../services/months";
 import { fetchMoneyInsider, type InsiderSummary } from "../../services/insider";
-import { fetchTransactions, type Transaction } from "../../services/transactions";
-import { buildReportTrend } from "../../services/reportTrend";
-
-type Summary = { income: number; expense: number; net: number; count: number };
-
-function readSummary(value: unknown): Summary | null {
-  if (!value || typeof value !== "object") return null;
-  const row = value as Record<string, unknown>;
-  if (!["income", "expense", "net", "count"].every(key => typeof row[key] === "number")) return null;
-  return { income: row.income as number, expense: row.expense as number, net: row.net as number, count: row.count as number };
-}
+import { fetchMonthlyReport, type MonthlyReport } from "../../services/monthlyReports";
+import { fetchWallets, type Wallet } from "../../services/wallets";
+import { WalletScopeSelector } from "../molecules/WalletScopeSelector";
 
 export function ReportsPanel({ masked }: { masked: boolean }) {
   const timezone = useAccountTimezone();
   const month = accountMonthKey(new Date(), timezone);
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [categories, setCategories] = useState<MonthCategoryTotal[]>([]);
+  const [report, setReport] = useState<MonthlyReport | null>(null);
   const [insider, setInsider] = useState<InsiderSummary | null>(null);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [wallets, setWallets] = useState<Wallet[]>([]);
+  const [walletID, setWalletID] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -38,44 +28,45 @@ export function ReportsPanel({ masked }: { masked: boolean }) {
     let cancelled = false;
     setLoading(true);
     setError(false);
-    Promise.allSettled([fetchAdvisorOverview(month), fetchMonthSummary(month), fetchMoneyInsider(month), fetchTransactions()]).then(([overviewResult, monthResult, insiderResult, transactionResult]) => {
-      const next = overviewResult.status === "fulfilled" ? readSummary(overviewResult.value.view) : null;
+    Promise.allSettled([fetchMonthlyReport(month, { granularity: "day", walletID: walletID || undefined }), fetchMoneyInsider(month, { walletID: walletID || undefined }), fetchWallets()]).then(([reportResult, insiderResult, walletsResult]) => {
+      const next = reportResult.status === "fulfilled" ? reportResult.value : null;
       if (!cancelled) {
-        setSummary(next);
-        setCategories(monthResult.status === "fulfilled" ? monthResult.value.categories : []);
+        setReport(next);
         setInsider(insiderResult.status === "fulfilled" ? insiderResult.value : null);
-        setTransactions(transactionResult.status === "fulfilled" ? transactionResult.value : []);
+        if (walletsResult.status === "fulfilled") setWallets(walletsResult.value);
         setError(!next);
       }
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [month, retry]);
+  }, [month, retry, walletID]);
 
   if (loading) return <StatusMessage>Đang tải báo cáo tháng...</StatusMessage>;
-  if (error || !summary) return <div className="space-y-2"><StatusMessage tone="danger">Không thể tải báo cáo từ dữ liệu thật.</StatusMessage><BaseButton variant="ghost" onClick={() => setRetry(value => value + 1)}>Thử lại</BaseButton></div>;
-  const max = Math.max(summary.income, summary.expense, 1);
-  const bars = [Math.round(summary.income / max * 100), Math.round(summary.expense / max * 100)];
+  if (error || !report) return <div className="space-y-2"><StatusMessage tone="danger">Không thể tải báo cáo từ dữ liệu thật.</StatusMessage><BaseButton variant="ghost" onClick={() => setRetry(value => value + 1)}>Thử lại</BaseButton></div>;
+  const max = Math.max(report.totals.income, report.totals.expense, 1);
+  const bars = [Math.round(report.totals.income / max * 100), Math.round(report.totals.expense / max * 100)];
+  const trend = report.series.map(point => ({ day: point.from.slice(0, 10) || point.label, income: point.income, expense: point.expense }));
   return <>
+    <WalletScopeSelector wallets={wallets} selectedID={walletID || null} onSelect={id => setWalletID(id ?? "")} />
     <SurfaceCard padding="md">
       <SectionTitle title="Tổng quan báo cáo" action={month} />
       <BaseBarChart values={bars} dangerFrom={1} label="Thu và chi trong tháng" />
       <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-        <Metric label="Chi tiêu" amount={summary.expense} tone="danger" masked={masked} />
-        <Metric label="Thu nhập" amount={summary.income} tone="action" masked={masked} />
-        <Metric label="Chênh lệch" amount={summary.net} tone="ink" masked={masked} />
+        <Metric label="Chi tiêu" amount={report.totals.expense} tone="danger" masked={masked} />
+        <Metric label="Thu nhập" amount={report.totals.income} tone="action" masked={masked} />
+        <Metric label="Chênh lệch" amount={report.totals.net} tone="ink" masked={masked} />
       </div>
     </SurfaceCard>
     <SurfaceCard padding="md">
       <SectionTitle title="Xu hướng chi tiêu" action={month} />
-      <BaseTrendChart points={buildReportTrend(transactions, month, timezone)} />
+      <BaseTrendChart points={trend} />
     </SurfaceCard>
     <SurfaceCard padding="md">
       <SectionTitle title="Theo nhóm" />
-      {categories.length === 0 ? <StatusMessage variant="plain">Chưa có giao dịch được tính vào báo cáo.</StatusMessage> : <div className="mt-3 space-y-3">{categories.map(category => <div key={`${category.type}:${category.category_id ?? category.name}`} className="flex items-center justify-between gap-3"><div className="min-w-0"><Text>{category.name}</Text><Text size="xs" tone="secondary">{category.type === "income" ? "Thu" : "Chi"} · {category.count} giao dịch</Text></div><Text numeric weight="semibold" tone={category.type === "expense" ? "danger" : "action"}>{masked ? "••••••" : formatVND(category.amount)}</Text></div>)}</div>}
+      {report.categories.length === 0 ? <StatusMessage variant="plain">Chưa có giao dịch được tính vào báo cáo.</StatusMessage> : <div className="mt-3 space-y-3">{report.categories.map(category => <div key={`${category.bucket}:${category.category_id ?? category.name}`} className="flex items-center justify-between gap-3"><div className="min-w-0"><Text>{category.name}</Text><Text size="xs" tone="secondary">Chi · {category.transaction_count} giao dịch</Text></div><Text numeric weight="semibold" tone="danger">{masked ? "••••••" : formatVND(category.amount)}</Text></div>)}</div>}
     </SurfaceCard>
     <SurfaceCard padding="md">
       <SectionTitle title="Hoạt động trong tháng" />
-      <Text size="sm" tone="secondary">{summary.count} giao dịch được tính vào báo cáo. Chuyển ví và điều chỉnh số dư không làm tăng thu/chi.</Text>
+      <Text size="sm" tone="secondary">{report.totals.transaction_count} giao dịch được tính vào báo cáo. Chuyển ví và điều chỉnh số dư không làm tăng thu/chi.</Text>
       <Text size="xs" tone="secondary" className="mt-3">Số liệu được tính lại từ ledger theo múi giờ tài khoản; giao dịch chuyển ví và điều chỉnh số dư luôn bị loại khỏi tổng.</Text>
     </SurfaceCard>
     {insider ? <InsiderCard value={insider} masked={masked} /> : null}

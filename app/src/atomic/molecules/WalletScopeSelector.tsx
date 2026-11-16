@@ -18,7 +18,7 @@ export function WalletScopeSelector({ wallets, selectedID, onSelect, onAdd, onEd
   wallets: Wallet[];
   selectedID: string | null;
   onSelect: (id: string | null) => void;
-  onAdd: () => void;
+  onAdd?: () => void;
   onEdit?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -53,7 +53,7 @@ export function WalletScopeSelector({ wallets, selectedID, onSelect, onAdd, onEd
         selectedID={selectedID}
         editing={false}
         onSelect={choose}
-        onAdd={() => { setOpen(false); onAdd(); }}
+        onAdd={onAdd ? () => { setOpen(false); onAdd(); } : undefined}
       />
     </BaseBottomSheet> : null}
   </>;

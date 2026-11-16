@@ -216,6 +216,14 @@ Open gates: provider-backed analysis creation/reopen, offline/retention expiry,
 physical device and production rollout. Automated tests were skipped by explicit
 owner direction, so this is not a release or full verification claim.
 
+Web report source reconciliation delivered 2026-11-17: ReportsPanel now reads
+the owner-scoped monthly report snapshot for totals, server-computed category
+breakdown and day series, while Money Insider remains a separate deterministic
+card. The old combination of advisor overview plus an unfiltered transaction
+list is no longer the report source. Wallet selection is now available through
+the shared scope selector; arbitrary periods, interactive drill-down and owner
+visual UAT remain open.
+
 ## Assistant reference UI and action reliability — implemented locally, review gate open, 2026-11-01
 
 The owner-approved [detail design](tickets/ASSISTANT-FIDELITY-AI-20261101-DETAIL_DESIGN.md)

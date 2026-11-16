@@ -64,6 +64,15 @@ against the release database before release.
 | Verification | PASS: `npm run typecheck`, `npm run check:design`, `npm run test:transactions`, `node scripts/ledger-period-ui.test.mjs`, `npm run test:transaction-jars`, and `npm run test:design`. |
 | Release/UAT | OPEN: owner interactive review, production release and linked portfolio/transfer correction semantics remain outside this local slice. |
 
+## Web monthly report source reconciliation — 2026-11-17
+
+| Check | Result |
+| --- | --- |
+| Shared report source | PASS locally: `ReportsPanel` calls `GET /api/v1/reports/monthly` with the account month and `granularity=day`; totals, category breakdown and trend series all come from the same owner-scoped snapshot. |
+| Scope correctness | PASS by contract: the monthly report service preserves server-owned rule version, data revision, snapshot ID and quality flags; the panel no longer fetches an unfiltered transaction list to calculate report totals. |
+| UI regression | PASS: `npm run typecheck`, `npm run check:design`, `npm run test:design` (including `monthly-report-contract.test.mjs`) and `npm run build`. |
+| Remaining report scope | OPEN: arbitrary periods, category drill-down and owner visual/device acceptance are not claimed by this slice. |
+
 ## Monthly report context and AI narrative — 2026-11-17
 
 | Check | Result |
