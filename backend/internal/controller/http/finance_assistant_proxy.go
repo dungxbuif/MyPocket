@@ -70,7 +70,7 @@ func (r *Router) RegisterFinanceAssistantProxyRoutes(proxy *FinanceAssistantProx
 		{http.MethodGet, "/capabilities"},
 		{http.MethodGet, "/conversation/messages"}, {http.MethodPost, "/conversation/reset"},
 		{http.MethodPost, "/messages"}, {http.MethodPost, "/messages/async"},
-		{http.MethodGet, "/runs/:id"}, {http.MethodGet, "/runs/:id/events"}, {http.MethodPost, "/runs/:id/cancel"},
+		{http.MethodGet, "/runs/by-request/*client_request_id"}, {http.MethodGet, "/runs/:id"}, {http.MethodGet, "/runs/:id/events"}, {http.MethodPost, "/runs/:id/cancel"},
 		{http.MethodGet, "/channels"}, {http.MethodPost, "/channels/telegram"}, {http.MethodPost, "/channels/:adapter_id/pairings"}, {http.MethodDelete, "/channels/:adapter_id"},
 	} {
 		g.Handle(route.method, route.path, proxy.Forward)
@@ -147,14 +147,21 @@ func (p *FinanceAssistantProxy) Forward(c *gin.Context) {
 	}
 	response, err := p.client().Do(req)
 	if err != nil {
-		if issued.Delegation.ID != "" {
+		// An async submit may have committed the durable run before the client
+		// lost the acknowledgement. Keep its short-lived delegation so the
+		// worker can finish the recovered job; definite HTTP refusals are still
+		// revoked below after a response is available.
+		if issued.Delegation.ID != "" && !durableRunDelegation {
 			_ = p.Delegations.Revoke(c.Request.Context(), principal.OwnerID, issued.Delegation.ID)
 		}
 		advisorFailure(c, err)
 		return
 	}
 	defer response.Body.Close()
-	if issued.Delegation.ID != "" && (response.StatusCode >= http.StatusBadRequest || synchronousDelegation) {
+	// A durable async submit may have committed before a gateway 5xx. Revoke
+	// only a confirmed client rejection; a 5xx must leave the worker credential
+	// usable so the caller can recover the run by client_request_id.
+	if issued.Delegation.ID != "" && (synchronousDelegation || response.StatusCode >= http.StatusBadRequest && (!durableRunDelegation || response.StatusCode < http.StatusInternalServerError)) {
 		_ = p.Delegations.Revoke(c.Request.Context(), principal.OwnerID, issued.Delegation.ID)
 	}
 	if response.StatusCode < http.StatusBadRequest {

@@ -237,6 +237,29 @@ States: proposed → applied/rejected/expired/stale/failed; applying is a transa
 
 ## 11. Verification / release gates
 
+### Recovery slice — 2026-11-17
+
+Implement the missing owner-scoped recovery lookup for durable **app async** runs:
+`GET /api/v1/ai/advisor/runs/by-request/{client_request_id}`. The endpoint
+returns the same authoritative run envelope as `GET /runs/{id}` and is keyed
+by `(owner, client_request_id)`, so a timed-out app retry can recover the
+existing run without submitting a second provider request. Telegram adapter
+recovery remains a separate intake-queue concern and is not covered by this
+endpoint. A
+request ID belonging to another owner is indistinguishable from not-found. The backend
+proxy forwards the route to the private Finance Assistant service and keeps
+the existing assertion/delegation boundary. No schema change is required;
+`assistant_run_jobs` already has the owner-scoped unique request key.
+
+The MCP operation catalog exposes the same lookup and preserves opaque request
+IDs (including encoded slash/space characters) while retaining strict generic
+path validation for all other operations.
+
+Verification: in-memory and PostgreSQL queue tests for owner scoping and
+request lookup, FastAPI route tests for 200/404, backend proxy route coverage,
+and the focused backend/Finance Assistant test suites. The endpoint does not
+replay model work or expose request payloads/delegation credentials.
+
 Run on an isolated migrated PostgreSQL database with two disposable owners; never mutate the real seeded owner's month note or timezone. Fake model supports deterministic tool-call/error/injection sequences. Real provider evaluation is a separate, recorded compatibility/quality gate, not replaced by mock UI screenshots.
 
 - Golden accounting: income 1,000; Food parent expense 100, Food child 50, excluded expense 20, transfer 200 between two wallets. Expected report income 1,000/expense 150/net 850; Food subtree 150; wallets conserve transfer. Add >50 rows to prove totals cover all pages.

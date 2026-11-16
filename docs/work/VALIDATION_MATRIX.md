@@ -6015,6 +6015,16 @@ command; no Keychain/outbox source was changed for that invalid invocation.
 This is owner-authorized production data reconciliation under existing API
 contracts. No source, schema, deployment or public-document behavior changed.
 
+## Finance Assistant async-run recovery — 2026-11-17
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Owner-scoped `GET /ai/advisor/runs/by-request/{client_request_id}` returns the existing queued run | PASS | `finance-assistant/tests/test_api.py::test_async_run_can_be_recovered_by_owner_scoped_request_id` |
+| Foreign owner and unknown request IDs return 404 without provider work | PASS | same test module; request lookup is scoped by owner and unique key |
+| PostgreSQL queue lookup uses existing `(owner_id, client_request_id)` uniqueness without migration | PASS | `run_jobs.py` `PostgresAssistantRunQueue.get_by_request`; `TEST_FINANCE_ASSISTANT_DATABASE_URL=postgresql://... pytest -q finance-assistant/tests/test_postgres_integration.py` against disposable PostgreSQL (2 passed) |
+| Backend proxy, legacy route, OpenAPI and MCP catalog parity | PASS | focused `go test ./internal/controller/http` route/proxy/catalog/parity tests |
+| Full Finance Assistant test suite | PASS | 78 passed, 2 skipped |
+
 ## JARS-AS-WALLET-CARDS stage 3 backend: Assistant jar assignment (2026-11-03)
 
 | Check | Result | Evidence |

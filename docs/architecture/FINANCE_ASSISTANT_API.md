@@ -24,6 +24,7 @@ owner ID.
 | `POST` | `/conversation/reset` | Reset one app conversation, or the app channel when no ID is supplied |
 | `POST` | `/messages` | Compatibility submit |
 | `POST` | `/messages/async` | Persist a durable run and return `queued` before model work |
+| `GET` | `/runs/by-request/{client_request_id}` | Recover an existing owner-scoped run after a timed-out/retried submit |
 | `GET` | `/runs/{id}` | Owner-scoped durable run state |
 | `GET` | `/runs/{id}/events` | Bounded completed-event representation; not token streaming |
 | `POST` | `/runs/{id}/cancel` | Cancel queued work or cooperatively interrupt a running provider request |

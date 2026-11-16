@@ -217,6 +217,7 @@ func TestAdvisorRoutesExposeConversationSurface(t *testing.T) {
 		"POST /api/v1/ai/advisor/messages/async",
 		"GET /api/v1/ai/advisor/conversation/messages",
 		"POST /api/v1/ai/advisor/conversation/reset",
+		"GET /api/v1/ai/advisor/runs/by-request/*client_request_id",
 		"GET /api/v1/ai/advisor/runs/:id",
 		"GET /api/v1/ai/advisor/runs/:id/events",
 		"POST /api/v1/ai/advisor/runs/:id/cancel",

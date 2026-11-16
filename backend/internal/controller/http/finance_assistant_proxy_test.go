@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -18,6 +19,16 @@ import (
 type proxyDelegationRepo struct {
 	values  map[string]*entity.AssistantDelegation
 	revoked []string
+}
+
+type proxyTokenService struct{}
+
+func (proxyTokenService) Generate(string, string, string, string) (string, time.Time, error) {
+	return "test-token", time.Now().Add(time.Hour), nil
+}
+
+func (proxyTokenService) Verify(string) (*usecase.TokenClaims, error) {
+	return &usecase.TokenClaims{SessionID: "session-a", ExpiresAt: time.Now().Add(time.Hour)}, nil
 }
 
 func (r *proxyDelegationRepo) Create(_ context.Context, value *entity.AssistantDelegation) error {
@@ -158,6 +169,56 @@ func TestFinanceAssistantProxyRetainsAsyncDelegationForDurableWorker(t *testing.
 	}
 }
 
+func TestFinanceAssistantProxyKeepsAsyncDelegationOnAmbiguousTransportFailure(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	secret := "test-finance-assistant-shared-secret-at-least-32-bytes"
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hijacker, ok := w.(http.Hijacker)
+		if !ok {
+			t.Fatal("test server does not support hijacking")
+		}
+		connection, _, err := hijacker.Hijack()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = connection.Close()
+	}))
+	defer upstream.Close()
+	repo := &proxyDelegationRepo{}
+	proxy := &FinanceAssistantProxy{BaseURL: upstream.URL, Secret: secret, Delegations: usecase.NewAssistantDelegationService(repo)}
+	engine := gin.New()
+	engine.POST(advisorRoute+"/messages/async", func(c *gin.Context) {
+		c.Set(contextAdvisorPrincipalKey, usecase.Principal{OwnerID: "owner-a", CredentialID: "session-a", CredentialKind: "session"})
+		proxy.Forward(c)
+	})
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, advisorRoute+"/messages/async", nil))
+	if len(repo.revoked) != 0 {
+		t.Fatalf("ambiguous durable submit must retain delegation, revoked=%v", repo.revoked)
+	}
+}
+
+func TestFinanceAssistantProxyKeepsAsyncDelegationOnGatewayFailure(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	secret := "test-finance-assistant-shared-secret-at-least-32-bytes"
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer upstream.Close()
+	repo := &proxyDelegationRepo{}
+	proxy := &FinanceAssistantProxy{BaseURL: upstream.URL, Secret: secret, Delegations: usecase.NewAssistantDelegationService(repo)}
+	engine := gin.New()
+	engine.POST(advisorRoute+"/messages/async", func(c *gin.Context) {
+		c.Set(contextAdvisorPrincipalKey, usecase.Principal{OwnerID: "owner-a", CredentialID: "session-a", CredentialKind: "session"})
+		proxy.Forward(c)
+	})
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, advisorRoute+"/messages/async", nil))
+	if recorder.Code != http.StatusBadGateway || len(repo.revoked) != 0 {
+		t.Fatalf("gateway failure must retain durable delegation: status=%d revoked=%v", recorder.Code, repo.revoked)
+	}
+}
+
 func TestFinanceAssistantProxyWrapsChannelPayloadForNativeEnvelope(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	secret := "test-finance-assistant-shared-secret-at-least-32-bytes"
@@ -178,6 +239,29 @@ func TestFinanceAssistantProxyWrapsChannelPayloadForNativeEnvelope(t *testing.T)
 	recorder := httptest.NewRecorder()
 	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, advisorRoute+"/channels", nil))
 	if recorder.Code != http.StatusOK || recorder.Body.String() != `{"data":[{"id":"adapter-1"}]}` {
+		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestFinanceAssistantProxyForwardsRunRecoveryLookup(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	secret := "test-finance-assistant-shared-secret-at-least-32-bytes"
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/ai/advisor/runs/by-request/ recover/me " {
+			t.Fatalf("unexpected upstream path %q", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"run_id":"run-1","status":"queued"}}`))
+	}))
+	defer upstream.Close()
+	proxy := &FinanceAssistantProxy{BaseURL: upstream.URL, Secret: secret}
+	router := &Router{Engine: gin.New(), AuthMiddleware: &AuthMiddleware{TokenSvc: proxyTokenService{}, VerifySession: func(string) (string, error) { return "owner-a", nil }}}
+	router.RegisterFinanceAssistantProxyRoutes(proxy, nil)
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, advisorRoute+"/runs/by-request/"+url.PathEscape(" recover/me "), nil)
+	request.Header.Set("Authorization", "Bearer client-token")
+	router.Engine.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK || recorder.Body.String() != `{"data":{"run_id":"run-1","status":"queued"}}` {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }

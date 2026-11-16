@@ -216,12 +216,27 @@ def create_app(services: Services) -> FastAPI:
             return await services.runs.get(owner_id, run_id)
         return await services.runtime.persistence.get_run(owner_id, run_id)
 
+    def compat_run_view(result: dict) -> dict:
+        return {"id": result["run_id"], "run_id": result["run_id"], "conversation_id": result["conversation_id"], "generation": 1, "status": result["status"], "error_code": result.get("error_code"), "last_event_seq": 1 if result["status"] in TERMINAL_RUN_STATUSES else 0, "created_at": result.get("created_at"), "updated_at": result.get("updated_at")}
+
     @app.get("/api/v1/ai/advisor/runs/{run_id}")
     async def compat_run(run_id: str, actor: AssistantIdentity = Depends(require_action("assistant:chat"))):
         result = await compat_run_payload(actor.owner_id, run_id)
         if result is None:
             raise HTTPException(status_code=404, detail="run not found")
-        return {"data": {"id": result["run_id"], "conversation_id": result["conversation_id"], "generation": 1, "status": result["status"], "error_code": result.get("error_code"), "last_event_seq": 1 if result["status"] in TERMINAL_RUN_STATUSES else 0, "created_at": result.get("created_at"), "updated_at": result.get("updated_at")}}
+        return {"data": compat_run_view(result)}
+
+    @app.get("/api/v1/ai/advisor/runs/by-request/{client_request_id:path}")
+    async def compat_run_by_request(client_request_id: str, actor: AssistantIdentity = Depends(require_action("assistant:chat"))):
+        if services.runs is None:
+            raise HTTPException(status_code=503, detail="durable assistant runs unavailable")
+        request_id = client_request_id
+        if not request_id or len(request_id) > 128:
+            raise HTTPException(status_code=400, detail="invalid client_request_id")
+        result = await services.runs.get_by_request(actor.owner_id, request_id)
+        if result is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        return {"data": compat_run_view(result)}
 
     @app.get("/api/v1/ai/advisor/runs/{run_id}/events")
     async def compat_events(run_id: str, actor: AssistantIdentity = Depends(require_action("assistant:chat"))):

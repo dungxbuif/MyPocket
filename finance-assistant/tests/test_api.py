@@ -2,6 +2,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
 
 import jwt
 from fastapi.testclient import TestClient
@@ -81,6 +82,37 @@ def test_async_submit_is_durable_idempotent_and_cancellable_before_model_work(tm
     assert cancelled.status_code == 200
     assert cancelled.json()["data"]["status"] == "cancelled"
     assert api.get(f"/api/v1/ai/advisor/runs/{run_id}", headers=headers).json()["data"]["status"] == "cancelled"
+
+
+def test_async_run_can_be_recovered_by_owner_scoped_request_id(tmp_path) -> None:
+    api = client(tmp_path)
+    headers = {"Authorization": bearer("owner-a"), "X-MyPocket-Delegation": "mpa_test.secret"}
+    request_id = " recover/me "
+    payload = {"conversation_id": "main", "client_request_id": request_id, "text": "balance"}
+
+    created = api.post("/api/v1/ai/advisor/messages/async", headers=headers, json=payload)
+    assert created.status_code == 202
+    recovered = api.get(f"/api/v1/ai/advisor/runs/by-request/{quote(request_id, safe='')}", headers=headers)
+    assert recovered.status_code == 200
+    assert recovered.json()["data"]["id"] == created.json()["data"]["run_id"]
+    assert recovered.json()["data"]["status"] == "queued"
+    by_id = api.get(f"/api/v1/ai/advisor/runs/{created.json()['data']['run_id']}", headers=headers)
+    assert by_id.status_code == 200
+    assert recovered.json()["data"] == by_id.json()["data"]
+
+    foreign = api.get(
+        f"/api/v1/ai/advisor/runs/by-request/{quote(request_id, safe='')}",
+        headers={"Authorization": bearer("owner-b")},
+    )
+    assert foreign.status_code == 404
+
+
+def test_unknown_async_request_id_is_not_found(tmp_path) -> None:
+    response = client(tmp_path).get(
+        "/api/v1/ai/advisor/runs/by-request/missing",
+        headers={"Authorization": bearer("owner-a")},
+    )
+    assert response.status_code == 404
 
 
 def test_async_submit_requires_worker_delegation(tmp_path) -> None:

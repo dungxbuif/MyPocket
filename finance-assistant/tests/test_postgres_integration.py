@@ -77,6 +77,8 @@ async def test_postgres_survives_restart_and_isolates_owners(isolated_postgres_d
     accepted = await run_queue.enqueue("owner-a", request, "mpa_test.secret")
     replayed = await run_queue.enqueue("owner-a", request, "mpa_test.secret")
     assert replayed["run_id"] == accepted["run_id"]
+    assert (await run_queue.get_by_request("owner-a", "request-1"))["run_id"] == accepted["run_id"]
+    assert await run_queue.get_by_request("owner-b", "request-1") is None
     run_job = (await run_queue.lease("run-worker"))[0]
     assert run_job.run_id == accepted["run_id"]
     assert run_job.delegated_credential == "mpa_test.secret"

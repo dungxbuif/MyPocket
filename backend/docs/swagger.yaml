@@ -88,31 +88,6 @@ definitions:
       server_time:
         type: string
     type: object
-  entity.AdvisorRun:
-    properties:
-      client_request_id:
-        type: string
-      conversation_id:
-        type: string
-      created_at:
-        type: string
-      credential_kind:
-        type: string
-      error_code:
-        type: string
-      finished_at:
-        type: string
-      generation:
-        type: integer
-      id:
-        type: string
-      last_event_seq:
-        type: integer
-      owner_id:
-        type: string
-      status:
-        type: string
-    type: object
   entity.Budget:
     properties:
       base_limit_amount:
@@ -1564,6 +1539,38 @@ definitions:
       revision:
         type: integer
     type: object
+  httpapi.advisorRunEnvelope:
+    properties:
+      data:
+        $ref: '#/definitions/httpapi.advisorRunView'
+    type: object
+  httpapi.advisorRunView:
+    properties:
+      client_request_id:
+        type: string
+      conversation_id:
+        type: string
+      created_at:
+        type: string
+      deadline_at:
+        type: string
+      error_code:
+        type: string
+      finished_at:
+        type: string
+      generation:
+        type: integer
+      id:
+        type: string
+      owner_id:
+        type: string
+      retry_after_ms:
+        type: integer
+      server_time:
+        type: string
+      status:
+        type: string
+    type: object
   httpapi.advisorSubmitResponse:
     properties:
       conversation_id:
@@ -2577,7 +2584,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/entity.AdvisorRun'
+            $ref: '#/definitions/httpapi.advisorRunEnvelope'
       security:
       - BearerAuth: []
       summary: Read one Finance Assistant run
@@ -2627,6 +2634,30 @@ paths:
       security:
       - BearerAuth: []
       summary: Replay persisted Finance Assistant run events as SSE
+      tags:
+      - AI Advisor
+  /api/v1/ai/advisor/runs/by-request/{client_request_id}:
+    get:
+      parameters:
+      - description: Idempotent client request identity
+        in: path
+        name: client_request_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.advisorRunEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Recover one Finance Assistant run by client request ID
       tags:
       - AI Advisor
   /api/v1/ai/entry/capabilities:

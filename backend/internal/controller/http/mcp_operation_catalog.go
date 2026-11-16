@@ -356,7 +356,7 @@ func (op ExternalOperation) Encode(arguments map[string]any, meta map[string]any
 		}
 		name := match[1]
 		value, ok := normalized[name].(string)
-		if !ok || value == "" || len(value) > 256 || strings.TrimSpace(value) != value || value == "." || value == ".." || strings.ContainsAny(value, "/\\%?#\x00\r\n") {
+		if !ok || !validExternalPathArgument(op, name, value) {
 			return nil, fmt.Errorf("invalid path argument %q", name)
 		}
 		path = strings.ReplaceAll(path, segment, url.PathEscape(value))
@@ -417,6 +417,25 @@ func (op ExternalOperation) Encode(arguments map[string]any, meta map[string]any
 		request.Header.Set("Idempotency-Key", key)
 	}
 	return request, nil
+}
+
+// advisor.run.get_by_request carries an opaque client id that is accepted by
+// the async submit body as-is. Keep the generic path guard strict for every
+// other operation, but allow slash/space characters here and rely on
+// PathEscape to transport them without changing the idempotency key.
+func validExternalPathArgument(op ExternalOperation, name, value string) bool {
+	if value == "" || len(value) > 256 || value == "." || value == ".." {
+		return false
+	}
+	if op.Name == "advisor.run.get_by_request" && name == "client_request_id" {
+		for _, r := range value {
+			if r < 0x20 || r == '\\' || r == '%' || r == '?' || r == '#' || r == '\x00' || r == '\r' || r == '\n' {
+				return false
+			}
+		}
+		return true
+	}
+	return strings.TrimSpace(value) == value && !strings.ContainsAny(value, "/\\%?#\x00\r\n")
 }
 
 func externalOwnerSelector(name string) bool {
@@ -906,6 +925,7 @@ func DefaultExternalOperationCatalog() *ExternalOperationCatalog {
 	add("advisor.reset", "POST", "/api/v1/ai/advisor/conversation/reset", nil)
 	add("advisor.messages", "POST", "/api/v1/ai/advisor/messages", advisorMessageInput{})
 	add("advisor.messages_async", "POST", "/api/v1/ai/advisor/messages/async", advisorMessageInput{})
+	add("advisor.run.get_by_request", "GET", "/api/v1/ai/advisor/runs/by-request/{client_request_id}", nil)
 	add("advisor.run.get", "GET", "/api/v1/ai/advisor/runs/{id}", nil)
 	add("advisor.run.events", "GET", "/api/v1/ai/advisor/runs/{id}/events", nil, "after_seq")
 	add("advisor.run.cancel", "POST", "/api/v1/ai/advisor/runs/{id}/cancel", nil)

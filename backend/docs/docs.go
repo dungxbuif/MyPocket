@@ -596,6 +596,45 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/ai/advisor/runs/by-request/{client_request_id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "AI Advisor"
+                ],
+                "summary": "Recover one Finance Assistant run by client request ID",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Idempotent client request identity",
+                        "name": "client_request_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.advisorRunEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/ai/advisor/runs/{id}": {
             "get": {
                 "security": [
@@ -623,7 +662,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/entity.AdvisorRun"
+                            "$ref": "#/definitions/httpapi.advisorRunEnvelope"
                         }
                     }
                 }
@@ -6460,44 +6499,6 @@ const docTemplate = `{
                 }
             }
         },
-        "entity.AdvisorRun": {
-            "type": "object",
-            "properties": {
-                "client_request_id": {
-                    "type": "string"
-                },
-                "conversation_id": {
-                    "type": "string"
-                },
-                "created_at": {
-                    "type": "string"
-                },
-                "credential_kind": {
-                    "type": "string"
-                },
-                "error_code": {
-                    "type": "string"
-                },
-                "finished_at": {
-                    "type": "string"
-                },
-                "generation": {
-                    "type": "integer"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "last_event_seq": {
-                    "type": "integer"
-                },
-                "owner_id": {
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string"
-                }
-            }
-        },
         "entity.Budget": {
             "type": "object",
             "properties": {
@@ -8687,6 +8688,55 @@ const docTemplate = `{
                 },
                 "revision": {
                     "type": "integer"
+                }
+            }
+        },
+        "httpapi.advisorRunEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/httpapi.advisorRunView"
+                }
+            }
+        },
+        "httpapi.advisorRunView": {
+            "type": "object",
+            "properties": {
+                "client_request_id": {
+                    "type": "string"
+                },
+                "conversation_id": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "deadline_at": {
+                    "type": "string"
+                },
+                "error_code": {
+                    "type": "string"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "generation": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "owner_id": {
+                    "type": "string"
+                },
+                "retry_after_ms": {
+                    "type": "integer"
+                },
+                "server_time": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
                 }
             }
         },

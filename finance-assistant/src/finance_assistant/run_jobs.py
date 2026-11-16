@@ -52,6 +52,7 @@ class AssistantRunJob:
 class AssistantRunQueue(Protocol):
     async def enqueue(self, owner_id: str, request: TurnRequest, delegated_credential: str) -> dict[str, Any]: ...
     async def get(self, owner_id: str, run_id: str) -> dict[str, Any] | None: ...
+    async def get_by_request(self, owner_id: str, client_request_id: str) -> dict[str, Any] | None: ...
     async def cancel(self, owner_id: str, run_id: str) -> dict[str, Any] | None: ...
     async def lease(self, worker_id: str, limit: int = 5) -> list[AssistantRunJob]: ...
     async def cancellation_requested(self, job: AssistantRunJob, worker_id: str) -> bool: ...
@@ -94,6 +95,12 @@ class InMemoryAssistantRunQueue:
 
     async def get(self, owner_id: str, run_id: str) -> dict[str, Any] | None:
         return await self.persistence.get_run(owner_id, run_id)
+
+    async def get_by_request(self, owner_id: str, client_request_id: str) -> dict[str, Any] | None:
+        run_id = self.requests.get((owner_id, client_request_id))
+        if run_id is None:
+            return None
+        return await self.get(owner_id, run_id)
 
     async def cancel(self, owner_id: str, run_id: str) -> dict[str, Any] | None:
         payload = await self.get(owner_id, run_id)
@@ -205,6 +212,16 @@ class PostgresAssistantRunQueue:
     async def get(self, owner_id: str, run_id: str) -> dict[str, Any] | None:
         async with self.pool.connection() as conn:
             result = await conn.execute("SELECT payload FROM agent_runs WHERE id=%s AND owner_id=%s", (run_id, owner_id))
+            row = await result.fetchone()
+        return dict(row["payload"]) if row else None
+
+    async def get_by_request(self, owner_id: str, client_request_id: str) -> dict[str, Any] | None:
+        async with self.pool.connection() as conn:
+            result = await conn.execute(
+                "SELECT r.payload FROM assistant_run_jobs j JOIN agent_runs r ON r.id=j.run_id "
+                "WHERE j.owner_id=%s AND r.owner_id=j.owner_id AND j.client_request_id=%s",
+                (owner_id, client_request_id),
+            )
             row = await result.fetchone()
         return dict(row["payload"]) if row else None
 

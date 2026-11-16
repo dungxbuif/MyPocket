@@ -25,6 +25,7 @@ GET /api/v1/ai/advisor/conversation/messages
 POST /api/v1/ai/advisor/conversation/reset
 POST /api/v1/ai/advisor/messages
 POST /api/v1/ai/advisor/messages/async
+GET /api/v1/ai/advisor/runs/by-request/{client_request_id}
 POST /api/v1/ai/advisor/actions/{action_id}/confirm
 PATCH /api/v1/ai/advisor/actions/{action_id}/replace
 POST /api/v1/ai/advisor/entries
@@ -160,7 +161,7 @@ var mcpExcludedRouteInventory = map[string]string{
 	"GET /api/v1/mcp":                             "SDK protocol entry point; never a recursive tool",
 	"POST /api/v1/mcp":                            "SDK protocol entry point; never a recursive tool",
 	"DELETE /api/v1/mcp":                          "SDK protocol entry point; never a recursive tool",
-	"GET /api/v1/docs/*any":                       "public OpenAPI documentation",
+	"GET /api/v1/docs/{any}":                      "public OpenAPI documentation",
 	"GET /docs":                                   "public documentation redirect",
 	"GET /docs/":                                  "public documentation redirect",
 }
@@ -214,6 +215,11 @@ func TestMCPAuthenticatedRouteParity(t *testing.T) {
 		for i, part := range parts {
 			if strings.HasPrefix(part, ":") {
 				parts[i] = "{" + part[1:] + "}"
+			} else if strings.HasPrefix(part, "*") {
+				// Gin wildcard parameters are represented as *name in the
+				// runtime route table but as {name} in the OpenAPI/catalog
+				// contract. Keep parity checks canonical across both forms.
+				parts[i] = "{" + part[1:] + "}"
 			}
 		}
 		key := route.Method + " " + strings.Join(parts, "/")
@@ -251,7 +257,7 @@ func TestMCPRouteExclusions(t *testing.T) {
 	for route := range mcpExcludedRouteInventory {
 		parts := strings.SplitN(route, " ", 2)
 		path := parts[1]
-		allowed := path == "/api/v1/login" || path == "/api/v1/auth/refresh" || path == "/api/v1/auth/device-login" || path == "/api/v1/auth/google" || path == "/api/v1/auth/google/callback" || path == "/api/v1/auth/mobile/google/exchange" || path == "/api/v1/health" || path == "/api/v1/changelog" || path == "/api/v1/changelog/{id}" || path == "/api/v1/agent/feedback" || path == "/api/v1/agent/feedback/{id}/screenshot" || path == "/api/v1/internal/feedback/{id}/status" || path == "/api/v1/internal/changelog" || path == "/api/v1/mcp" || path == "/api/v1/docs/*any" || path == "/docs" || path == "/docs/"
+		allowed := path == "/api/v1/login" || path == "/api/v1/auth/refresh" || path == "/api/v1/auth/device-login" || path == "/api/v1/auth/google" || path == "/api/v1/auth/google/callback" || path == "/api/v1/auth/mobile/google/exchange" || path == "/api/v1/health" || path == "/api/v1/changelog" || path == "/api/v1/changelog/{id}" || path == "/api/v1/agent/feedback" || path == "/api/v1/agent/feedback/{id}/screenshot" || path == "/api/v1/internal/feedback/{id}/status" || path == "/api/v1/internal/changelog" || path == "/api/v1/mcp" || path == "/api/v1/docs/{any}" || path == "/docs" || path == "/docs/"
 		if !allowed {
 			t.Errorf("owner business route cannot be excluded: %s", route)
 		}

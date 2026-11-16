@@ -22,6 +22,7 @@ func TestMCPOwnerCoverageQueryAndBodyDispatch(t *testing.T) {
 		{"reports.analysis.latest", "GET", "/api/v1/reports/analyses/latest", "snapshot_id=snapshot", map[string]any{"snapshot_id": "snapshot"}},
 		{"reports.analysis.create", "POST", "/api/v1/reports/analyses", "", map[string]any{"snapshot_id": "snapshot", "client_request_id": "request"}},
 		{"advisor.action.replace", "PATCH", "/api/v1/ai/advisor/actions/action/replace", "", map[string]any{"action_id": "action", "conversation_id": "conversation", "generation": 2, "revision": 3, "patch": map[string]any{"name": "Updated", "amount": 123, "assignments": []any{map[string]any{"transaction_id": "transaction", "jar_id": nil}}}}},
+		{"advisor.run.get_by_request", "GET", "/api/v1/ai/advisor/runs/by-request/request", "", map[string]any{"client_request_id": "request"}},
 		{"advisor.entry.decide", "POST", "/api/v1/ai/advisor/entries/task/decisions", "", map[string]any{"id": "task", "task_id": "task", "batch_id": "batch", "batch_version": 2, "item_id": "item", "item_version": 1, "decision": "approve", "client_request_id": "request"}},
 		{"portfolio.asset.update_unit", "PATCH", "/api/v1/portfolio/assets/asset/unit", "", map[string]any{"id": "asset", "expected_version": 2, "unit_label": "chỉ"}},
 		{"portfolio.asset.update_price_source", "PATCH", "/api/v1/portfolio/assets/asset/price-source", "", map[string]any{"id": "asset", "expected_version": 2, "price_mode": "manual", "product_id": nil}},
@@ -59,6 +60,44 @@ func TestMCPOwnerCoverageQueryAndBodyDispatch(t *testing.T) {
 				t.Fatalf("dispatch failed: result=%+v error=%v called=%v", result, err, called)
 			}
 		})
+	}
+}
+
+func TestMCPAdvisorAsyncSubmitAndRecoveryPreserveOpaqueRequestID(t *testing.T) {
+	requestID := " recover/me "
+	calledSubmit, calledRecovery := false, false
+	session := mcpTransportSession(t, NewMCPHandler(DefaultExternalOperationCatalog(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			calledSubmit = true
+			var payload map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Fatal(err)
+			}
+			if payload["client_request_id"] != requestID {
+				t.Fatalf("submitted request id=%q want %q", payload["client_request_id"], requestID)
+			}
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = io.WriteString(w, `{"data":{"run_id":"run-1","status":"queued"}}`)
+		case http.MethodGet:
+			calledRecovery = true
+			if r.URL.EscapedPath() != "/api/v1/ai/advisor/runs/by-request/%20recover%2Fme%20" {
+				t.Fatalf("recovery path=%q", r.URL.EscapedPath())
+			}
+			_, _ = io.WriteString(w, `{"data":{"id":"run-1","status":"queued"}}`)
+		default:
+			t.Fatalf("unexpected method %s", r.Method)
+		}
+		w.Header().Set("Content-Type", "application/json")
+	}), MCPHandlerOptions{}), "Bearer owner")
+	if result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "advisor.messages_async", Arguments: map[string]any{"client_request_id": requestID, "text": "balance"}}); err != nil || result.IsError {
+		t.Fatalf("async submit failed: result=%+v error=%v", result, err)
+	}
+	if result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "advisor.run.get_by_request", Arguments: map[string]any{"client_request_id": requestID}}); err != nil || result.IsError {
+		t.Fatalf("recovery failed: result=%+v error=%v", result, err)
+	}
+	if !calledSubmit || !calledRecovery {
+		t.Fatalf("submit=%v recovery=%v", calledSubmit, calledRecovery)
 	}
 }
 

@@ -56,6 +56,28 @@ type advisorAsyncSubmitResponse struct {
 	Status         string `json:"status"`
 }
 
+// advisorRunEnvelope documents the public, credential-free run view returned
+// by both lookup routes. The handler intentionally builds a map so lifecycle
+// fields remain additive, while this DTO keeps generated agent docs typed.
+type advisorRunEnvelope struct {
+	Data advisorRunView `json:"data"`
+}
+
+type advisorRunView struct {
+	ID              string     `json:"id"`
+	OwnerID         string     `json:"owner_id"`
+	ConversationID  string     `json:"conversation_id"`
+	Generation      int64      `json:"generation"`
+	ClientRequestID string     `json:"client_request_id"`
+	Status          string     `json:"status"`
+	ErrorCode       string     `json:"error_code,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	FinishedAt      *time.Time `json:"finished_at,omitempty"`
+	ServerTime      time.Time  `json:"server_time"`
+	DeadlineAt      *time.Time `json:"deadline_at,omitempty"`
+	RetryAfterMS    int        `json:"retry_after_ms,omitempty"`
+}
+
 type advisorConfirmActionInput struct {
 	ConversationID string `json:"conversation_id"`
 	Generation     int64  `json:"generation"`
@@ -93,6 +115,7 @@ func (r *Router) RegisterAdvisorRoutes(h *AdvisorHandler) {
 	g.GET("/entries/:id", h.EntryGet)
 	g.POST("/entries/:id/cancel", h.EntryCancel)
 	g.POST("/entries/:id/decisions", h.EntryDecision)
+	g.GET("/runs/by-request/*client_request_id", h.RunByRequest)
 	g.GET("/runs/:id", h.Run)
 	g.GET("/runs/:id/events", h.RunEvents)
 	g.POST("/runs/:id/cancel", h.Cancel)
@@ -983,7 +1006,7 @@ func (h *AdvisorHandler) MessagesPostAsync(c *gin.Context) {
 // @Produce json
 // @Security BearerAuth
 // @Param id path string true "Run ID"
-// @Success 200 {object} entity.AdvisorRun
+// @Success 200 {object} advisorRunEnvelope
 // @Router /api/v1/ai/advisor/runs/{id} [get]
 func (h *AdvisorHandler) Run(c *gin.Context) {
 	owner, ok := walletOwner(c)
@@ -1000,9 +1023,45 @@ func (h *AdvisorHandler) Run(c *gin.Context) {
 		advisorFailure(c, err)
 		return
 	}
-	// Lifecycle metadata is additive and server-authoritative. Keep the
-	// persisted entity's credential/lease fields private while allowing native
-	// clients to schedule recovery without a device clock or a fixed poll cap.
+	OK(c, advisorRunResponse(run))
+}
+
+// AdvisorRunByRequest godoc
+// @Summary Recover one Finance Assistant run by client request ID
+// @Tags AI Advisor
+// @Produce json
+// @Security BearerAuth
+// @Param client_request_id path string true "Idempotent client request identity"
+// @Success 200 {object} advisorRunEnvelope
+// @Failure 404 {object} Problem
+// @Router /api/v1/ai/advisor/runs/by-request/{client_request_id} [get]
+func (h *AdvisorHandler) RunByRequest(c *gin.Context) {
+	owner, ok := walletOwner(c)
+	if !ok {
+		transactionUnauthorized(c)
+		return
+	}
+	if h == nil || h.Service == nil || h.Service.Store == nil {
+		advisorFailure(c, errors.New("advisor unavailable"))
+		return
+	}
+	requestID := strings.TrimPrefix(c.Param("client_request_id"), "/")
+	if requestID == "" || len(requestID) > 128 {
+		advisorBadRequest(c)
+		return
+	}
+	run, err := h.Service.Store.GetRunByRequest(c.Request.Context(), owner, requestID)
+	if err != nil {
+		advisorFailure(c, err)
+		return
+	}
+	OK(c, advisorRunResponse(run))
+}
+
+func advisorRunResponse(run *entity.AdvisorRun) map[string]any {
+	// Lifecycle metadata is additive and server-authoritative. Keep persisted
+	// credential/lease fields private while allowing clients to recover without
+	// a device clock or a fixed poll cap.
 	response := map[string]any{
 		"id": run.ID, "owner_id": run.OwnerID, "conversation_id": run.ConversationID, "generation": run.Generation,
 		"client_request_id": run.ClientRequestID, "status": run.Status,
@@ -1020,7 +1079,7 @@ func (h *AdvisorHandler) Run(c *gin.Context) {
 	if run.Status == entity.AdvisorStatusQueued || run.Status == entity.AdvisorStatusRunning {
 		response["retry_after_ms"] = 3000
 	}
-	OK(c, response)
+	return response
 }
 
 // AdvisorRunEvents godoc
