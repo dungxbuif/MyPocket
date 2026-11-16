@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BaseButton } from "../atoms/BaseButton";
 import { Heading } from "../atoms/Heading";
 import { StatusMessage } from "../atoms/StatusMessage";
@@ -7,7 +7,7 @@ import { Text } from "../atoms/Text";
 import { AssistantComposer } from "../molecules/AssistantComposer";
 import { FinanceAssistantPart } from "../molecules/FinanceAssistantPart";
 import { FinanceAssistantMarkdown } from "../molecules/FinanceAssistantMarkdown";
-import { fetchAdvisorCapabilities, fetchAdvisorMessages, fetchAdvisorOverview, mergeAdvisorMessages, submitAdvisorMessage, type AdvisorMessage, type AdvisorOverview } from "../../services/aiAdvisor";
+import { fetchAdvisorCapabilities, fetchAdvisorMessages, fetchAdvisorOverview, followAdvisorRun, mergeAdvisorMessages, submitAdvisorMessageAsync, type AdvisorMessage, type AdvisorOverview } from "../../services/aiAdvisor";
 import { createWallet, type WalletInput } from "../../services/wallets";
 
 const CONVERSATION_KEY = "mypocket.advisor.conversation";
@@ -18,10 +18,12 @@ export function FinanceAssistantPanel({ ownerID, masked = false }: { ownerID: st
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [runStatus, setRunStatus] = useState("");
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasOlder, setHasOlder] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [error, setError] = useState("");
+  const streamAbort = useRef<AbortController | null>(null);
   const storageKey = `${CONVERSATION_KEY}:${ownerID}`;
   const conversationID = typeof window === "undefined" ? "" : window.localStorage.getItem(storageKey) ?? "";
 
@@ -38,7 +40,7 @@ export function FinanceAssistantPanel({ ownerID, masked = false }: { ownerID: st
       })
       .catch(caught => { if (!cancelled) setError(caught instanceof Error ? caught.message : "Không thể tải trợ lý tài chính"); })
       .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; streamAbort.current?.abort(); };
   }, [conversationID]);
 
   const suggestions = useMemo(() => ["Tháng này tôi tiêu thế nào?", "Tìm các giao dịch trên 200.000đ", "So sánh chi tiêu với tháng trước"], []);
@@ -74,19 +76,36 @@ export function FinanceAssistantPanel({ ownerID, masked = false }: { ownerID: st
   const submit = async (): Promise<void> => {
     const value = text.trim();
     if (!value || sending || !enabled) return;
+    let controller: AbortController | null = null;
     setSending(true);
     setError("");
     try {
-      const result = await submitAdvisorMessage({ client_request_id: crypto.randomUUID(), text: value });
+      streamAbort.current?.abort();
+      const activeController = new AbortController();
+      controller = activeController;
+      streamAbort.current = activeController;
+      const result = await submitAdvisorMessageAsync({ client_request_id: crypto.randomUUID(), text: value });
       if (typeof window !== "undefined") window.localStorage.setItem(storageKey, result.conversation_id);
       setText("");
       const history = await fetchAdvisorMessages(result.conversation_id);
       setMessages(history);
       setHasOlder(history.length === 50);
+      setRunStatus("Đang xử lý…");
+      await followAdvisorRun(result.run_id, event => {
+        if (event.type === "run.started" || event.type === "run.progress") setRunStatus("Đang xử lý…");
+        if (event.type === "run.failed" || event.type === "run.cancelled" || event.type === "run.interrupted") setRunStatus("Trợ lý chưa hoàn tất câu trả lời.");
+      }, activeController.signal);
+      const completed = await fetchAdvisorMessages(result.conversation_id);
+      setMessages(completed);
+      setHasOlder(completed.length === 50);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Không thể gửi câu hỏi");
+      if (!(caught instanceof DOMException && caught.name === "AbortError")) setError(caught instanceof Error ? caught.message : "Không thể gửi câu hỏi");
     } finally {
-      setSending(false);
+      if (controller && streamAbort.current === controller) {
+        setSending(false);
+        setRunStatus("");
+        streamAbort.current = null;
+      }
     }
   };
 
@@ -106,6 +125,7 @@ export function FinanceAssistantPanel({ ownerID, masked = false }: { ownerID: st
     {!enabled ? <SurfaceCard tone="muted" padding="md"><Text>Trợ lý chưa được bật hoặc chưa cấu hình nhà cung cấp AI.</Text></SurfaceCard> : null}
     {!messages.length ? <SurfaceCard padding="md" className="space-y-3"><Text weight="semibold">Bạn có thể hỏi</Text><div className="flex flex-wrap gap-2">{suggestions.map(suggestion => <BaseButton key={suggestion} variant="secondary" size="sm" onClick={() => setText(suggestion)}>{suggestion}</BaseButton>)}</div></SurfaceCard> : null}
     <div className="flex flex-1 flex-col gap-2" aria-live="polite">{messages.map(message => <SurfaceCard key={message.id} padding="sm" tone={message.role === "user" ? "muted" : "default"} className={message.role === "user" ? "ml-8" : "mr-8"}><div className="space-y-2">{message.parts.map((part, index) => part.type === "text" ? (masked ? <Text key={`${message.id}-text-${index}`} weight={message.role === "assistant" ? "normal" : "semibold"}>Nội dung ẩn khi bật chế độ che số dư.</Text> : message.role === "assistant" ? <FinanceAssistantMarkdown key={`${message.id}-text-${index}`} content={part.text ?? ""} /> : <Text key={`${message.id}-text-${index}`} weight="semibold">{part.text}</Text>) : <FinanceAssistantPart key={`${message.id}-${part.type}-${index}`} type={part.type} data={part.data} masked={masked} onCreateWallet={confirmWalletCreation} />)}</div></SurfaceCard>)}</div>
+    {runStatus ? <Text role="status" tone="secondary">{runStatus}</Text> : null}
     <AssistantComposer mode="advisor" text={text} files={[]} disabled={!enabled} uploadDisabled loading={sending} canSend={!!text.trim()} hint="Không có thao tác ngân hàng hoặc thanh toán; đề xuất tạo ví cần bạn xác nhận." onTextChange={setText} onFiles={() => undefined} onClearFiles={() => undefined} onSubmit={() => void submit()} />
   </div>;
 }

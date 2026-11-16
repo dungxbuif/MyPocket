@@ -143,6 +143,15 @@ compile, and the shared state/error paths rather than tapping the full flow.
 | Documentation/code reconciliation | PASS: `AI-ADVISOR-01-DETAIL_DESIGN.md` and the generated OpenAPI surface record the implemented route/runtime surface. |
 | Release/UAT boundary | OPEN: configured-provider browser proof, physical-device acceptance, protected production promotion and live provider/storage probes are not claimed by these local tests. |
 
+## Web Finance Assistant async delivery — 2026-11-17
+
+| Check | Result |
+|---|---|
+| Non-blocking submit | PASS locally: `FinanceAssistantPanel` submits to `/messages/async`, renders the accepted run immediately, and does not wait on the synchronous provider request. |
+| Event-driven completion | PASS locally: the panel consumes replay-only SSE with `after_seq`, reconnects when no event is available, stops on terminal run events, and reloads persisted messages as the source of truth. |
+| Browser contract | PASS: `npm run typecheck`, `npm run test:design` (including `ai-advisor-async-contract.test.mjs`) and `npm run build`. |
+| Remaining acceptance | OPEN: configured-provider latency, browser network interruption/reconnect, and production live-provider UAT. |
+
 ## External Finance Assistant — 2026-11-11
 
 | Check | Result |

@@ -37,6 +37,12 @@ an inter-process lock prevents a stale worker snapshot from overwriting newer
 `USER.md`/`MEMORY.md`/`DREAMS.md`. This closes the cross-process publication
 ordering gap; production release and restore proof remain separate gates.
 
+Web Finance Assistant delivery follow-up 2026-11-17: the panel now queues
+questions through the async Advisor route and consumes replay-only SSE events
+until a terminal run event, then reloads persisted history. This removes the
+synchronous provider wait from the browser; provider latency, reconnect and
+production UAT remain open.
+
 ## Transaction lookup/edit/delete/duplicate — implemented locally, in_review, 2026-11-17
 
 The transaction ledger already had owner-scoped wallet/time/category filtering,
