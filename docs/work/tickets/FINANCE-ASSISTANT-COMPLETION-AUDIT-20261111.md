@@ -64,12 +64,18 @@ mutation is exposed.
 - Disposable backup/restore passes checksum verification, retains one trusted
   memory, separate app/Telegram histories, owner isolation and mode-0600
   Markdown projections. Production DR remains a distinct operations exercise.
+- The current non-PostgreSQL suite passes 76 tests with one PostgreSQL-only case
+  skipped in this workspace. Memory correction target selection is now
+  owner-scoped and transaction-bound in PostgreSQL, with shared topic policy,
+  active-row filtering and lease-generation protection for dream retries.
 
 ## Affected contracts
 
 - `finance-assistant/src/finance_assistant/agent.py`: bounded tool-selection loop.
 - `finance-assistant/src/finance_assistant/mypocket.py`: explicit read-tool catalog and execution result conversion.
 - `finance-assistant/src/finance_assistant/api.py`: truthful capability catalog.
+- `finance-assistant/src/finance_assistant/persistence.py`: owner-locked memory correction and monotonic dream-job lease generation.
+- `finance-assistant/src/finance_assistant/memory_policy.py`: shared active-topic matching policy for in-memory and PostgreSQL persistence.
 - Tests: tool selection, parameter validation, maximum rounds, error behavior,
   rich parts, read-only enforcement, owner/delegation isolation.
 - Architecture, user guide, operations runbook, validation matrix and
