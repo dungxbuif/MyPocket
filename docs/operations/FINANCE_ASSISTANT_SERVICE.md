@@ -82,6 +82,11 @@ active topic memory is superseded in the same transaction. If a
 worker is restarted during Markdown projection, regenerate the projection
 from PostgreSQL active rows; the database is the source of truth.
 
+Dream jobs carry a monotonic generation that increments when scheduled or
+leased. Completion and retry compare that generation before deleting or
+rescheduling, so work scheduled while a worker was running is released back
+to the queue instead of being lost or delayed by an older retry.
+
 Telegram media behavior: photo and image-document updates are recognized after
 pairing and receive an explicit unsupported-media response. They must not be
 classified as an unpaired chat merely because Telegram omits `message.text`.

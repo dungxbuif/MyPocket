@@ -165,6 +165,9 @@ CREATE TABLE IF NOT EXISTS dream_jobs (
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE dream_jobs
+    ADD COLUMN IF NOT EXISTS generation bigint NOT NULL DEFAULT 0;
+
 CREATE TABLE IF NOT EXISTS dream_candidates (
     id uuid PRIMARY KEY,
     owner_id text NOT NULL,

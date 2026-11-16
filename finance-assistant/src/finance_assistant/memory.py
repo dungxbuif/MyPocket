@@ -13,18 +13,6 @@ from .workspace import WorkspaceProjector
 
 
 TRUSTED_SOURCES = {"owner_message", "owner_correction", "confirmed_action"}
-_MEMORY_STOPWORDS = {
-    "a", "an", "and", "dùng", "i", "là", "mình", "muốn", "prefer", "rằng",
-    "thích", "the", "that", "tôi", "use", "want",
-}
-
-
-def _tokens(value: str) -> set[str]:
-    return {
-        token
-        for token in re.findall(r"[\wÀ-ỹ]+", value.casefold())
-        if token not in _MEMORY_STOPWORDS and len(token) > 1
-    }
 
 
 class MemoryService:
@@ -47,26 +35,11 @@ class MemoryService:
         kind = "preference" if re.search(r"(?:tôi|mình|i)\s+(?:thích|muốn|prefer|want)", content, re.IGNORECASE) else "decision"
         record = MemoryRecord(str(uuid.uuid4()), owner_id, kind, content, source_type, source_id, 1.0, None, datetime.now(UTC))
         async with self._owner_locks[owner_id]:
-            content_tokens = _tokens(content)
-
-            async def relevant_memory_id() -> str | None:
-                active = await self.persistence.list_memories(owner_id, limit=500)
-                matches = [
-                    (len(content_tokens & _tokens(row.content)), index, row.id)
-                    for index, row in enumerate(active)
-                    if row.kind == kind
-                ]
-                relevant = max(matches, default=(0, -1, None))
-                return relevant[2] if relevant[0] > 0 else None
-
-            supersede_id = await relevant_memory_id() if correction else None
-            try:
-                await self.persistence.put_memory(record, supersede_id=supersede_id)
-            except ValueError as exc:
-                if not correction or str(exc) != "memory_supersession_conflict":
-                    raise
-                supersede_id = await relevant_memory_id()
-                await self.persistence.put_memory(record, supersede_id=supersede_id)
+            await self.persistence.put_memory(
+                record,
+                supersede_kind=kind if correction else None,
+                supersede_text=content if correction else None,
+            )
             await self._project_unlocked(owner_id)
         return record
 

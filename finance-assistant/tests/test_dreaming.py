@@ -68,7 +68,7 @@ async def test_atomic_memory_replacement_is_owner_scoped() -> None:
         ),
     )
 
-    assert [row.content for row in await persistence.list_memories("owner-a")] in [["detailed"], ["compact"]]
+    assert [row.content for row in await persistence.list_memories("owner-a")] == ["detailed"]
     assert [row.content for row in await persistence.list_memories("owner-b")] == ["other"]
 
 
@@ -98,4 +98,65 @@ async def test_correction_does_not_match_on_generic_preference_words(tmp_path) -
     assert [row.content for row in await persistence.list_memories("owner-a", limit=10)] == [
         "tôi thích cà phê",
         "I prefer SMS alerts",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_persistence_topic_selection_is_owner_scoped() -> None:
+    persistence = InMemoryPersistence()
+    now = datetime.now(UTC)
+    await persistence.put_memory(
+        MemoryRecord("a-old", "owner-a", "preference", "báo cáo ngắn", "owner_message", "a-1", 1.0, None, now)
+    )
+    await persistence.put_memory(
+        MemoryRecord("b-old", "owner-b", "preference", "báo cáo ngắn", "owner_message", "b-1", 1.0, None, now)
+    )
+
+    await persistence.put_memory(
+        MemoryRecord("a-new", "owner-a", "preference", "báo cáo chi tiết", "owner_correction", "a-2", 1.0, None, now),
+        supersede_kind="preference",
+        supersede_text="tôi thích báo cáo chi tiết",
+    )
+
+    assert [row.content for row in await persistence.list_memories("owner-a")] == ["báo cáo chi tiết"]
+    assert [row.content for row in await persistence.list_memories("owner-b")] == ["báo cáo ngắn"]
+
+
+@pytest.mark.asyncio
+async def test_correction_ignores_superseded_higher_overlap(tmp_path) -> None:
+    persistence = InMemoryPersistence()
+    memory = MemoryService(persistence, WorkspaceProjector(tmp_path))
+
+    await memory.remember_explicit("owner-a", "Nhớ rằng tôi thích báo cáo tuần VND chi tiết", "m1")
+    await memory.remember_explicit("owner-a", "Từ giờ tôi thích báo cáo tháng USD", "m2")
+    await memory.remember_explicit("owner-a", "Từ giờ tôi thích báo cáo chi tiết EUR", "m3")
+
+    assert [row.content for row in await persistence.list_memories("owner-a")] == ["tôi thích báo cáo chi tiết EUR"]
+
+
+@pytest.mark.asyncio
+async def test_correction_does_not_match_shared_temporal_word(tmp_path) -> None:
+    persistence = InMemoryPersistence()
+    memory = MemoryService(persistence, WorkspaceProjector(tmp_path))
+
+    await memory.remember_explicit("owner-a", "Nhớ rằng tôi thích báo cáo hàng tháng", "m1")
+    await memory.remember_explicit("owner-a", "Actually I prefer cảnh báo hàng tháng", "m2")
+
+    assert [row.content for row in await persistence.list_memories("owner-a")] == [
+        "tôi thích báo cáo hàng tháng",
+        "I prefer cảnh báo hàng tháng",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_correction_does_not_match_generic_format_token(tmp_path) -> None:
+    persistence = InMemoryPersistence()
+    memory = MemoryService(persistence, WorkspaceProjector(tmp_path))
+
+    await memory.remember_explicit("owner-a", "Nhớ rằng tôi muốn CSV exports", "m1")
+    await memory.remember_explicit("owner-a", "Actually I want CSV imports", "m2")
+
+    assert [row.content for row in await persistence.list_memories("owner-a")] == [
+        "tôi muốn CSV exports",
+        "I want CSV imports",
     ]

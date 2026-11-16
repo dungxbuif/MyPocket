@@ -100,10 +100,11 @@ events and do not alter retry or idempotency behavior.
 ## Memory correction concurrency
 
 Explicit owner corrections are written as one PostgreSQL transaction. The
-transaction takes an owner-scoped advisory lock, inserts the replacement, and
-supersedes only the active memory selected by topic overlap before the workspace
-is projected. The service also serializes corrections per owner within a worker
-process. This prevents concurrent app, Telegram, and dreaming activity from
-leaving conflicting active memories or crossing owner boundaries. PostgreSQL
-rows remain authoritative; Markdown projection races are recoverable by
-re-running the projection from active rows.
+transaction takes an owner-scoped advisory lock, inserts the replacement,
+selects owner-local active topic candidates with `FOR UPDATE`, and supersedes
+only the best overlapping memory before the workspace is projected. The
+service also serializes corrections per owner within a worker process. This
+keeps a matching correction and its supersession atomic and owner-scoped;
+live multi-connection PostgreSQL overlap remains a release validation gate.
+PostgreSQL rows remain authoritative; Markdown projection races are recoverable
+by re-running the projection from active rows.

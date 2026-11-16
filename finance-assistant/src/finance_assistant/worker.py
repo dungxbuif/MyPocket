@@ -122,14 +122,19 @@ async def run_once() -> int:
                         processed += 1
                     except Exception:
                         await jobs.complete(job, worker_id, retry=True)
-                for owner_id, lease_started_at in await persistence.lease_dreams(worker_id):
+                for owner_id, lease_generation in await persistence.lease_dreams(worker_id):
                     try:
                         for channel_id, conversation_id in await persistence.recent_conversations(owner_id):
                             await dream_worker.review_owner(owner_id, channel_id, conversation_id)
-                        await persistence.complete_dream(owner_id, worker_id, lease_started_at=lease_started_at)
+                        await persistence.complete_dream(owner_id, worker_id, lease_generation=lease_generation)
                         processed += 1
                     except Exception:
-                        await persistence.complete_dream(owner_id, worker_id, retry=True)
+                        await persistence.complete_dream(
+                            owner_id,
+                            worker_id,
+                            lease_generation=lease_generation,
+                            retry=True,
+                        )
     finally:
         await mypocket.close()
         await persistence.close()
