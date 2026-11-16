@@ -21,10 +21,12 @@ Thêm/sửa/xóa hũ; đặt mức tham khảo theo % thu thực tế hoặc ti�
 
 ## Tiêu chí nghiệm thu
 
-- [ ] Tự chọn tên/số lượng; có thể dùng hũ mà không đặt mức phân bổ.
-- [ ] Tháng mới lấy cấu hình gần nhất; sửa tháng cũ không ghi đè tháng đã có cấu hình.
-- [ ] Phân bổ vượt thu hoặc tổng % vượt 100% chỉ cảnh báo; không chuyển dư sang tháng sau.
+- [x] Tự chọn tên/số lượng; có thể dùng hũ mà không đặt mức phân bổ.
+- [x] Tháng mới lấy cấu hình gần nhất; sửa tháng cũ không ghi đè tháng đã có cấu hình.
+- [x] Phân bổ vượt thu hoặc tổng % vượt 100% chỉ cảnh báo; không chuyển dư sang tháng sau.
 
 ## Cần chốt
 
 Quyết định đã chốt: gỡ cấu hình hũ trong một tháng không xóa giao dịch, ID hũ hoặc cấu hình tháng khác. Phần trăm tính theo thu thực tế đủ điều kiện, loại nhóm chuyển nội bộ. Xem [thiết kế triển khai](CORE-03-TIME-JARS-MONTH-DETAIL_DESIGN.md).
+
+Implementation local đã pass PostgreSQL/API/native selector tests; owner visual/device UAT còn mở.

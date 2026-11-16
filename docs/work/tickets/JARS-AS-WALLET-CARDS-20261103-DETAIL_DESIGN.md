@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: JARS-AS-WALLET-CARDS-20261103
-status: in_progress
+status: implemented_local_in_review
 owner: shared
 human_fields:
   - approval
@@ -149,9 +149,9 @@ Tất cả owner-scoped như hiện nay. Không có migration.
 - Giai đoạn 0 xong: ba commit (backend, iOS local-first, docs).
 - Giai đoạn 1 — **backend xong**: `GET /jars?month=` có các trường cộng dồn và tổng đối chiếu; `GET /transactions?jar_id=<id>|unassigned`; test repository cho ví dụ 15/10/20, vượt mức, đối chiếu ví, cô lập tháng. Số liệu thật trên fixture đã đọc lại.
 - Giai đoạn 1 — **iOS đã code, chưa nghiệm thu bằng mắt**: model có trường cộng dồn (optional, payload cũ vẫn decode), base mới `MPJarPlanRow`, `JarPlanPresentation` (tiêu đề/số chính/chú thích/đối chiếu; âm hiển thị "Vượt kế hoạch"), màn Hũ dạng ví + thẻ Chưa phân bổ + dòng đối chiếu, màn chi tiết hũ. Unit test 465 qua; chưa có UI test/ảnh chụp vì tài khoản UI-test không có hũ.
-- Còn lại giai đoạn 1: UI test với hũ tạo qua API, đối chiếu ảnh chụp; thay `MPJarPlanRow` bằng biến thể của `MPWalletRow` nếu owner muốn giống hệt ví.
+- Còn lại giai đoạn 1: owner visual/device acceptance; automated API/native proof đã có.
 - Giai đoạn 3 — **backend xong (chưa nghiệm thu bằng mắt/iOS)**: công cụ `propose_assign_jar`, phần `jar_assignment_confirmation`, áp dụng từng dòng với `expected_version` qua `assign_jar`, `jar_context`, prompt/handbook, `jar_id`/`jar_name` trong `search_transactions`. Test: validation, xung đột một dòng, confirm lặp, owner scope `jar_context`, hash. Thẻ iOS và đo tỷ lệ đúng trên 20 khoản: xem VALIDATION_MATRIX.
-- Giai đoạn 2 chưa làm.
+- Giai đoạn 2 — **iOS đã code và có UI test**: bộ lọc/chip hũ trong sổ giao dịch, gợi ý kế hoạch trong editor, dòng hũ ở Tổng quan và nhãn cộng dồn ở màn Tháng đã dùng dữ liệu thật. Owner visual/device acceptance cho từng biến thể vẫn mở.
 
 ## Giai đoạn và thứ tự
 

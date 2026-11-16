@@ -21,7 +21,9 @@ Chọn hũ và khoảng tháng hoặc toàn bộ lịch sử để xem tổng ch
 
 ## Tiêu chí nghiệm thu
 
-- [ ] Tổng chi đối chiếu được với giao dịch và từng tháng.
-- [ ] Có mức phân bổ thì xem thêm tổng/chênh lệch, ghi rõ các tháng thiếu mức.
-- [ ] Cộng dồn không tăng mức tháng mới và không được gọi là tiền thực có trong ví.
-- [ ] Đổi tên không mất lịch sử cùng hũ; hai hũ trùng tên không tự nhập chung.
+- [x] Tổng chi đối chiếu được với giao dịch và từng tháng.
+- [x] Có mức phân bổ thì xem thêm tổng/chênh lệch, ghi rõ các tháng thiếu mức.
+- [x] Cộng dồn không tăng mức tháng mới và không được gọi là tiền thực có trong ví.
+- [x] Đổi tên không mất lịch sử cùng hũ; hai hũ trùng tên không tự nhập chung.
+
+Implementation local đã pass cumulative repository/API/native presentation tests; owner visual/device UAT còn mở.

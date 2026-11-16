@@ -21,6 +21,8 @@ Gắn/gỡ hũ cho chi thường; xem tổng chi, giao dịch và mức tham kh�
 
 ## Tiêu chí nghiệm thu
 
-- [ ] Một chi thường có tối đa một hũ; chưa phân hũ vẫn ghi nhận được.
-- [ ] Có chi mà chưa có mức phân bổ vẫn có report, không coi mức chưa đặt là 0.
-- [ ] Chi vượt mức vẫn lưu được và có cảnh báo; sửa/gỡ giao dịch cập nhật thống kê.
+- [x] Một chi thường có tối đa một hũ; chưa phân hũ vẫn ghi nhận được.
+- [x] Có chi mà chưa có mức phân bổ vẫn có report, không coi mức chưa đặt là 0.
+- [x] Chi vượt mức vẫn lưu được và có cảnh báo; sửa/gỡ giao dịch cập nhật thống kê.
+
+Implementation local đã pass transaction/jar/report tests và API-backed UI checks; owner visual/device UAT còn mở.
