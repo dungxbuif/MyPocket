@@ -125,6 +125,7 @@ func (r *Router) RegisterAdvisorRoutes(h *AdvisorHandler) {
 	g.GET("/runs/:id", h.Run)
 	g.GET("/runs/:id/events", h.RunEvents)
 	g.POST("/runs/:id/cancel", h.Cancel)
+	g.GET("/fact-bundles/:id/transactions", h.FactBundleTransactions)
 }
 
 // ConfirmAction godoc
@@ -1157,6 +1158,134 @@ func (h *AdvisorHandler) RunEvents(c *gin.Context) {
 			flusher.Flush()
 		}
 	}
+}
+
+// FactBundleTransactions godoc
+// @Summary Open a fresh transaction drilldown from an advisor fact bundle
+// @Tags AI Advisor
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Fact bundle ID"
+// @Param scope_ref query string true "Original finance query reference"
+// @Param cursor query string false "Keyset cursor"
+// @Param limit query int false "Page size, 1-50"
+// @Success 200 {object} Response
+// @Failure 404 {object} Problem
+// @Failure 501 {object} Problem
+// @Router /api/v1/ai/advisor/fact-bundles/{id}/transactions [get]
+func (h *AdvisorHandler) FactBundleTransactions(c *gin.Context) {
+	owner, ok := walletOwner(c)
+	if !ok {
+		transactionUnauthorized(c)
+		return
+	}
+	if h == nil || h.Service == nil || h.Service.Store == nil || h.Finance == nil {
+		Fail(c, http.StatusNotImplemented, Problem{Code: "advisor_fact_drilldown_unavailable", Title: "Finance Assistant drilldown unavailable", Detail: "drilldown trợ lý chưa khả dụng"})
+		return
+	}
+	bundles, ok := h.Service.Store.(repository.AdvisorFactBundleRepository)
+	if !ok {
+		Fail(c, http.StatusNotImplemented, Problem{Code: "advisor_fact_drilldown_unavailable", Title: "Finance Assistant drilldown unavailable", Detail: "drilldown trợ lý chưa khả dụng"})
+		return
+	}
+	bundleID := strings.TrimSpace(c.Param("id"))
+	scopeRef := strings.TrimSpace(c.Query("scope_ref"))
+	if _, err := uuid.Parse(bundleID); err != nil || scopeRef == "" || len(scopeRef) > 128 {
+		advisorBadRequest(c)
+		return
+	}
+	limit := 50
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 50 {
+			advisorBadRequest(c)
+			return
+		}
+		limit = parsed
+	}
+	cursor := strings.TrimSpace(c.Query("cursor"))
+	if len(cursor) > 256 {
+		advisorBadRequest(c)
+		return
+	}
+	bundle, err := bundles.GetFactBundle(c.Request.Context(), owner, bundleID)
+	if err != nil {
+		advisorFailure(c, err)
+		return
+	}
+	if bundle == nil {
+		advisorFailure(c, repository.ErrNotFound)
+		return
+	}
+	source, ok := factBundleSource(bundle.Scope, scopeRef)
+	if !ok {
+		advisorFailure(c, repository.ErrNotFound)
+		return
+	}
+	query, err := normalizedFactDrilldownQuery(source, scopeRef, cursor, limit)
+	if err != nil {
+		advisorBadRequest(c)
+		return
+	}
+	result, err := h.Finance.Execute(c.Request.Context(), owner, query)
+	if err != nil {
+		advisorFailure(c, err)
+		return
+	}
+	var data any
+	if len(result.View) == 0 || json.Unmarshal(result.View, &data) != nil {
+		advisorFailure(c, errors.New("advisor drilldown view invalid"))
+		return
+	}
+	OKWithMeta(c, data, map[string]any{
+		"fact_bundle_id": bundle.ID,
+		"scope_ref":      scopeRef,
+		"snapshot_as_of": bundle.AsOf,
+		"fresh":          true,
+		"source_as_of":   result.Source.AsOf,
+	})
+}
+
+func factBundleSource(raw any, scopeRef string) (entity.SourceScope, bool) {
+	payload, err := json.Marshal(raw)
+	if err != nil {
+		return entity.SourceScope{}, false
+	}
+	var scope struct {
+		QueryScopes map[string]entity.SourceScope `json:"query_scopes"`
+	}
+	if json.Unmarshal(payload, &scope) != nil {
+		return entity.SourceScope{}, false
+	}
+	source, ok := scope.QueryScopes[scopeRef]
+	return source, ok
+}
+
+func normalizedFactDrilldownQuery(source entity.SourceScope, scopeRef, cursor string, limit int) (entity.NormalizedQuery, error) {
+	filter := source.Filter
+	if source.StartAt != nil && source.EndExclusive != nil {
+		if !source.EndExclusive.After(*source.StartAt) || strings.TrimSpace(source.Timezone) == "" {
+			return entity.NormalizedQuery{}, entity.ErrFinanceRangeInvalid
+		}
+		location, err := time.LoadLocation(source.Timezone)
+		if err != nil {
+			return entity.NormalizedQuery{}, entity.ErrFinanceRangeInvalid
+		}
+		filter.Range = entity.DateRange{
+			From: source.StartAt.In(location).Format("2006-01-02"),
+			To:   source.EndExclusive.Add(-time.Nanosecond).In(location).Format("2006-01-02"),
+		}
+	}
+	filter.Limit = limit
+	location, err := time.LoadLocation(strings.TrimSpace(source.Timezone))
+	if err != nil {
+		return entity.NormalizedQuery{}, entity.ErrFinanceRangeInvalid
+	}
+	normalized, err := entity.NormalizeFinanceFilter(filter, location)
+	if err != nil {
+		return entity.NormalizedQuery{}, err
+	}
+	return entity.NormalizedQuery{Key: scopeRef, Kind: "search_transactions", Filter: normalized, Limit: limit, Cursor: cursor}, nil
 }
 
 // AdvisorCancel godoc

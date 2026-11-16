@@ -35,6 +35,7 @@ POST /api/v1/ai/advisor/entries/{id}/decisions
 GET /api/v1/ai/advisor/runs/{id}
 GET /api/v1/ai/advisor/runs/{id}/events
 POST /api/v1/ai/advisor/runs/{id}/cancel
+GET /api/v1/ai/advisor/fact-bundles/{id}/transactions
 GET /api/v1/ai/entry/capabilities
 POST /api/v1/ai/entry/process
 GET /api/v1/ai/entry/requests/{request_id}

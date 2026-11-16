@@ -231,6 +231,23 @@ func (r *AdvisorPostgresRepository) GetRun(ctx context.Context, ownerID, id stri
 	return &run, nil
 }
 
+// GetFactBundle loads only the requested owner's persisted scope metadata.
+// The stored bundle is not returned as financial truth for a drilldown; the
+// handler uses its source scope to issue a fresh, owner-scoped read query.
+func (r *AdvisorPostgresRepository) GetFactBundle(ctx context.Context, ownerID, id string) (*entity.AdvisorFactBundle, error) {
+	if r == nil || r.db == nil || strings.TrimSpace(ownerID) == "" || strings.TrimSpace(id) == "" {
+		return nil, contract.ErrNotFound
+	}
+	var bundle entity.AdvisorFactBundle
+	if err := r.db.WithContext(ctx).Where("id = ? AND owner_id = ?", id, ownerID).First(&bundle).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, contract.ErrNotFound
+		}
+		return nil, err
+	}
+	return &bundle, nil
+}
+
 // GetRunStatus is intentionally a short, non-locking owner-scoped probe. It
 // lets another API process observe cancellation without taking the
 // conversation/run locks used by lifecycle writes.

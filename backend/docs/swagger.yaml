@@ -2705,6 +2705,47 @@ paths:
       summary: Decide one proposal in a durable advisor entry
       tags:
       - AI Advisor
+  /api/v1/ai/advisor/fact-bundles/{id}/transactions:
+    get:
+      parameters:
+      - description: Fact bundle ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Original finance query reference
+        in: query
+        name: scope_ref
+        required: true
+        type: string
+      - description: Keyset cursor
+        in: query
+        name: cursor
+        type: string
+      - description: Page size, 1-50
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "501":
+          description: Not Implemented
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Open a fresh transaction drilldown from an advisor fact bundle
+      tags:
+      - AI Advisor
   /api/v1/ai/advisor/messages:
     post:
       consumes:

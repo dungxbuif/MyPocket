@@ -69,6 +69,14 @@ type AdvisorEventRepository interface {
 	ListEvents(context.Context, string, string, int64, int) ([]entity.AdvisorEvent, error)
 }
 
+// AdvisorFactBundleRepository loads the persisted, owner-scoped source
+// scopes used to open a transaction drilldown from an assistant card. The
+// endpoint re-runs the validated finance query; the bundle is only the
+// authority for the original scope reference, never for ownership.
+type AdvisorFactBundleRepository interface {
+	GetFactBundle(context.Context, string, string) (*entity.AdvisorFactBundle, error)
+}
+
 // AdvisorExpiryRepository is implemented by the PostgreSQL store used by the
 // worker. Keeping it optional preserves the existing AdvisorRepository contract
 // for deterministic service tests and non-worker adapters.

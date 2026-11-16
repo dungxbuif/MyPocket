@@ -990,6 +990,7 @@ func DefaultExternalOperationCatalog() *ExternalOperationCatalog {
 	add("advisor.run.get", "GET", "/api/v1/ai/advisor/runs/{id}", nil)
 	add("advisor.run.events", "GET", "/api/v1/ai/advisor/runs/{id}/events", nil, "after_seq")
 	add("advisor.run.cancel", "POST", "/api/v1/ai/advisor/runs/{id}/cancel", nil)
+	add("advisor.fact_bundle.transactions", "GET", "/api/v1/ai/advisor/fact-bundles/{id}/transactions", nil, "scope_ref", "cursor", "limit")
 	add("advisor.action.confirm", "POST", "/api/v1/ai/advisor/actions/{action_id}/confirm", advisorConfirmActionInput{})
 	add("advisor.action.replace", "PATCH", "/api/v1/ai/advisor/actions/{action_id}/replace", advisorReplaceActionInput{})
 	add("advisor.entry.create", "POST", "/api/v1/ai/advisor/entries", externalAdvisorEntryInput{})

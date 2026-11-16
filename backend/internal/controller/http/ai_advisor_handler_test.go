@@ -23,6 +23,30 @@ type advisorActionStore struct {
 	marked   []string
 }
 
+type advisorFactBundleStore struct {
+	advisorActionStore
+	bundle *entity.AdvisorFactBundle
+}
+
+func (s *advisorFactBundleStore) GetFactBundle(_ context.Context, ownerID, id string) (*entity.AdvisorFactBundle, error) {
+	if s.bundle == nil || ownerID != "owner-1" || s.bundle.ID != id || s.bundle.OwnerID != ownerID {
+		return nil, repository.ErrNotFound
+	}
+	return s.bundle, nil
+}
+
+type advisorDrilldownReader struct {
+	query entity.NormalizedQuery
+}
+
+func (r *advisorDrilldownReader) ReadBundle(_ context.Context, ownerID string, queries []entity.NormalizedQuery) (entity.FactBundle, error) {
+	if ownerID != "owner-1" || len(queries) != 1 {
+		return entity.FactBundle{}, repository.ErrNotFound
+	}
+	r.query = queries[0]
+	return entity.FactBundle{ID: "fresh-bundle", AsOf: time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC), Results: []entity.FinanceResult{{QueryKey: queries[0].Key, Status: "ok", ViewKind: "transaction_search", View: json.RawMessage(`{"items":[{"id":"tx-1"}],"next_cursor":null}`), Source: entity.SourceScope{Ref: queries[0].Key, Timezone: "Asia/Ho_Chi_Minh"}}}}, nil
+}
+
 func (s *advisorActionStore) StartRun(context.Context, repository.AdvisorRunInput) (*entity.AdvisorRun, *entity.AdvisorMessage, bool, error) {
 	return nil, nil, false, repository.ErrAdvisorBusy
 }
@@ -221,6 +245,7 @@ func TestAdvisorRoutesExposeConversationSurface(t *testing.T) {
 		"GET /api/v1/ai/advisor/runs/:id",
 		"GET /api/v1/ai/advisor/runs/:id/events",
 		"POST /api/v1/ai/advisor/runs/:id/cancel",
+		"GET /api/v1/ai/advisor/fact-bundles/:id/transactions",
 		"POST /api/v1/ai/advisor/actions/:action_id/confirm",
 	} {
 		if !routes[expected] {
@@ -653,5 +678,63 @@ func TestAdvisorResetRequiresIdempotencyKey(t *testing.T) {
 	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/reset", nil))
 	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "advisor_invalid") {
 		t.Fatalf("missing reset idempotency key: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestFactBundleSourceReadsOwnerScopedQueryReference(t *testing.T) {
+	source := entity.SourceScope{Ref: "summary-1", Timezone: "Asia/Ho_Chi_Minh"}
+	raw := map[string]any{"query_refs": []string{"summary-1"}, "query_scopes": map[string]entity.SourceScope{"summary-1": source}}
+	got, ok := factBundleSource(raw, "summary-1")
+	if !ok || got.Ref != source.Ref || got.Timezone != source.Timezone {
+		t.Fatalf("source=%+v ok=%v, want %+v", got, ok, source)
+	}
+	if _, ok := factBundleSource(raw, "other"); ok {
+		t.Fatal("foreign scope reference must not resolve")
+	}
+}
+
+func TestNormalizedFactDrilldownQueryPreservesSourceScope(t *testing.T) {
+	start := time.Date(2026, 10, 31, 17, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 11, 30, 17, 0, 0, 0, time.UTC)
+	source := entity.SourceScope{
+		Ref: "summary-1", Timezone: "Asia/Ho_Chi_Minh", StartAt: &start, EndExclusive: &end,
+		Filter: entity.FinanceFilter{WalletIDs: []string{"wallet-1"}, CategoryIDs: []string{"category-1"}, IncludeChildren: true, Type: entity.FinanceTypeExpense, ReportScope: entity.FinanceReportIncluded},
+	}
+	query, err := normalizedFactDrilldownQuery(source, "summary-1", "cursor-1", 25)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if query.Kind != "search_transactions" || query.Key != "summary-1" || query.Limit != 25 || query.Cursor != "cursor-1" {
+		t.Fatalf("query identity=%+v", query)
+	}
+	if query.Filter.Range.From != "2026-11-01" || query.Filter.Range.To != "2026-11-30" || query.Filter.WalletIDs[0] != "wallet-1" || query.Filter.ReportScope != entity.FinanceReportIncluded {
+		t.Fatalf("query scope=%+v", query.Filter)
+	}
+}
+
+func TestFactBundleTransactionsRerunsOwnerScopedFreshSearch(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	start := time.Date(2026, 11, 1, 17, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 1, 17, 0, 0, 0, time.UTC)
+	store := &advisorFactBundleStore{bundle: &entity.AdvisorFactBundle{
+		ID: "11111111-1111-1111-1111-111111111111", OwnerID: "owner-1", AsOf: start,
+		Scope: map[string]any{"query_scopes": map[string]entity.SourceScope{"summary-1": {
+			Ref: "summary-1", Timezone: "Asia/Ho_Chi_Minh", StartAt: &start, EndExclusive: &end,
+			Filter: entity.FinanceFilter{WalletIDs: []string{"wallet-1"}, Type: entity.FinanceTypeExpense, ReportScope: entity.FinanceReportIncluded},
+		}}},
+	}}
+	reader := &advisorDrilldownReader{}
+	handler := &AdvisorHandler{Service: &usecase.AdvisorService{Store: store}, Finance: usecase.NewFinanceQueryService(reader)}
+	engine := gin.New()
+	engine.Use(func(c *gin.Context) { c.Set(contextUserIDKey, "owner-1"); c.Next() })
+	engine.GET("/drill/:id/transactions", handler.FactBundleTransactions)
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/drill/11111111-1111-1111-1111-111111111111/transactions?scope_ref=summary-1&limit=25&cursor=next-1", nil)
+	engine.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"tx-1"`) {
+		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	if reader.query.Kind != "search_transactions" || reader.query.Filter.WalletIDs[0] != "wallet-1" || reader.query.Limit != 25 || reader.query.Cursor != "next-1" {
+		t.Fatalf("query=%+v", reader.query)
 	}
 }

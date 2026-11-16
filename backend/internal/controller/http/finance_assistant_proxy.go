@@ -78,6 +78,7 @@ func (r *Router) RegisterFinanceAssistantProxyRoutes(proxy *FinanceAssistantProx
 	// Deterministic overview and legacy proposal confirmation remain ledger-side
 	// until an external draft exists; neither invokes the in-process model.
 	g.GET("/overview", legacy.Overview)
+	g.GET("/fact-bundles/:id/transactions", legacy.FactBundleTransactions)
 	g.POST("/actions/:action_id/confirm", legacy.ConfirmAction)
 	g.PATCH("/actions/:action_id/replace", legacy.ReplaceAction)
 	g.POST("/entries", legacy.EntryPost)

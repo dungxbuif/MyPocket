@@ -38,7 +38,7 @@ checkpoint.
 
 - **Đã chạy local:** semantic finance query layer, durable conversation/run repository, bounded orchestration loop, typed confirmation dispatcher, JWT/API-key JSON routes, async run recovery, replay-only SSE, reset/retention worker, audit outbox và `/assistant` tab.
 - **Đã kiểm chứng:** advisor HTTP/usecase focused suite (`27 + 103` tests), backend race/integration evidence trong [validation matrix](../VALIDATION_MATRIX.md), owner-scoped by-request recovery, SSE replay, cancellation, lease fencing, API-key revocation và audit-outbox delivery.
-- **Còn gate:** fact-bundle transaction drilldown endpoint chưa mount; configured-provider browser E2E, physical-device UAT, protected production release và live provider/storage probes chưa được claim. Không gọi đây là public third-party API.
+- **Còn gate:** configured-provider browser E2E, physical-device UAT, protected production release và live provider/storage probes chưa được claim. Không gọi đây là public third-party API.
 
 ## 2. Hiện trạng đã đối chiếu code
 
@@ -158,7 +158,7 @@ Prefix giữ `/api/v1`, không thêm `/ai/chat` không version song song.
 | `GET /ai/advisor/runs/{id}` | authoritative status + final message refs |
 | `GET /ai/advisor/runs/by-request/{client_request_id}` | implemented owner-scoped idempotent recovery; never calls the model |
 | `GET /ai/advisor/runs/{id}/events?after_seq=...` | implemented authenticated replay-only SSE; supports `Last-Event-ID` and 410 for compacted cursors |
-| `GET /ai/advisor/fact-bundles/{id}/transactions?scope_ref=...&cursor=...` | planned owner-scoped drilldown; chưa mount |
+| `GET /ai/advisor/fact-bundles/{id}/transactions?scope_ref=...&cursor=...` | implemented owner-scoped fresh drilldown; source scope comes from the persisted bundle, query is revalidated and re-run with bounded pagination |
 | `POST /ai/advisor/runs/{id}/cancel` | cancellation persisted; terminal replay no-op |
 | `POST /ai/advisor/conversation/reset` | implemented owner-scoped idempotent reset; cancels active work and advances generation |
 | `POST /ai/advisor/actions/{id}/confirm` (V2) | version + idempotency key; server stored payload only |

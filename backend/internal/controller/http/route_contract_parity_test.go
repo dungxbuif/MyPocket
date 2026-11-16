@@ -15,6 +15,7 @@ import (
 // here makes a staged rollout fail closed when a handler, docs entry, or auth
 // wrapper is accidentally removed.
 var candidateRouteContract = map[string][]string{
+	"/api/v1/ai/advisor/fact-bundles/{id}/transactions":       {"get"},
 	"/api/v1/ai/advisor/runs/by-request/{client_request_id}":  {"get"},
 	"/api/v1/ai/advisor/runs/{id}/events":                     {"get"},
 	"/api/v1/budget-series":                                   {"get", "post"},
@@ -118,7 +119,7 @@ func TestCandidateRouteContractIsRegisteredAndDocumented(t *testing.T) {
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
-	if len(paths) != 24 {
+	if len(paths) != 25 {
 		t.Fatalf("candidate route contract unexpectedly changed: %d routes (%v)", len(paths), paths)
 	}
 }

@@ -325,13 +325,15 @@ func advisorFactBundle(results []entity.FinanceResult) *entity.AdvisorFactBundle
 	}
 	facts := make([]entity.Fact, 0)
 	refs := make([]string, 0, len(results))
+	scopes := make(map[string]entity.SourceScope, len(results))
 	for _, result := range results {
 		facts = append(facts, result.Facts...)
 		if result.QueryKey != "" {
 			refs = append(refs, result.QueryKey)
+			scopes[result.QueryKey] = result.Source
 		}
 	}
-	return &entity.AdvisorFactBundle{Scope: map[string]any{"query_refs": refs}, AsOf: time.Now().UTC(), Facts: facts}
+	return &entity.AdvisorFactBundle{Scope: map[string]any{"query_refs": refs, "query_scopes": scopes}, AsOf: time.Now().UTC(), Facts: facts}
 }
 
 func advisorErrorCode(err error) string {
