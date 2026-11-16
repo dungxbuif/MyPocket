@@ -21,14 +21,14 @@ updated: 2026-11-12
 | Check | Result |
 | --- | --- |
 | Migration and OpenAPI wallet scope | PASS: `go test ./migrations` checks migration 000056 clauses (wallet scope, `SET NULL`, rollback guard); generated Swagger exposes `wallet_id` |
-| Multiple active events and exactly-one auto-link | PASS: targeted repository/controller tests plus full `go test ./...` (910 passed); zero or multiple eligible events remain unlinked |
-| Explicit wallet mismatch rejection and race guard | PARTIAL locally: controller/unit coverage passed and the PostgreSQL repository test is present for the scoped-event mismatch; live DB race/lock behavior is pending a run with `TEST_DATABASE_URL`. Travel mutations and auto-link resolution now use owner-first locking with event-row locking for the final link |
+| Multiple active events and exactly-one auto-link | PASS: targeted repository/controller tests plus full `go test ./... -count=1` (918 package tests in the current source tree); zero or multiple eligible events remain unlinked |
+| Explicit wallet mismatch rejection and race guard | PASS: disposable PostgreSQL 17 migrated to version 56, then `TEST_DATABASE_URL=<loopback disposable DSN> go test ./... -count=1` completed with every package green; controller/repository coverage includes scoped mismatch and owner/event locking |
 | Native active/ended grouping, wallet scope, and local-first outbox policy | PASS: `rtk xcodebuild -project MyPocketIOS.xcodeproj -scheme MyPocketIOS -destination 'platform=iOS Simulator,name=iPhone 16' -only-testing:MyPocketIOSTests test` (484 tests); `testTravelEventSelectionPolicyGroupsStateAndMatchesWalletScope` and outbox replay/policy tests green |
 
-The PostgreSQL rows above are guarded by `TEST_DATABASE_URL`; the local
-verification run without that disposable fixture executes the controller and
-unit coverage but skips live-database integration cases. Production/UAT must
-run the same suite with the migrated database before release.
+The PostgreSQL rows above are guarded by `TEST_DATABASE_URL`; the recorded
+run used an isolated disposable PostgreSQL 17 container on loopback and
+stopped it after verification. Production/UAT must still run the same suite
+against the release database before release.
 
 ## Native debt card — 2026-11-16
 
