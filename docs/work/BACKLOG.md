@@ -45,10 +45,10 @@ production migration/UAT remain a release gate.
 
 Restored the legacy three-way transaction-card choice and wired debt mode to
 the existing obligation API. Debt creation remains wallet-neutral. Focused
-native model/policy tests pass on the iPhone 16 simulator. Remaining work:
-obligation list/repayment UI, travel event wallet scope, investment
-principal/fee settlement, and a separate bank-notification Shortcut
-feasibility/import contract.
+native model/policy tests pass on the iPhone 16 simulator. The native
+obligation list, repayment linking, edit and archive flows are implemented
+locally. Remaining work is interactive device UAT, the open interest/report
+classification rule, and the separate bank-notification device gate.
 
 Follow-up delivered 2026-11-16: Account now exposes a native `Sổ nợ` screen
 that lists active obligations and links existing ordinary expense/income rows
