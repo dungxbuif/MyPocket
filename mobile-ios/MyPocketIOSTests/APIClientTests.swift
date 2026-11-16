@@ -531,7 +531,7 @@ final class APIClientTests: XCTestCase {
     func testTravelFullFormUpdateExplicitlyClearsOptionalFields() async throws {
         let transport = TravelUpdateTransport()
         let client = APIClient(baseURL: URL(string: "https://example.test/api/v1")!, transport: transport, sessionStore: TestSessionStore(session: testSession))
-        _ = try await FinanceAPI(client: client).updateTravelEvent(id: "trip-1", input: TravelEventInputModel(name: "Trip", context: nil, startsOn: nil, endsOn: "2026-10-14", active: false))
+        _ = try await FinanceAPI(client: client).updateTravelEvent(id: "trip-1", input: TravelEventInputModel(name: "Trip", context: nil, startsOn: nil, endsOn: "2026-10-14", walletID: nil, active: false))
         let request = try XCTUnwrap(transport.request)
         XCTAssertEqual(request.httpMethod, "PATCH")
         XCTAssertEqual(request.url?.path, "/api/v1/travel/events/trip-1")
@@ -541,6 +541,8 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(body["starts_on"] as? String, "")
         XCTAssertEqual(body["context"] as? String, "")
         XCTAssertEqual(body["ends_on"] as? String, "2026-10-14")
+        XCTAssertTrue(body.keys.contains("wallet_id"))
+        XCTAssertTrue(body["wallet_id"] is NSNull)
         XCTAssertNil(body["owner_id"])
     }
     @MainActor

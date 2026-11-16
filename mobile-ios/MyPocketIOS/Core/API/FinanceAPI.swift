@@ -873,7 +873,23 @@ struct TravelEventInputModel: Codable, Sendable {
     var context: String?
     var startsOn: String?
     var endsOn: String?
+    var walletID: String?
     var active: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case name, context, startsOn = "starts_on", endsOn = "ends_on", walletID = "wallet_id", active
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(context, forKey: .context)
+        try container.encodeIfPresent(startsOn, forKey: .startsOn)
+        try container.encodeIfPresent(endsOn, forKey: .endsOn)
+        // A null wallet_id is meaningful: it changes a scoped event back to all wallets.
+        try container.encode(walletID, forKey: .walletID)
+        try container.encode(active, forKey: .active)
+    }
 }
 
 struct PortfolioTradeInputModel: Codable, Sendable {

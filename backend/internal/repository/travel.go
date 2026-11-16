@@ -13,16 +13,19 @@ var (
 )
 
 type TravelUpdate struct {
-	Name     string
-	Context  *string
-	StartsOn *entity.CalendarDate
-	EndsOn   *entity.CalendarDate
+	Name        string
+	Context     *string
+	StartsOn    *entity.CalendarDate
+	EndsOn      *entity.CalendarDate
+	WalletID    *string
+	WalletIDSet bool
 }
 
 type TravelRepository interface {
 	List(ownerID string) ([]entity.TravelEvent, error)
 	Find(ownerID, id string) (*entity.TravelEvent, error)
 	Active(ownerID string) (*entity.TravelEvent, error)
+	EligibleActive(ownerID, walletID string) ([]entity.TravelEvent, error)
 	Create(ownerID string, event *entity.TravelEvent) error
 	Update(ownerID, id string, updates TravelUpdate) (*entity.TravelEvent, error)
 	Delete(ownerID, id string) error

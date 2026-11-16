@@ -1508,8 +1508,17 @@ struct TransactionEditorView: View {
         errorMessage = nil
         defer { isSaving = false }
         do {
+            var travelEventID = queuedTransactionInput?.travelEventID ?? transaction?.travelEventID
+            var autoLinkTravel: Bool?
+            if transaction == nil && queuedMutation == nil {
+                let activeEvents = (try await api.travelEvents()).filter { $0.active && TravelEventSelectionPolicy.applies($0, walletID: wallet.id) }
+                travelEventID = activeEvents.count == 1 ? activeEvents[0].id : nil
+                // Freeze the resolved choice before the local queue; replay must not
+                // attach a different event after the owner changes Travel Mode.
+                autoLinkTravel = false
+            }
             let occurredAt = queuedTransactionInput.flatMap { MPFormat.parseInstant($0.occurredAt) == date ? $0.occurredAt : nil } ?? Self.timestamp(from: date, timezone: timezone)
-            let input = TransactionInputModel(walletID: wallet.id, categoryID: selectedCategory.id, jarID: jarID.isEmpty ? nil : jarID, type: type, amount: parsed, occurredAt: occurredAt, note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.trimmingCharacters(in: .whitespacesAndNewlines), includedInReports: includedInReports, travelEventID: queuedTransactionInput?.travelEventID ?? transaction?.travelEventID)
+            let input = TransactionInputModel(walletID: wallet.id, categoryID: selectedCategory.id, jarID: jarID.isEmpty ? nil : jarID, type: type, amount: parsed, occurredAt: occurredAt, note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.trimmingCharacters(in: .whitespacesAndNewlines), includedInReports: includedInReports, travelEventID: travelEventID, autoLinkTravel: autoLinkTravel)
             if let transaction {
                 var versioned = input
                 versioned.expectedVersion = transaction.version
@@ -1707,7 +1716,7 @@ struct TransactionDetailView: View {
                         MPGroupedRow {
                         MPOptionSelector(
                             title: "Chế độ du lịch",
-                            options: [MPSelectionOption(id: "", label: "Không gắn chuyến")] + travelEvents.map { MPSelectionOption(id: $0.id, label: $0.name) },
+                            options: [MPSelectionOption(id: "", label: "Không gắn chuyến")] + travelEvents.filter { TravelEventSelectionPolicy.applies($0, walletID: transaction.walletID) }.map { MPSelectionOption(id: $0.id, label: $0.name) },
                             selectionID: $travelEventID,
                             emptyLabel: "Không gắn chuyến"
                         )

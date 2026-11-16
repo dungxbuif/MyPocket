@@ -33,6 +33,15 @@ as principal repayments with server-side direction/overpayment checks. It does
 not create a wallet transaction as a side effect. Archive, interest split and
 repayment creation remain open.
 
+## Travel event wallet scope — implemented locally, in_review, 2026-11-17
+
+Restored the supplied Travel Mode behavior: multiple active events, each scoped
+to all wallets or one owner wallet; native active/ended grouping and wallet
+scope selection; migration `000056_travel_wallet_scope`; exactly-one eligible
+auto-linking for new ordinary transactions; explicit wallet mismatch rejection.
+Existing links are preserved when events are toggled or edited. Remaining open
+work is report narrative/context and production release verification.
+
 ## Local-first reads and writes — implemented, in_review, 2026-11-03
 
 Phases 1–3 implemented and committed: kept-alive tabs with preload, outbox submit returning once durable,

@@ -304,6 +304,10 @@ the transaction's persisted report-inclusion value.
 - `occurred_at` is sent as an RFC3339 timestamp. Note is trimmed and omitted when empty.
 - `included_in_reports` defaults to true.
 - `jar_id` is optional and may reference one active owner/month configuration only for ordinary expenses; income and transfer-out rows cannot be assigned. Clearing the selection sends null.
+- New native ordinary entries resolve Travel Mode before enqueueing: only one
+  active event applicable to the selected wallet is frozen into the payload;
+  zero or multiple matches leave the link empty. A failed Travel lookup blocks
+  the write so the queue cannot silently change context.
 - Wallet current balance is derived from ledger rows: opening balance plus income minus expense, with adjustments adding or subtracting by direction. Credit balance follows the same signed ledger, while available credit is `credit_limit + current_balance`; credit rows are mutated only through the dedicated credit API. Editing/deleting an ordinary row changes the derived balance; an adjustment is immutable and must be compensated by an opposite adjustment.
 
 APIs: `GET/POST /api/v1/transactions`, `POST /api/v1/transactions/transfer`, `PATCH/DELETE /api/v1/transactions/transfer/{transfer_id}`, `POST /api/v1/transactions/adjustment`, `POST /api/v1/transactions/bulk-delete`, `PATCH/DELETE /api/v1/transactions/{id}`, `GET /api/v1/wallets`, `GET /api/v1/categories`, and `GET /api/v1/jars?month=YYYY-MM` for active jar options. Credit uses `POST /api/v1/credit/wallets/{id}/entries`, `POST /api/v1/credit/wallets/{id}/payments`, and `GET /api/v1/credit/wallets/{id}/statement`. Recurring schedules are managed separately from this editor at `/account/recurring`.

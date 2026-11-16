@@ -1329,6 +1329,8 @@ definitions:
         $ref: '#/definitions/entity.CalendarDate'
       updated_at:
         type: string
+      wallet_id:
+        type: string
     type: object
   entity.UserAPIKey:
     properties:
@@ -2057,6 +2059,8 @@ definitions:
       name:
         type: string
       starts_on:
+        type: string
+      wallet_id:
         type: string
     type: object
   httpapi.travelTransactionInput:

@@ -451,8 +451,13 @@ func (h *TransactionHandler) CreateTransaction(c *gin.Context) {
 	}
 	travelEventID := input.TravelEventID
 	if travelEventID == nil && h.Travel != nil && (rawInput.AutoLinkTravel == nil || *rawInput.AutoLinkTravel) {
-		if active, activeErr := h.Travel.Active(owner); activeErr == nil && active != nil {
-			travelEventID = &active.ID
+		active, activeErr := h.Travel.EligibleActive(owner, input.WalletID)
+		if activeErr != nil {
+			travelFailure(c)
+			return
+		}
+		if len(active) == 1 {
+			travelEventID = &active[0].ID
 		}
 	}
 	transaction := &entity.Transaction{ID: uuid.NewString(), OwnerID: owner, WalletID: input.WalletID, CategoryID: input.CategoryID, JarID: input.JarID, Type: input.Type, Amount: input.Amount, OccurredAt: occurredAt, Note: normalizeOptional(input.Note), IncludedInReports: included, TravelEventID: travelEventID}
@@ -844,13 +849,18 @@ func (h *TransactionHandler) validateTransactionInput(c *gin.Context, owner stri
 		return transactionInput{}, time.Time{}, false
 	}
 	input.TravelEventID = normalizeOptional(input.TravelEventID)
-	if input.TravelEventID != nil {
+	if input.TravelEventID != nil && existing == nil {
 		if h.Travel == nil {
 			transactionBadRequest(c, "Travel Mode chưa được cấu hình.")
 			return transactionInput{}, time.Time{}, false
 		}
-		if _, travelErr := h.Travel.Find(owner, *input.TravelEventID); travelErr != nil {
+		travelEvent, travelErr := h.Travel.Find(owner, *input.TravelEventID)
+		if travelErr != nil {
 			Fail(c, http.StatusNotFound, Problem{Code: problemCodeTransactionNotFound, Title: problemTitleNotFound, Detail: "Chuyến không tồn tại hoặc không thuộc tài khoản."})
+			return transactionInput{}, time.Time{}, false
+		}
+		if travelEvent.WalletID != nil && *travelEvent.WalletID != input.WalletID {
+			transactionBadRequest(c, "Chuyến không áp dụng cho ví đã chọn.")
 			return transactionInput{}, time.Time{}, false
 		}
 	}

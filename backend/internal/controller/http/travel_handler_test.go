@@ -42,6 +42,16 @@ func (s *travelRepositoryStub) Active(_ string) (*entity.TravelEvent, error) {
 	}
 	return &row, nil
 }
+func (s *travelRepositoryStub) EligibleActive(_ string, walletID string) ([]entity.TravelEvent, error) {
+	rows := []entity.TravelEvent{}
+	for _, row := range s.events {
+		if !row.Active || row.WalletID != nil && *row.WalletID != walletID {
+			continue
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
 func (s *travelRepositoryStub) Create(_ string, event *entity.TravelEvent) error {
 	s.events[event.ID] = *event
 	return nil
@@ -52,6 +62,9 @@ func (s *travelRepositoryStub) Update(_ string, id string, updates repository.Tr
 		return nil, repository.ErrTravelNotFound
 	}
 	row.Name, row.Context, row.StartsOn, row.EndsOn = updates.Name, updates.Context, updates.StartsOn, updates.EndsOn
+	if updates.WalletIDSet {
+		row.WalletID = updates.WalletID
+	}
 	s.events[id] = row
 	return &row, nil
 }
@@ -69,10 +82,6 @@ func (s *travelRepositoryStub) SetActive(_ string, id string, active bool) (*ent
 	row, ok := s.events[id]
 	if !ok {
 		return nil, repository.ErrTravelNotFound
-	}
-	for key, item := range s.events {
-		item.Active = false
-		s.events[key] = item
 	}
 	row.Active = active
 	s.events[id] = row
@@ -122,8 +131,53 @@ func TestTravelActivateSwitchesActiveEvent(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/travel/events/new/activate", nil)
 	response := httptest.NewRecorder()
 	travelTestRouter(&TravelHandler{Events: repo}).ServeHTTP(response, request)
-	if response.Code != http.StatusOK || repo.activeID != "new" || repo.events["old"].Active || !repo.events["new"].Active {
-		t.Fatalf("active invariant failed: status=%d body=%s events=%#v", response.Code, response.Body.String(), repo.events)
+	if response.Code != http.StatusOK || repo.activeID != "new" || !repo.events["old"].Active || !repo.events["new"].Active {
+		t.Fatalf("multiple active events failed: status=%d body=%s events=%#v", response.Code, response.Body.String(), repo.events)
+	}
+}
+
+func TestTravelUpdatePreservesOrClearsWalletScopeExplicitly(t *testing.T) {
+	walletID := "wallet-1"
+	repo := &travelRepositoryStub{events: map[string]entity.TravelEvent{
+		"trip": {ID: "trip", OwnerID: "owner-1", Name: "Chuyến", WalletID: &walletID},
+	}}
+	for _, tc := range []struct {
+		name string
+		body string
+		want *string
+	}{
+		{name: "omitted preserves", body: `{"name":"Mới"}`, want: &walletID},
+		{name: "null clears", body: `{"name":"Mới","wallet_id":null}`, want: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPatch, "/travel/events/trip", bytes.NewBufferString(tc.body))
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			travelTestRouter(&TravelHandler{Events: repo}).ServeHTTP(response, request)
+			got := repo.events["trip"].WalletID
+			if response.Code != http.StatusOK || (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
+				t.Fatalf("wallet scope mismatch: status=%d body=%s got=%v want=%v", response.Code, response.Body.String(), got, tc.want)
+			}
+			if tc.want == nil {
+				walletID = "wallet-1"
+				repo.events["trip"] = entity.TravelEvent{ID: "trip", OwnerID: "owner-1", Name: "Chuyến", WalletID: &walletID}
+			}
+		})
+	}
+}
+
+func TestEligibleActiveTravelEventsRequireExactlyOneMatchForAutoLink(t *testing.T) {
+	wallet := "wallet-1"
+	repo := &travelRepositoryStub{events: map[string]entity.TravelEvent{
+		"all":    {ID: "all", OwnerID: "owner-1", Name: "Tất cả", Active: true},
+		"scoped": {ID: "scoped", OwnerID: "owner-1", Name: "Ví riêng", Active: true, WalletID: &wallet},
+	}}
+	rows, err := repo.EligibleActive("owner-1", wallet)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("expected two eligible events, got rows=%#v err=%v", rows, err)
+	}
+	if len(rows) == 1 {
+		t.Fatalf("auto-link must remain unset when multiple events match")
 	}
 }
 
@@ -141,6 +195,43 @@ func TestCreateTransactionAutoAttachesActiveTravelEvent(t *testing.T) {
 	router.ServeHTTP(response, request)
 	if response.Code != http.StatusCreated || transactions.created == nil || transactions.created.TravelEventID == nil || *transactions.created.TravelEventID != "trip" {
 		t.Fatalf("active travel event was not attached: status=%d body=%s row=%#v", response.Code, response.Body.String(), transactions.created)
+	}
+}
+
+func TestCreateTransactionLeavesTravelUnlinkedWhenMultipleEventsMatch(t *testing.T) {
+	transactions := &transactionRepositoryStub{}
+	wallets := &transactionWalletRepositoryStub{wallets: map[string]entity.Wallet{"wallet": {ID: "wallet", OwnerID: "owner-1", Type: entity.WalletTypeBasic}}}
+	scopedWallet := "wallet"
+	travel := &travelRepositoryStub{events: map[string]entity.TravelEvent{
+		"all":    {ID: "all", OwnerID: "owner-1", Name: "Tất cả", Active: true},
+		"scoped": {ID: "scoped", OwnerID: "owner-1", Name: "Ví", Active: true, WalletID: &scopedWallet},
+	}}
+	handler := NewTransactionHandler(transactions, wallets, &transactionCategoryRepositoryStub{categories: []entity.Category{{ID: "category", Kind: entity.TransactionTypeExpense, IsActive: true}}})
+	handler.Travel = travel
+	request := httptest.NewRequest(http.MethodPost, "/transactions", bytes.NewBufferString(`{"wallet_id":"wallet","category_id":"category","type":"expense","amount":1000}`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	transactionTestRouter(handler).ServeHTTP(response, request)
+	if response.Code != http.StatusCreated || transactions.created == nil || transactions.created.TravelEventID != nil {
+		t.Fatalf("multiple matching events must remain unlinked: status=%d body=%s row=%#v", response.Code, response.Body.String(), transactions.created)
+	}
+}
+
+func TestCreateTransactionRejectsTravelEventForAnotherWallet(t *testing.T) {
+	transactions := &transactionRepositoryStub{}
+	wallets := &transactionWalletRepositoryStub{wallets: map[string]entity.Wallet{"wallet-1": {ID: "wallet-1", OwnerID: "owner-1", Type: entity.WalletTypeBasic}}}
+	walletID := "wallet-2"
+	travel := &travelRepositoryStub{events: map[string]entity.TravelEvent{
+		"trip": {ID: "trip", OwnerID: "owner-1", Name: "Ví khác", WalletID: &walletID},
+	}}
+	handler := NewTransactionHandler(transactions, wallets, &transactionCategoryRepositoryStub{categories: []entity.Category{{ID: "category", Kind: entity.TransactionTypeExpense, IsActive: true}}})
+	handler.Travel = travel
+	request := httptest.NewRequest(http.MethodPost, "/transactions", bytes.NewBufferString(`{"wallet_id":"wallet-1","category_id":"category","type":"expense","amount":1000,"travel_event_id":"trip"}`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	transactionTestRouter(handler).ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest || transactions.created != nil {
+		t.Fatalf("mismatched travel event should be rejected before write: status=%d body=%s row=%#v", response.Code, response.Body.String(), transactions.created)
 	}
 }
 

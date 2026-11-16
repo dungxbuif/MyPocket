@@ -8323,6 +8323,9 @@
                 },
                 "updated_at": {
                     "type": "string"
+                },
+                "wallet_id": {
+                    "type": "string"
                 }
             }
         },
@@ -9441,6 +9444,9 @@
                     "type": "string"
                 },
                 "starts_on": {
+                    "type": "string"
+                },
+                "wallet_id": {
                     "type": "string"
                 }
             }

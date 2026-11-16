@@ -129,6 +129,7 @@ Nguồn: [UI Quản lý nhóm](../design/system/DESIGN.md#account--quản-lý-nh
 | `notifications` | Owner-scoped in-app notification inbox | User | Migration `000029`; unique `(owner_id, dedupe_key)` and newest-first index. |
 | `push_tokens` | Owner-scoped iOS provider addresses for optional push delivery | User | Migration `000036`; token excluded from JSON/logs, unique by `(platform, environment, token)` and owner/device upsert key. The worker reads/revokes tokens server-side only. |
 | `push_deliveries` | Durable notification-to-device APNs jobs | User/notification/token | Migration `000039`; unique by `(notification_id, push_token_id, environment)`, lease-fenced status/retry state, app-owned route payload only. |
+| `travel_events` | Owner-scoped travel context event | User; optional wallet scope | Migration `000026` plus `000056`; nullable `wallet_id` is validated against the same owner, and wallet deletion resets the scope to all-wallet. Existing transaction links are cleared only when the event itself is deleted. |
 
 ## Relationships
 
@@ -146,6 +147,8 @@ Nguồn: [UI Quản lý nhóm](../design/system/DESIGN.md#account--quản-lý-nh
 | `transactions` | `transaction_attachments` | Many-to-many | Qua `transaction_attachment_links`; transaction owner and attachment owner are both checked before signed download. |
 | `user` | `notifications` | 1-to-many | `notifications.owner_id` references `user.id` with cascade delete; all reads/marks scope by owner. |
 | `user` | `push_tokens` | 1-to-many | `push_tokens.owner_id` references `user.id` with cascade delete; registration/revocation always uses the authenticated owner. |
+| `user` | `travel_events` | 1-to-many | `travel_events.owner_id` references `user.id`; multiple active events are allowed. |
+| `wallets` | `travel_events` | 1-to-many optional | `travel_events.wallet_id` references `wallets.id` with `SET NULL`; repository validation requires the wallet owner to equal `travel_events.owner_id`. |
 
 ## Constraints
 

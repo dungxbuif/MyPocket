@@ -10,6 +10,17 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased — Travel event wallet scope, 2026-11-17
+
+- Restore multiple active Travel Mode events with all-wallet or single-wallet
+  scope, matching the supplied native screens.
+- Add migration `000056_travel_wallet_scope` and expose optional `wallet_id` in
+  REST/OpenAPI and native models.
+- Auto-link ordinary transactions only when exactly one active event applies;
+  reject explicit wallet mismatches and preserve existing links on toggles.
+- Group native events into `ĐANG ÁP DỤNG` and `ĐÃ KẾT THÚC` sections with wallet
+  scope selection.
+
 ## Unreleased — Native debt card, 2026-11-16
 
 - Restore the legacy three-way transaction card with a wallet-neutral Vay/Nợ

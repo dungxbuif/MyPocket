@@ -8329,6 +8329,9 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
+                },
+                "wallet_id": {
+                    "type": "string"
                 }
             }
         },
@@ -9447,6 +9450,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "starts_on": {
+                    "type": "string"
+                },
+                "wallet_id": {
                     "type": "string"
                 }
             }

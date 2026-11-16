@@ -116,8 +116,8 @@ Nếu tháng 3 có chi 300.000 nhưng không đặt phân bổ, tổng chi ba th
 
 ## TRV — Sự kiện và Travel Mode
 
-- TRV-01: Một account có tối đa một Travel Mode đang bật. Chế độ thuộc một sự kiện/chuyến đi có tên và ngữ cảnh để báo cáo.
-- TRV-02: Giao dịch mới đủ điều kiện được tự gắn chuyến đang bật. Bật chế độ không tự sinh giao dịch; tắt/đổi chuyến không viết lại liên kết cũ.
+- TRV-01: Một account có thể có nhiều Travel Mode đang bật. Mỗi sự kiện/chuyến đi có tên, ngữ cảnh tùy chọn và phạm vi tất cả ví hoặc một ví owner.
+- TRV-02: Giao dịch mới đủ điều kiện chỉ tự gắn khi đúng một chuyến đang bật phù hợp với ví. Bật chế độ không tự sinh giao dịch; tắt/đổi chuyến không viết lại liên kết cũ.
 - TRV-03: Giao dịch recurring được loại khỏi tự gắn chuyến. Với AI/OCR, liên kết chỉ có hiệu lực kế toán khi giao dịch được xác nhận.
 - TRV-04: User có thể sửa/gỡ liên kết chuyến. Liên kết chỉ tác động nhóm/báo cáo, không đổi số dư hay tự sửa note thủ công.
 - TRV-05: Báo cáo tháng tự đính kèm chuyến liên quan và giao dịch có thật; AI có thể dùng ngữ cảnh này để giải thích diễn biến chi tiêu, không suy đoán hoạt động không có dữ liệu.

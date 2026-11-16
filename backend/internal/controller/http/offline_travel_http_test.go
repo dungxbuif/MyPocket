@@ -18,7 +18,7 @@ import (
 func TestOfflineCreateTravelContextFreezesIntentInsteadOfCurrentActiveTrip(t *testing.T) {
 	f := newOfflineHTTPFixture(t)
 	travel := postgresrepo.NewTravelPostgresRepository(f.db)
-	firstTrip := &entity.TravelEvent{ID: uuid.NewString(), OwnerID: f.owner, Name: "Original trip", Active: true}
+	firstTrip := &entity.TravelEvent{ID: uuid.NewString(), OwnerID: f.owner, Name: "Original trip", Active: false}
 	secondTrip := &entity.TravelEvent{ID: uuid.NewString(), OwnerID: f.owner, Name: "Later trip", Active: true}
 	if err := travel.Create(f.owner, firstTrip); err != nil {
 		t.Fatal(err)

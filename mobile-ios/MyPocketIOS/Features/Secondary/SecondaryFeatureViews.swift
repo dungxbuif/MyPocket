@@ -1758,12 +1758,17 @@ enum TravelReferencePresentation {
     static let contentSpacing = MPMetrics.sectionSpacing
 }
 
+private enum TravelWalletScope {
+    static let all = "__all__"
+}
+
 struct TravelView: View {
     @Environment(\.mpBackgroundWrites) private var writes
     let api: FinanceAPI
     let onBack: () -> Void
     @Environment(\.mpFinancialValuesMasked) private var masked
     @State private var events: [TravelEventModel] = []
+    @State private var wallets: [WalletModel] = []
     @State private var error: String?
     @State private var saving = false
     @State private var name = ""
@@ -1773,6 +1778,7 @@ struct TravelView: View {
     @State private var deleteTarget: TravelEventModel?
     @State private var startsOn = ""
     @State private var endsOn = ""
+    @State private var walletScopeID = TravelWalletScope.all
     @State private var accountTimezone = TimeZone.current.identifier
 
     var body: some View {
@@ -1803,8 +1809,9 @@ struct TravelView: View {
                         .accessibilityIdentifier(TravelReferenceCopy.addActionAccessibilityID)
                     }
                     MPText("Gắn giao dịch thu/chi vào một chuyến để xem bối cảnh. Chuyến không phải là ví và không đổi số dư.", style: .secondary)
-                    if let active = events.first(where: { $0.active }) {
-                        MPText("Đang bật: \(active.name). Giao dịch thu/chi thường mới sẽ tự gắn chuyến này.", style: .secondary)
+                    let activeCount = TravelEventSelectionPolicy.active(events).count
+                    if activeCount > 0 {
+                        MPText("Đang bật \(activeCount) chuyến. Giao dịch mới chỉ tự gắn khi đúng một chuyến phù hợp với ví.", style: .secondary)
                     } else {
                         MPText("Chưa bật chuyến nào. Giao dịch mới sẽ không tự gắn chế độ du lịch.", style: .secondary)
                     }
@@ -1812,19 +1819,30 @@ struct TravelView: View {
             }
             if let error { MPErrorView(title: "Không tải được chế độ du lịch", detail: error) { Task { await load() } } }
             if events.isEmpty { MPEmptyView(title: "Chưa có chuyến đi", detail: "Tạo một sự kiện để gắn giao dịch du lịch.") }
-            if !events.isEmpty {
-                MPSurfaceCard(style: TravelReferencePresentation.listSurfaceStyle) {
-                    VStack(spacing: TravelReferencePresentation.rowSpacing) {
-                        ForEach(Array(events.enumerated()), id: \.element.id) { index, event in
-                            if index > 0 { MPInsetDivider() }
-                            MPGroupedRow { travelRow(event) }
-                        }
-                    }
-                }
-                .accessibilityIdentifier("travel-events-list")
+            let activeEvents = TravelEventSelectionPolicy.active(events)
+            let endedEvents = TravelEventSelectionPolicy.ended(events)
+            if !activeEvents.isEmpty {
+                MPText("ĐANG ÁP DỤNG", style: .secondary).accessibilityAddTraits(.isHeader)
+                eventList(activeEvents)
+            }
+            if !endedEvents.isEmpty {
+                MPText("ĐÃ KẾT THÚC", style: .secondary).accessibilityAddTraits(.isHeader)
+                eventList(endedEvents)
             }
 
         }.padding(MPMetrics.pagePadding) }
+    }
+
+    private func eventList(_ rows: [TravelEventModel]) -> some View {
+        MPSurfaceCard(style: TravelReferencePresentation.listSurfaceStyle) {
+            VStack(spacing: TravelReferencePresentation.rowSpacing) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, event in
+                    if index > 0 { MPInsetDivider() }
+                    MPGroupedRow { travelRow(event) }
+                }
+            }
+        }
+        .accessibilityIdentifier("travel-events-list")
     }
 
     private func travelRow(_ event: TravelEventModel) -> some View {
@@ -1840,6 +1858,7 @@ struct TravelView: View {
                     MPStatusBadge(text: event.active ? "Đang bật" : "Đã tắt", tone: event.active ? .success : .muted)
                 }
                 MPText(eventDateLabel(event), style: .secondary)
+                MPText(event.walletID.map { walletID in wallets.first(where: { $0.id == walletID })?.name ?? "Ví riêng" } ?? "Tất cả ví", style: .secondary)
                 if let context = event.context?.trimmingCharacters(in: .whitespacesAndNewlines), !context.isEmpty {
                     MPText(context, style: .secondary).lineLimit(1)
                 }
@@ -1870,6 +1889,7 @@ struct TravelView: View {
             MPText("Chỉ giao dịch thu/chi tạo mới mới tự nhận chuyến đang bật. Giao dịch định kỳ, chuyển ví và điều chỉnh số dư không tự gắn.", style: .secondary)
             MPTextField(title: "Tên", text: $name)
             MPTextEditor(title: "Mô tả", text: $context)
+            MPOptionSelector(title: "Phạm vi ví", options: [MPSelectionOption(id: TravelWalletScope.all, label: "Tất cả ví")] + wallets.map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: $walletScopeID, emptyLabel: "Tất cả ví")
             MPOptionalDateField(title: "Ngày bắt đầu", value: $startsOn, timeZone: accountTimezone, accessibilityIdentifier: "travel-start")
             MPOptionalDateField(title: "Ngày kết thúc", value: $endsOn, timeZone: accountTimezone, accessibilityIdentifier: "travel-end")
             if let error { MPStatusMessage(text: error, tone: .danger) }
@@ -1881,21 +1901,23 @@ struct TravelView: View {
     private func load() async {
         do {
             async let eventList = api.travelEvents()
+            async let walletList = api.wallets()
             async let profile = api.profile()
             events = try await eventList
+            wallets = (try? await walletList) ?? []
             if let owner = try? await profile { accountTimezone = owner.timezone }
             self.error = nil
         } catch { self.error = "Không thể tải sự kiện du lịch." }
     }
     private func toggle(_ event: TravelEventModel) async { do { _ = try await api.setTravelEventActive(id: event.id, active: !event.active); await load() } catch { self.error = "Không thể cập nhật chế độ du lịch." } }
-    private func resetEditor() { name = ""; context = ""; startsOn = ""; endsOn = "" }
+    private func resetEditor() { name = ""; context = ""; startsOn = ""; endsOn = ""; walletScopeID = TravelWalletScope.all }
     private func beginEditing(_ event: TravelEventModel) {
         if editTarget?.id == event.id {
             editTarget = event
             adding = true
             return
         }
-        editTarget = event; name = event.name; context = event.context ?? ""; startsOn = event.startsOn ?? ""; endsOn = event.endsOn ?? ""; adding = true
+        editTarget = event; name = event.name; context = event.context ?? ""; startsOn = event.startsOn ?? ""; endsOn = event.endsOn ?? ""; walletScopeID = event.walletID ?? TravelWalletScope.all; adding = true
     }
     private func eventDateLabel(_ event: TravelEventModel) -> String {
         switch (event.startsOn, event.endsOn) {
@@ -1905,7 +1927,7 @@ struct TravelView: View {
         default: return "Không giới hạn ngày"
         }
     }
-    private func save() async { guard !saving else { return }; guard TravelEventDraftValidator.isValid(name: name, startsOn: startsOn, endsOn: endsOn) else { self.error = "Tên chuyến và khoảng ngày không hợp lệ."; return }; let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines); let trimmedContext = context.trimmingCharacters(in: .whitespacesAndNewlines); let input = TravelEventInputModel(name: trimmedName, context: trimmedContext.isEmpty ? nil : trimmedContext, startsOn: startsOn.isEmpty ? nil : startsOn, endsOn: endsOn.isEmpty ? nil : endsOn, active: editTarget?.active ?? false); let targetID = editTarget?.id, api = api; resetEditor(); editTarget = nil; adding = false; writes.submit(failure: "Không thể lưu chuyến đi.", request: { if let targetID { _ = try await api.updateTravelEvent(id: targetID, input: input) } else { _ = try await api.createTravelEvent(input) } }, onSuccess: { Task { await load() } }) }
+    private func save() async { guard !saving else { return }; guard TravelEventDraftValidator.isValid(name: name, startsOn: startsOn, endsOn: endsOn) else { self.error = "Tên chuyến và khoảng ngày không hợp lệ."; return }; let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines); let trimmedContext = context.trimmingCharacters(in: .whitespacesAndNewlines); let input = TravelEventInputModel(name: trimmedName, context: trimmedContext.isEmpty ? nil : trimmedContext, startsOn: startsOn.isEmpty ? nil : startsOn, endsOn: endsOn.isEmpty ? nil : endsOn, walletID: walletScopeID == TravelWalletScope.all ? nil : walletScopeID, active: editTarget?.active ?? false); let targetID = editTarget?.id, api = api; resetEditor(); editTarget = nil; adding = false; writes.submit(failure: "Không thể lưu chuyến đi.", request: { if let targetID { _ = try await api.updateTravelEvent(id: targetID, input: input) } else { _ = try await api.createTravelEvent(input) } }, onSuccess: { Task { await load() } }) }
     private func remove(_ event: TravelEventModel) async { do { try await api.deleteTravelEvent(id: event.id); await load() } catch { self.error = "Không thể xóa chuyến đi." } }
 }
 

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -16,11 +17,28 @@ type TravelHandler struct {
 }
 
 type travelEventInput struct {
-	Name     string  `json:"name"`
-	Context  *string `json:"context"`
-	StartsOn *string `json:"starts_on"`
-	EndsOn   *string `json:"ends_on"`
-	Active   *bool   `json:"active"`
+	Name        string  `json:"name"`
+	Context     *string `json:"context"`
+	StartsOn    *string `json:"starts_on"`
+	EndsOn      *string `json:"ends_on"`
+	WalletID    *string `json:"wallet_id"`
+	Active      *bool   `json:"active"`
+	walletIDSet bool
+}
+
+func (input *travelEventInput) UnmarshalJSON(data []byte) error {
+	type wire travelEventInput
+	var decoded wire
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	*input = travelEventInput(decoded)
+	_, input.walletIDSet = fields["wallet_id"]
+	return nil
 }
 
 func (r *Router) RegisterTravelRoutes(h *TravelHandler) {
@@ -87,7 +105,7 @@ func (h *TravelHandler) Create(c *gin.Context) {
 	if input.Active != nil {
 		active = *input.Active
 	}
-	event := &entity.TravelEvent{ID: uuid.NewString(), OwnerID: owner, Name: input.Name, Context: normalizeOptional(input.Context), StartsOn: startsOn, EndsOn: endsOn, Active: active}
+	event := &entity.TravelEvent{ID: uuid.NewString(), OwnerID: owner, WalletID: normalizeOptional(input.WalletID), Name: input.Name, Context: normalizeOptional(input.Context), StartsOn: startsOn, EndsOn: endsOn, Active: active}
 	if err := h.Events.Create(owner, event); err != nil {
 		travelMapError(c, err)
 		return
@@ -126,7 +144,7 @@ func (h *TravelHandler) Update(c *gin.Context) {
 	if !valid {
 		return
 	}
-	updated, err := h.Events.Update(owner, current.ID, travelrepo.TravelUpdate{Name: input.Name, Context: normalizeOptional(input.Context), StartsOn: startsOn, EndsOn: endsOn})
+	updated, err := h.Events.Update(owner, current.ID, travelrepo.TravelUpdate{Name: input.Name, Context: normalizeOptional(input.Context), StartsOn: startsOn, EndsOn: endsOn, WalletID: normalizeOptional(input.WalletID), WalletIDSet: input.walletIDSet})
 	if err != nil {
 		travelMapError(c, err)
 		return

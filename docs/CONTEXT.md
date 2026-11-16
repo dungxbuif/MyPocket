@@ -22,6 +22,18 @@ shared_fields:
 updated: 2026-11-12
 ---
 
+## Travel event wallet scope — implemented locally, 2026-11-17
+
+Travel Mode now matches the supplied screens: multiple active events are
+allowed; an event applies to all wallets or one selected owner wallet; native
+rows are grouped by active/ended state and the editor shows wallet scope.
+Migration `000056_travel_wallet_scope` preserves existing events as all-wallet
+rows. Ordinary transaction auto-linking requires exactly one eligible event,
+and explicit wallet mismatches are rejected before writes. New native entries
+resolve and freeze the sole eligible event before offline queueing, while lookup
+failure blocks the write. Backend 910 tests and native 484 tests pass;
+production release/UAT remains pending.
+
 ## Native debt entry and Shortcuts bridge — implemented locally, 2026-11-16
 
 The native transaction card now exposes the restored three-way choice

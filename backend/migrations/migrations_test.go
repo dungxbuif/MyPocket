@@ -54,16 +54,16 @@ func TestMigrationHistoryIsOrderedAndHasCurrentRolloutFiles(t *testing.T) {
 		}
 	}
 
-	for _, version := range []int{35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55} {
+	for _, version := range []int{35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56} {
 		if _, ok := versions[version]; !ok {
 			t.Fatalf("current release migration %06d is missing", version)
 		}
 	}
-	if got := ordered[len(ordered)-1]; got != 55 {
-		t.Fatalf("latest migration=%06d, want 000055", got)
+	if got := ordered[len(ordered)-1]; got != 56 {
+		t.Fatalf("latest migration=%06d, want 000056", got)
 	}
 
-	for _, version := range []int{36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55} {
+	for _, version := range []int{36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56} {
 		name := fmt.Sprintf("%06d_", version)
 		foundDown := false
 		for _, entry := range entries {
@@ -93,6 +93,28 @@ func TestAdvisorRuntimeMigrationAddsDeadlineAndDuplicateGuard(t *testing.T) {
 	} {
 		if !strings.Contains(sql, strings.ToUpper(required)) {
 			t.Errorf("000041_advisor_runtime.up.sql missing runtime safety contract %q", required)
+		}
+	}
+}
+
+func TestTravelWalletScopeMigrationPreservesHistoryAndGuardsRollback(t *testing.T) {
+	up, err := migrationFiles.ReadFile("000056_travel_wallet_scope.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	down, err := migrationFiles.ReadFile("000056_travel_wallet_scope.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	upSQL, downSQL := strings.ToUpper(string(up)), strings.ToUpper(string(down))
+	for _, required := range []string{"ADD COLUMN IF NOT EXISTS WALLET_ID TEXT", "ON DELETE SET NULL", "TRAVEL_EVENTS_OWNER_ACTIVE_WALLET_IDX"} {
+		if !strings.Contains(upSQL, required) {
+			t.Errorf("000056 up migration missing %q", required)
+		}
+	}
+	for _, required := range []string{"HAVING COUNT(*) > 1", "CANNOT ROLL BACK TRAVEL WALLET SCOPE"} {
+		if !strings.Contains(downSQL, required) {
+			t.Errorf("000056 down migration missing rollback guard %q", required)
 		}
 	}
 }

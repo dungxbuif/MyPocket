@@ -683,6 +683,18 @@ final class FinanceModelTests: XCTestCase {
         XCTAssertFalse(TravelEventDraftValidator.isValid(name: "Sai định dạng", startsOn: "2026/10/01", endsOn: "2026-10-10"))
     }
 
+    func testTravelEventSelectionPolicyGroupsStateAndMatchesWalletScope() {
+        let allWallets = TravelEventModel(id: "all", name: "Tất cả", context: nil, startsOn: nil, endsOn: nil, walletID: nil, active: true, createdAt: "", updatedAt: "")
+        let scoped = TravelEventModel(id: "scoped", name: "Ví riêng", context: nil, startsOn: nil, endsOn: nil, walletID: "wallet-1", active: true, createdAt: "", updatedAt: "")
+        let ended = TravelEventModel(id: "ended", name: "Đã xong", context: nil, startsOn: nil, endsOn: nil, walletID: "wallet-2", active: false, createdAt: "", updatedAt: "")
+
+        XCTAssertEqual(TravelEventSelectionPolicy.active([allWallets, scoped, ended]).map(\.id), ["all", "scoped"])
+        XCTAssertEqual(TravelEventSelectionPolicy.ended([allWallets, scoped, ended]).map(\.id), ["ended"])
+        XCTAssertTrue(TravelEventSelectionPolicy.applies(allWallets, walletID: "wallet-9"))
+        XCTAssertTrue(TravelEventSelectionPolicy.applies(scoped, walletID: "wallet-1"))
+        XCTAssertFalse(TravelEventSelectionPolicy.applies(scoped, walletID: "wallet-9"))
+    }
+
     func testAIEntryAttachmentPolicyRequiresConfiguredFilesAndIdleRequest() {
         XCTAssertFalse(AIEntryAttachmentPolicy.canSelect(filesConfigured: nil, isProcessing: false))
         XCTAssertFalse(AIEntryAttachmentPolicy.canSelect(filesConfigured: false, isProcessing: false))

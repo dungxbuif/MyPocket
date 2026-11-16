@@ -585,9 +585,24 @@ struct TravelEventModel: Codable, Identifiable, Sendable {
     var context: String?
     var startsOn: String?
     var endsOn: String?
+    var walletID: String?
     var active: Bool
     var createdAt: String
     var updatedAt: String
+}
+
+enum TravelEventSelectionPolicy {
+    static func active(_ events: [TravelEventModel]) -> [TravelEventModel] {
+        events.filter(\.active)
+    }
+
+    static func ended(_ events: [TravelEventModel]) -> [TravelEventModel] {
+        events.filter { !$0.active }
+    }
+
+    static func applies(_ event: TravelEventModel, walletID: String) -> Bool {
+        event.walletID == nil || event.walletID == walletID
+    }
 }
 
 struct ObligationModel: Codable, Identifiable, Equatable, Sendable {

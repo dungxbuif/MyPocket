@@ -93,6 +93,7 @@ type Transaction struct {
 type TravelEvent struct {
 	ID        string        `json:"id" gorm:"primaryKey"`
 	OwnerID   string        `json:"owner_id" gorm:"index;not null"`
+	WalletID  *string       `json:"wallet_id,omitempty" gorm:"column:wallet_id;index"`
 	Name      string        `json:"name" gorm:"not null"`
 	Context   *string       `json:"context,omitempty"`
 	StartsOn  *CalendarDate `json:"starts_on,omitempty" gorm:"column:starts_on;type:date"`

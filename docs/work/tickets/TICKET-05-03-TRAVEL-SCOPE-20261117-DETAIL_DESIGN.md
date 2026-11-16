@@ -1,0 +1,58 @@
+---
+artifact_type: detail_design
+id: TICKET-05-03-TRAVEL-SCOPE-20261117
+status: approved
+owner: shared
+trace:
+  ticket: TICKET-05-03-su-kien-travel-mode.md
+  business_rules: ../../requirements/BUSINESS_RULES.md
+  validation_matrix: ../VALIDATION_MATRIX.md
+---
+
+# Travel mode — multi-event and wallet scope
+
+## Scope
+
+Match the supplied travel screens: travel mode is represented by active event
+selections, multiple events may be active, and each event applies either to all
+wallets or one selected owner wallet. Event rows are grouped by active/ended
+state; creating/editing an event keeps the wallet scope visible.
+
+## Auto-link contract
+
+- A new ordinary transaction with no explicit travel event auto-links only when
+  exactly one active event applies to its wallet. Zero or multiple eligible
+  events leave the transaction unlinked so the owner can choose explicitly.
+- An explicit event must belong to the owner and apply to the transaction wallet;
+  foreign or mismatched events are rejected before ledger write.
+- Recurring, transfer, adjustment and credit flows remain excluded.
+- Deactivating/changing an event never rewrites existing transaction links.
+
+## Data/API changes
+
+- Add nullable `wallet_id` to `travel_events` with a wallet FK/index; repository
+  writes validate that the selected wallet belongs to the same owner.
+- Replace the one-active partial unique index with normal active rows; preserve
+  existing data as all-wallet events (`wallet_id = NULL`).
+- Extend REST create/update payloads with optional `wallet_id` and expose the
+  field in native models. Activate/deactivate remains an idempotent state flip.
+- Add a repository query for all eligible active events and use it in create
+  validation/auto-linking.
+- Explicit null clears an event wallet scope; an omitted PATCH field preserves
+  the current scope. Wallet deletion sets the event back to all-wallet so
+  historical transaction links remain intact.
+
+## Verification
+
+1. Migration contract test checks the additive column/index, all-wallet null
+   default semantics, `SET NULL` wallet deletion and guarded rollback.
+2. Repository/controller tests cover multiple active events, wallet matching,
+   explicit mismatch rejection and exactly-one auto-link behavior.
+3. Native model/policy tests cover active/ended grouping and wallet options.
+4. Run backend targeted/full tests and native `MyPocketIOSTests`.
+
+Implementation evidence: new native transaction drafts resolve and freeze the
+sole eligible event before entering the offline queue; a failed Travel lookup
+blocks the write instead of silently changing context. Backend full suite
+(910 tests) and native `MyPocketIOSTests` (484 tests) are green. Production
+release/UAT remains pending.

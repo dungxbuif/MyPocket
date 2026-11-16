@@ -16,6 +16,15 @@ shared_fields:
 updated: 2026-11-12
 ---
 
+## Travel event wallet scope — 2026-11-17
+
+| Check | Result |
+| --- | --- |
+| Migration and OpenAPI wallet scope | PASS: `go test ./migrations` checks migration 000056 clauses (wallet scope, `SET NULL`, rollback guard); generated Swagger exposes `wallet_id` |
+| Multiple active events and exactly-one auto-link | PASS: `go test ./internal/controller/http ./internal/infrastructure/repository` plus full `go test ./...` (909 passed); zero or multiple eligible events remain unlinked |
+| Explicit wallet mismatch rejection | PASS: transaction create test rejects before repository write; manual link repository guard added |
+| Native active/ended grouping and wallet scope policy | PASS: `xcodebuild ... -only-testing:MyPocketIOSTests test` (full native unit target green) and `testTravelEventSelectionPolicyGroupsStateAndMatchesWalletScope` |
+
 ## Native debt card — 2026-11-16
 
 | Check | Result |

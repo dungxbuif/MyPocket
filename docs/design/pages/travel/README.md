@@ -17,16 +17,20 @@ Danh sách Task 6 dùng một `MPSurfaceCard(style: .grouped)` với
 `MPGroupedRow` và `MPInsetDivider`. Glyph, badge, nút bật/tắt và overflow action
 đều là shared bases; khoảng cách dùng `MPMetrics`, không có màu, radius, header
 hoặc row clone cục bộ. Hành vi create/edit/delete/activate và timezone không đổi.
+Danh sách chia `ĐANG ÁP DỤNG` và `ĐÃ KẾT THÚC`; mỗi dòng hiển thị phạm vi
+`Tất cả ví` hoặc ví được chọn.
 
 ## Hành vi
 
 - Tạo, sửa, xóa chuyến; ngày bắt đầu/kết thúc là ngày thuần `YYYY-MM-DD`.
-- Tại một thời điểm chỉ có một chuyến bật. Tắt/đổi chuyến không sửa các liên
-  kết lịch sử.
+- Có thể bật nhiều chuyến; mỗi chuyến áp dụng cho tất cả ví hoặc một ví owner.
+  Tắt/đổi chuyến không sửa các liên kết lịch sử.
 - Giao dịch thu/chi thường tạo mới khi không truyền `travel_event_id` và không
-  tắt `auto_link_travel` sẽ nhận
-  chuyến đang bật. Recurring, chuyển ví, điều chỉnh và AI approval không tự
-  gắn chuyến.
+  tắt `auto_link_travel` chỉ nhận chuyến khi đúng một event đang bật phù hợp
+  với ví. Zero hoặc nhiều event phù hợp sẽ để trống để user chọn rõ ràng.
+  Recurring, chuyển ví, điều chỉnh và AI approval không tự gắn chuyến.
+- Event explicit phải phù hợp với ví của giao dịch; `wallet_id` khác sẽ bị từ
+  chối trước khi ghi ledger.
 - API riêng `PATCH /api/v1/transactions/{id}/travel` cho phép gắn hoặc gỡ
   giao dịch thường. Credit, transfer và adjustment bị từ chối.
 - Xóa chuyến chỉ gỡ `travel_event_id`; không xóa giao dịch, không đổi số dư,
@@ -38,6 +42,11 @@ hoặc row clone cục bộ. Hành vi create/edit/delete/activate và timezone k
 `POST /api/v1/travel/events/{id}/activate`,
 `POST /api/v1/travel/events/{id}/deactivate`, và
 `PATCH /api/v1/transactions/{id}/travel`.
+
+Create/update event nhận `wallet_id` tùy chọn. Gửi `null` để áp dụng tất cả ví;
+PATCH bỏ qua field này để giữ scope hiện tại. Migration `000056` bổ sung cột
+nullable và cho phép nhiều event active. Xóa ví chỉ đưa event về all-wallet,
+không xóa event hay các liên kết lịch sử.
 
 ## Gaps
 
