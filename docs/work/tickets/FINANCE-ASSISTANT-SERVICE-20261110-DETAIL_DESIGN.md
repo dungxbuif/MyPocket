@@ -91,6 +91,7 @@ Architecture, auth/API reference, OpenAPI, ADR, operations/backup runbook, valid
   expires after ten minutes. Telegram adapters share a rotated owner delegation
   with a 90-day maximum lifetime; removing the final adapter revokes it.
 - Each owner may register multiple Telegram bots under distinct labels. Bot tokens are accepted once, validated with Bot API, encrypted at rest, and never returned. Pairing codes are adapter-scoped, single-use and expire after ten minutes.
+- Telegram adapter provisioning is compensating: if webhook registration succeeds but the durable adapter insert fails, the service calls `deleteWebhook` before returning the original storage error, so a failed request cannot leave an unmanaged bot endpoint.
 - Telegram webhooks authenticate, persist a unique inbound job and return `202` before model work. The worker leases jobs, retries transient failures and keeps update/message idempotency.
 - Explicit memories are owner-scoped and can be recalled across channels. App and Telegram transcripts/checkpoints remain separate. Dream candidates are derived only from user messages, keep provenance, and are not auto-promoted into trusted memory.
 - PostgreSQL is authoritative. `/data/workspaces/<opaque-owner>/` contains mode-0600 atomic Markdown projections. Production backup covers both the assistant database and the external workspace volume.

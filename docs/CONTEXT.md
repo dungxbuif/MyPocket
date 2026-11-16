@@ -75,7 +75,9 @@ a turn. LangGraph checkpoint state compacts older history into a summary under
 transcript and LangMem remains separate. Telegram sends best-effort typing
 actions during model work. The runtime now emits redacted stage/status/duration
 timings for queue, turn, model, tool, compaction and delivery without owner or
-ledger data. Local containerized Python suite: 82 passed, 2 PostgreSQL-only
+ledger data. Telegram adapter provisioning compensates a successful webhook
+registration when the durable adapter insert fails, preventing an unmanaged
+endpoint. Local containerized Python suite: 83 passed, 2 PostgreSQL-only
 tests skipped because the disposable container was not host-routable; production
 release and live E2E remain pending. See the [detail design](work/tickets/FINANCE-ASSISTANT-RUNTIME-20261111-DETAIL_DESIGN.md),
 [plan](superpowers/plans/2026-11-11-assistant-runtime-reliability.md), and

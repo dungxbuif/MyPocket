@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from contextlib import suppress
 import hashlib
+import logging
 import secrets
 import uuid
 from dataclasses import dataclass, replace
@@ -11,6 +13,9 @@ import httpx
 from cryptography.fernet import Fernet
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,7 +155,16 @@ class ChannelAdapterService:
             status="active",
             created_at=datetime.now(UTC),
         )
-        await self.repository.create(adapter)
+        try:
+            await self.repository.create(adapter)
+        except Exception:
+            # Telegram has no transaction spanning Bot API and our database. If
+            # persistence fails after setWebhook succeeds, compensate best-effort
+            # so the bot cannot keep delivering updates to an untracked adapter.
+            with suppress(Exception):
+                await self._delete_webhook(bot_token)
+            logger.warning("telegram_adapter_persistence_failed_webhook_compensated")
+            raise
         return adapter, webhook_secret
 
     async def authenticate_webhook(self, adapter_id: str, secret: str) -> ChannelAdapter:
@@ -164,13 +178,16 @@ class ChannelAdapterService:
         if adapter is None or adapter.owner_id != owner_id or adapter.status != "active":
             return False
         token = self.credential(adapter)
+        await self._delete_webhook(token)
+        return await self.repository.revoke(owner_id, adapter_id)
+
+    async def _delete_webhook(self, bot_token: str) -> None:
         async with httpx.AsyncClient(timeout=15) as client:
             response = await client.post(
-                f"https://api.telegram.org/bot{token}/deleteWebhook",
+                f"https://api.telegram.org/bot{bot_token}/deleteWebhook",
                 json={"drop_pending_updates": False},
             )
             response.raise_for_status()
-        return await self.repository.revoke(owner_id, adapter_id)
 
     def credential(self, adapter: ChannelAdapter) -> str:
         return self.fernet.decrypt(adapter.encrypted_credential).decode()

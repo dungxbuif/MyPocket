@@ -101,9 +101,10 @@ compile, and the shared state/error paths rather than tapping the full flow.
 | Behavior | Proof | Result |
 |---|---|---|
 | Event-driven wake-up and recovery loop | `finance-assistant/tests/test_runtime_reliability.py`, worker startup test | PASS locally; PostgreSQL listener integration pending container routing |
-| Native tool result pairing and repeated-read guard | containerized `pytest -q` | PASS: 82 passed, 2 PostgreSQL-only tests skipped |
+| Native tool result pairing and repeated-read guard | containerized `pytest -q` | PASS: 83 passed, 2 PostgreSQL-only tests skipped |
 | Context compaction and summary retention | runtime reliability regression tests | PASS locally; real provider summary quality remains E2E gate |
 | Redacted runtime timing | `tests/test_observability.py` and full containerized suite | PASS: queue/turn/model/tool/compaction/delivery events expose only stage, duration and status |
+| Telegram webhook compensation | `tests/test_channel_adapters.py::test_failed_adapter_persistence_removes_registered_webhook` | PASS: a failed durable adapter insert removes the already-registered webhook and preserves the original storage error |
 | Memory correction ordering and topic identity | `finance-assistant/tests/test_dreaming.py` | PASS: owner-intake timestamps prevent an older completed turn from superseding a newer correction; cadence corrections such as daily email → weekly email replace the prior preference |
 | Telegram typing cleanup | mocked Bot API cancellation regression | PASS locally |
 | Telegram owner delegation propagation | `finance-assistant/tests/test_telegram_adapter.py` | PASS: paired turns load the owner's encrypted delegated credential; missing/revoked delegation stops before agent invocation |
@@ -115,7 +116,7 @@ compile, and the shared state/error paths rather than tapping the full flow.
 | Check | Result |
 | --- | --- |
 | Backend auth/proxy/delegation | PASS: controller HTTP package 316 tests |
-| Python suite without PostgreSQL | PASS: 82, with two PostgreSQL-only integration cases skipped |
+| Python suite without PostgreSQL | PASS: 83, with two PostgreSQL-only integration cases skipped |
 | PostgreSQL 17 migration + full Python suite | PASS: 82 local tests plus 2 PostgreSQL integration tests on disposable PostgreSQL 17; both integration cases create/drop unique migrated schemas, covering restart durability, owner isolation, encrypted durable app/Telegram intake, concurrent owner memory correction, monotonic dream lease generation and official LangGraph checkpoint/store |
 | Model-selected finance tools | PASS: exact read-only catalog (`home`, `wallets`, `transactions`, `budgets`, `jars`), owner/delegation injection, invalid/write rejection, rich-part ordering and three-round cap |
 | OpenAI-compatible request contract | PASS: selected endpoint/model, bearer header and `max_completion_tokens=4096`; no live provider call |

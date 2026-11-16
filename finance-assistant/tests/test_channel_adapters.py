@@ -47,6 +47,11 @@ class _Pool:
         return _ConnectionContext(self.row)
 
 
+class _FailingAdapterRepository(InMemoryAdapterRepository):
+    async def create(self, adapter) -> None:
+        raise RuntimeError("storage unavailable")
+
+
 @pytest.mark.asyncio
 @respx.mock
 async def test_owner_can_have_multiple_encrypted_telegram_adapters() -> None:
@@ -94,6 +99,23 @@ async def test_revoke_removes_telegram_webhook_and_disables_adapter() -> None:
     assert delete.called
     assert (await repository.get(adapter.id)).status == "revoked"
     assert await service.revoke_telegram("owner-b", adapter.id) is False
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_failed_adapter_persistence_removes_registered_webhook() -> None:
+    repository = _FailingAdapterRepository()
+    service = ChannelAdapterService(repository, Fernet.generate_key(), "https://assistant.example.com")
+    token = "123:token-one"
+    respx.get(f"https://api.telegram.org/bot{token}/getMe").mock(return_value=Response(200, json={"ok": True, "result": {"username": "first_bot"}}))
+    respx.post(f"https://api.telegram.org/bot{token}/setWebhook").mock(return_value=Response(200, json={"ok": True}))
+    delete = respx.post(f"https://api.telegram.org/bot{token}/deleteWebhook").mock(return_value=Response(200, json={"ok": True}))
+
+    with pytest.raises(RuntimeError, match="storage unavailable"):
+        await service.create_telegram("owner-a", "Cá nhân", token)
+
+    assert delete.called
+    assert await repository.list_owner("owner-a") == []
 
 
 @pytest.mark.asyncio

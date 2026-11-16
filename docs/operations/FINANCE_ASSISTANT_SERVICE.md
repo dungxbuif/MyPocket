@@ -44,6 +44,13 @@ The public route is limited to
 `/v1/channels/telegram/{adapter_id}/webhook` on the money host. All other
 assistant endpoints stay on private Swarm networks.
 
+Telegram adapter creation is compensating across the Bot API and PostgreSQL:
+the service registers the webhook only after validating the token, and if the
+durable adapter insert fails it best-effort calls `deleteWebhook` before
+re-raising the storage error. A failed create therefore cannot leave a bot
+delivering to an untracked owner endpoint. The original storage error remains
+the caller-visible failure; a cleanup failure is logged without credentials.
+
 The worker owns both durable app runs and Telegram intake. An app submit is
 healthy only when it returns `202 queued`, the run advances through
 `running` to a terminal state, and completed history contains the same rich
