@@ -85,8 +85,22 @@ network; production release and live E2E remain pending. See the [detail design]
 
 Workspace restore now has an explicit `python -m finance_assistant.reconcile_workspaces`
 command that enumerates owners from PostgreSQL and atomically regenerates
-`USER.md`, `MEMORY.md` and `DREAMS.md`; an isolated migrated PostgreSQL smoke
-reported `projected_owner_workspaces=0` for an empty database.
+`USER.md`, `MEMORY.md`, `DREAMS.md` and the `PROJECTION.json` revision manifest;
+an owner-scoped PostgreSQL revision plus an inter-process lock prevents stale
+workers from overwriting newer projections. Disposable PostgreSQL integration
+passed the revision/backfill checks; an empty migrated database reports
+`projected_owner_workspaces=0`.
+
+## Implementation reconciliation — 2026-11-17
+
+The jar, timezone, budget, savings, portfolio and AI-entry tickets now record
+their locally verified acceptance criteria as implemented while retaining
+owner/device/provider/release gates explicitly. Portfolio wallet settlement is
+opt-in for newly created trades only: buy principal, sell principal and a
+non-zero fee are separate linked ledger rows, and legacy trades are never
+backfilled. The ticket sources and validation matrix are the authority for the
+remaining UAT boundaries; no production rollout is implied by these local
+reconciliations.
 
 ## External Finance Assistant and Telegram adapters — implementation verified locally, release blocked, 2026-11-10
 
