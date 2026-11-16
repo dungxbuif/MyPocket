@@ -96,3 +96,14 @@ Tool continuation uses native call/result pairs and suppresses identical
 read-only calls within one turn. Telegram sends best-effort `typing` actions
 while a turn is running. These progress actions are not durable business
 events and do not alter retry or idempotency behavior.
+
+## Memory correction concurrency
+
+Explicit owner corrections are written as one PostgreSQL transaction. The
+transaction takes an owner-scoped advisory lock, inserts the replacement, and
+supersedes only the active memory selected by topic overlap before the workspace
+is projected. The service also serializes corrections per owner within a worker
+process. This prevents concurrent app, Telegram, and dreaming activity from
+leaving conflicting active memories or crossing owner boundaries. PostgreSQL
+rows remain authoritative; Markdown projection races are recoverable by
+re-running the projection from active rows.

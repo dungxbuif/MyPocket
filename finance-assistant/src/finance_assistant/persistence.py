@@ -47,7 +47,7 @@ class Persistence(Protocol):
     async def list_messages(self, owner_id: str, channel_id: str, conversation_id: str, limit: int = 50) -> list[MessageRecord]: ...
     async def reset_messages(self, owner_id: str, channel_id: str, conversation_id: str) -> None: ...
     async def reset_channel(self, owner_id: str, channel_id: str) -> None: ...
-    async def put_memory(self, record: MemoryRecord) -> None: ...
+    async def put_memory(self, record: MemoryRecord, *, supersede_id: str | None = None) -> None: ...
     async def list_memories(self, owner_id: str, limit: int = 50) -> list[MemoryRecord]: ...
     async def supersede_memory(self, owner_id: str, memory_id: str, replacement_id: str) -> None: ...
     async def schedule_dream(self, owner_id: str) -> None: ...
@@ -109,8 +109,31 @@ class InMemoryPersistence:
         async with self._lock:
             self.messages = [row for row in self.messages if (row.owner_id, row.channel_id) != (owner_id, channel_id)]
 
-    async def put_memory(self, record: MemoryRecord) -> None:
+    async def put_memory(self, record: MemoryRecord, *, supersede_id: str | None = None) -> None:
         async with self._lock:
+            if supersede_id:
+                candidates = [
+                    index
+                    for index, row in enumerate(self.memories)
+                    if row.owner_id == record.owner_id
+                    and row.id == supersede_id
+                    and row.superseded_by is None
+                    and row.id != record.id
+                ]
+                if candidates:
+                    index = candidates[0]
+                    row = self.memories[index]
+                    self.memories[index] = MemoryRecord(
+                        row.id,
+                        row.owner_id,
+                        row.kind,
+                        row.content,
+                        row.source_type,
+                        row.source_id,
+                        row.confidence,
+                        record.id,
+                        row.created_at,
+                    )
             self.memories.append(record)
 
     async def list_memories(self, owner_id: str, limit: int = 50) -> list[MemoryRecord]:
@@ -225,12 +248,24 @@ class PostgresPersistence:
                 (owner_id, channel_id),
             )
 
-    async def put_memory(self, record: MemoryRecord) -> None:
+    async def put_memory(self, record: MemoryRecord, *, supersede_id: str | None = None) -> None:
         async with self.pool.connection() as conn:
-            await conn.execute(
-                "INSERT INTO memories(id,owner_id,kind,content,source_type,source_id,confidence,superseded_by,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(id) DO UPDATE SET content=excluded.content,confidence=excluded.confidence,superseded_by=excluded.superseded_by",
-                (record.id, record.owner_id, record.kind, record.content, record.source_type, record.source_id, record.confidence, record.superseded_by, record.created_at),
-            )
+            async with conn.transaction():
+                await conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                    (record.owner_id,),
+                )
+                result = await conn.execute(
+                    "INSERT INTO memories(id,owner_id,kind,content,source_type,source_id,confidence,superseded_by,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(id) DO UPDATE SET content=excluded.content,confidence=excluded.confidence,superseded_by=excluded.superseded_by WHERE memories.owner_id=excluded.owner_id",
+                    (record.id, record.owner_id, record.kind, record.content, record.source_type, record.source_id, record.confidence, record.superseded_by, record.created_at),
+                )
+                if result.rowcount == 0:
+                    raise ValueError("memory_owner_conflict")
+                if supersede_id:
+                    await conn.execute(
+                        "UPDATE memories SET superseded_by=%s WHERE owner_id=%s AND id=%s AND superseded_by IS NULL",
+                        (record.id, record.owner_id, supersede_id),
+                    )
 
     async def list_memories(self, owner_id: str, limit: int = 50) -> list[MemoryRecord]:
         async with self.pool.connection() as conn:
@@ -308,4 +343,18 @@ class PostgresPersistence:
             if retry:
                 await conn.execute("UPDATE dream_jobs SET available_at=now()+interval '10 minutes',lease_owner=NULL,lease_until=NULL,updated_at=now() WHERE owner_id=%s AND lease_owner=%s", (owner_id, worker_id))
             else:
-                await conn.execute("DELETE FROM dream_jobs WHERE owner_id=%s AND lease_owner=%s", (owner_id, worker_id))
+                async with conn.transaction():
+                    row_result = await conn.execute(
+                        "SELECT available_at FROM dream_jobs WHERE owner_id=%s AND lease_owner=%s FOR UPDATE",
+                        (owner_id, worker_id),
+                    )
+                    row = await row_result.fetchone()
+                    if row is None:
+                        return
+                    if row["available_at"] > datetime.now(UTC):
+                        await conn.execute(
+                            "UPDATE dream_jobs SET lease_owner=NULL,lease_until=NULL,updated_at=now() WHERE owner_id=%s AND lease_owner=%s",
+                            (owner_id, worker_id),
+                        )
+                    else:
+                        await conn.execute("DELETE FROM dream_jobs WHERE owner_id=%s AND lease_owner=%s", (owner_id, worker_id))

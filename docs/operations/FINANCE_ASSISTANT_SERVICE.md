@@ -76,6 +76,12 @@ answer from already fetched data when the execution budget is exhausted.
 Telegram sends best-effort `typing` actions during model execution; action
 failure never retries or changes the durable business job.
 
+Memory corrections use an owner-scoped PostgreSQL advisory lock and a
+process-local owner lock. The new memory is inserted and only the matching
+active topic memory is superseded in the same transaction. If a
+worker is restarted during Markdown projection, regenerate the projection
+from PostgreSQL active rows; the database is the source of truth.
+
 Telegram media behavior: photo and image-document updates are recognized after
 pairing and receive an explicit unsupported-media response. They must not be
 classified as an unpaired chat merely because Telegram omits `message.text`.

@@ -57,6 +57,7 @@ run the same suite with the migrated database before release.
 | Context compaction and summary retention | runtime reliability regression tests | PASS locally; real provider summary quality remains E2E gate |
 | Telegram typing cleanup | mocked Bot API cancellation regression | PASS locally |
 | Telegram owner delegation propagation | `finance-assistant/tests/test_telegram_adapter.py` | PASS: paired turns load the owner's encrypted delegated credential; missing/revoked delegation stops before agent invocation |
+| Concurrent owner memory correction | `finance-assistant/tests/test_dreaming.py`; PostgreSQL advisory-lock implementation | PASS locally for in-memory owner/topic isolation; live PostgreSQL overlap is NOT RUN because `TEST_FINANCE_ASSISTANT_DATABASE_URL` is not configured |
 | Production latency and Telegram E2E | protected app/ops release and live bot | PENDING release |
 
 ## External Finance Assistant — 2026-11-11

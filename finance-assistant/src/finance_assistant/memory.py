@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
+from collections import defaultdict
 from datetime import UTC, datetime
 
 from langmem import create_memory_manager
@@ -11,12 +13,22 @@ from .workspace import WorkspaceProjector
 
 
 TRUSTED_SOURCES = {"owner_message", "owner_correction", "confirmed_action"}
+_MEMORY_STOPWORDS = {"a", "an", "and", "i", "là", "mình", "rằng", "the", "that", "tôi"}
+
+
+def _tokens(value: str) -> set[str]:
+    return {
+        token
+        for token in re.findall(r"[\wÀ-ỹ]+", value.casefold())
+        if token not in _MEMORY_STOPWORDS and len(token) > 1
+    }
 
 
 class MemoryService:
     def __init__(self, persistence: Persistence, projector: WorkspaceProjector) -> None:
         self.persistence = persistence
         self.projector = projector
+        self._owner_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def remember_explicit(self, owner_id: str, text: str, source_id: str, *, source_type: str = "owner_message") -> MemoryRecord | None:
         if source_type not in TRUSTED_SOURCES:
@@ -31,12 +43,21 @@ class MemoryService:
             return None
         kind = "preference" if re.search(r"(?:tôi|mình|i)\s+(?:thích|muốn|prefer|want)", content, re.IGNORECASE) else "decision"
         record = MemoryRecord(str(uuid.uuid4()), owner_id, kind, content, source_type, source_id, 1.0, None, datetime.now(UTC))
-        await self.persistence.put_memory(record)
-        if correction:
-            existing = [row for row in await self.persistence.list_memories(owner_id, limit=50) if row.kind == kind and row.id != record.id]
-            if existing:
-                await self.persistence.supersede_memory(owner_id, existing[-1].id, record.id)
-        await self.project(owner_id)
+        async with self._owner_locks[owner_id]:
+            supersede_id = None
+            if correction:
+                content_tokens = _tokens(content)
+                active = await self.persistence.list_memories(owner_id, limit=500)
+                matches = [
+                    (len(content_tokens & _tokens(row.content)), index, row.id)
+                    for index, row in enumerate(active)
+                    if row.kind == kind
+                ]
+                relevant = max(matches, default=(0, -1, None))
+                if relevant[0] > 0:
+                    supersede_id = relevant[2]
+            await self.persistence.put_memory(record, supersede_id=supersede_id)
+            await self._project_unlocked(owner_id)
         return record
 
     async def recall(self, owner_id: str, limit: int = 5) -> list[MemoryRecord]:
@@ -44,6 +65,10 @@ class MemoryService:
         return rows[-limit:]
 
     async def project(self, owner_id: str, dreams: list[str] | None = None) -> None:
+        async with self._owner_locks[owner_id]:
+            await self._project_unlocked(owner_id, dreams)
+
+    async def _project_unlocked(self, owner_id: str, dreams: list[str] | None = None) -> None:
         rows = await self.persistence.list_memories(owner_id, limit=500)
         if dreams is None:
             dreams = await self.persistence.list_dream_candidates(owner_id, limit=500)
