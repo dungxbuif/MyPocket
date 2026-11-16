@@ -567,10 +567,12 @@ database schema or vector/RAG infrastructure changed. Design and evidence:
 AI follow-up: owner approved parallel assistant improvements, preserving the
 30-minute idle reset and maintained iOS surface. App knowledge/context and
 chat/action correctness are the immediate priorities; new vector retrieval
-infrastructure is deferred pending measured need. Local model
-`DeepSeek-V4.1-Flash` passed extraction/tool smoke and three real-orchestrator
-synthetic cases (navigation, jar proposal, wallet proposal). No production
-model rollout or full financial-quality acceptance is implied.
+infrastructure is deferred pending measured need. Local model and the
+production selector are now `DeepSeek-V4.1-Flash`; extraction/tool smoke and
+three real-orchestrator synthetic cases (navigation, jar proposal, wallet
+proposal) pass. A bounded real financial-quality inference and owner
+acceptance are still required; this does not claim full production-quality
+validation.
 [Evidence](work/tickets/AI-ADVISOR-REAL-LOOP-EVAL-20261020.md).
 Native races and durable category action replay remain active parallel work.
 

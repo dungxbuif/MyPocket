@@ -1,8 +1,9 @@
 ---
 id: ASSISTANT-FIDELITY-AI-20261101
-status: in_progress
+status: implemented_local_in_review
 owner: shared
 approval: owner explicitly approved UI fidelity and AI corrections in conversation
+updated: 2026-11-17
 ---
 
 # Assistant reference fidelity and AI corrections
@@ -102,3 +103,7 @@ owner's manual session now open in Device Hub.
 Update screen spec, context/backlog, validation matrix and changelog with actual
 changes and evidence. API/ERD/architecture remain unchanged unless investigation
 demonstrates and documents an approved contract change.
+
+Implementation status: local native/backend corrections and regression proof are
+complete. Remaining gates are owner visual/conversational acceptance and any
+provider-backed quality evidence; no additional product behavior is implied.

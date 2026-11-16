@@ -1,8 +1,9 @@
 ---
 title: "Finance Assistant model upgrade"
-status: in_progress
+status: implemented_local_in_review
 owner: ai
 created: 2026-10-20
+updated: 2026-11-17
 ---
 
 # Purpose
@@ -68,3 +69,7 @@ changed. The provider model catalog returned the exact target model, the Swarm
 task became healthy, and public health/docs probes passed. A real receipt or
 advisor inference remains a required UAT gate before this ticket can move to
 complete.
+
+Local implementation and wire-compatibility proof are complete; the remaining
+status is intentionally review-only until a bounded real advisor inference and
+owner acceptance are recorded.

@@ -204,7 +204,7 @@ Open gates: provider-backed analysis creation/reopen, offline/retention expiry,
 physical device and production rollout. Automated tests were skipped by explicit
 owner direction, so this is not a release or full verification claim.
 
-## Assistant reference UI and action reliability — local candidate, 2026-11-01
+## Assistant reference UI and action reliability — implemented locally, review gate open, 2026-11-01
 
 The owner-approved [detail design](tickets/ASSISTANT-FIDELITY-AI-20261101-DETAIL_DESIGN.md)
 is implemented locally. A real create-jar confirmation reproduced HTTP 500 /
@@ -215,7 +215,8 @@ local provider conversation created the requested jar with HTTP 201. Native card
 now persist terminal action state across reload, hide implementation timezone and
 source IDs, format jar month as `MM/YYYY`, and pass 116/116 DesignSystem tests.
 Simulator installation and rendered applied-state proof pass; broader Assistant
-and PDF integration remain in this candidate and are not released.
+and PDF/provider integration, owner visual/conversational acceptance and release
+remain review gates and are not claimed released.
 
 ## Native navigation UX — draft plan, 2026-11-01
 
