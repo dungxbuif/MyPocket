@@ -23,8 +23,9 @@ updated: 2026-11-17
 | Parser and state contract | PASS: signed income/expense and account extraction are covered; balance-only text stays `pending_review`; automatic mode requires explicit owner mapping and marks source-hash replays as `duplicate`. |
 | Migration and authenticated API | PASS: migration `000058`, OpenAPI generation, route parity and MCP inventory all pass; raw notification text is not returned in JSON. |
 | Backend regression | PASS: `go test ./...` and `go vet ./...` pass locally; disposable PostgreSQL migration/integration remains the next release evidence run. |
-| Native Shortcut/App Intent | PASS: iOS simulator target compiles with review-first `ImportBankNotificationIntent` and request/response models; no credential is embedded. |
-| Device/production gate | OPEN: real bank notification payload, locked-device execution, minimum OS, clean install, revocation/account switch isolation, production migration and automatic-mode UAT. |
+| Native Shortcut/App Intent | PASS: full `MyPocketIOSTests` target passes on iPhone 16 simulator with review-first `ImportBankNotificationIntent`, deterministic retry identity and request/response models; no credential is embedded. |
+| Session/account isolation | PASS locally: owner-bound request tests reject a response after account switch; logout clears the persisted session before a new account can run the Shortcut. Server imports remain owner-scoped and request uniqueness is `(owner_id, request_id)`. |
+| Device/production gate | OPEN: real bank notification payload, locked-device execution, minimum OS, clean install, physical revocation/account-switch isolation, production migration and automatic-mode UAT. |
 | Bank notification retention | PASS: worker clears expired raw source text while retaining the owner-scoped audit row and duplicate-detection hash. |
 
 ## Portfolio trade ↔ wallet settlement — 2026-11-17

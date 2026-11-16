@@ -52,7 +52,10 @@ not as an authentication factor.
 ## Verification and remaining gate
 
 Parser unit tests, backend route/OpenAPI/MCP parity, migration checks, backend
-full suite, and iOS simulator compilation pass locally. A real device still
+full suite (929 tests), and the full iOS `MyPocketIOSTests` target pass locally.
+The native owner-bound request/session tests also prove that an in-flight
+request cannot be accepted after an account switch, and logout clears the
+persisted session before a new account can use the Shortcut. A real device still
 must verify notification payload delivery, locked-device execution, minimum OS
 behavior, clean-install sign-in, and revocation/account-switch isolation
 before enabling automatic mode in production.
