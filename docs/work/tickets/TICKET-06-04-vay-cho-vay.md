@@ -51,4 +51,8 @@ Owner yêu cầu “làm luôn” ngày 2026-11-10 sau khi xác nhận module c�
 - HTTP/OpenAPI/MCP: controller suite PASS 324 tests; catalog có 121 owner tools và năm `obligations.*` operations.
 - Independent review phát hiện và regression-cover: list aggregate từng bị bỏ qua bởi GORM, transaction update có thể phá principal/direction, đổi chiều sau repayment và preflight còn ghim `053`; các lỗi quan trọng đã được sửa trong một RED→GREEN pass.
 - Backend full suite và `go vet` được ghi trong [validation matrix](../VALIDATION_MATRIX.md).
-- Chưa triển khai native UI, Assistant proposal/confirmation, interest split hoặc production release; ticket giữ `in_review`.
+- Native `Sổ nợ` list, repayment linking, edit và archive đã được triển khai
+  cục bộ trong [detail design maintenance](TICKET-06-04-NATIVE-MAINTENANCE-20261117-DETAIL_DESIGN.md)
+  và vẫn chờ device/UAT. Assistant proposal/confirmation, interest split,
+  report/hũ classification và production release còn mở; ticket giữ
+  `in_review`.
