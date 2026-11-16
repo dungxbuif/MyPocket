@@ -65,8 +65,8 @@ run the same suite with the migrated database before release.
 | Check | Result |
 | --- | --- |
 | Backend auth/proxy/delegation | PASS: controller HTTP package 316 tests |
-| Python suite without PostgreSQL | PASS: 76, with the PostgreSQL-only integration case skipped |
-| PostgreSQL 17 migration + full Python suite | PASS: 54, including restart durability, owner isolation, encrypted durable app/Telegram intake, cooperative cancellation and official LangGraph checkpoint/store |
+| Python suite without PostgreSQL | PASS: 76, with two PostgreSQL-only integration cases skipped |
+| PostgreSQL 17 migration + full Python suite | PASS: 78 on disposable PostgreSQL 17, including restart durability, owner isolation, encrypted durable app/Telegram intake, concurrent owner memory correction, monotonic dream lease generation and official LangGraph checkpoint/store |
 | Model-selected finance tools | PASS: exact read-only catalog (`home`, `wallets`, `transactions`, `budgets`, `jars`), owner/delegation injection, invalid/write rejection, rich-part ordering and three-round cap |
 | OpenAI-compatible request contract | PASS: selected endpoint/model, bearer header and `max_completion_tokens=4096`; no live provider call |
 | Assistant runtime image | PASS: Python 3.13 image built with pinned direct dependencies |

@@ -1,3 +1,4 @@
+import asyncio
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -84,3 +85,48 @@ async def test_postgres_survives_restart_and_isolates_owners() -> None:
         await store.setup()
         await store.aput(("memory", "owner-a"), "m1", {"content": "concise"})
         assert (await store.aget(("memory", "owner-a"), "m1")).value["content"] == "concise"
+
+
+@pytest.mark.asyncio
+async def test_postgres_correction_lock_and_dream_generation_are_owner_scoped() -> None:
+    assert DATABASE_URL
+    async with await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True) as conn:
+        await conn.execute("TRUNCATE dream_jobs,dream_candidates,memories CASCADE")
+
+    first = PostgresPersistence(DATABASE_URL)
+    second = PostgresPersistence(DATABASE_URL)
+    await first.open()
+    await second.open()
+    try:
+        now = datetime.now(UTC)
+        base_id = str(uuid.uuid4())
+        await first.put_memory(MemoryRecord(base_id, "owner-a", "preference", "tôi thích báo cáo ngắn", "owner_message", base_id, 1.0, None, now))
+
+        async def correction(persistence: PostgresPersistence, memory_id: str, content: str) -> None:
+            await persistence.put_memory(
+                MemoryRecord(memory_id, "owner-a", "preference", content, "owner_correction", memory_id, 1.0, None, now),
+                supersede_kind="preference",
+                supersede_text=content,
+            )
+
+        await asyncio.gather(
+            correction(first, str(uuid.uuid4()), "tôi thích báo cáo chi tiết"),
+            correction(second, str(uuid.uuid4()), "tôi thích báo cáo chi tiết"),
+        )
+        assert len(await first.list_memories("owner-a")) == 1
+
+        await first.schedule_dream("owner-a")
+        async with first.pool.connection() as conn:
+            await conn.execute("UPDATE dream_jobs SET available_at=now() WHERE owner_id=%s", ("owner-a",))
+        leased = await first.lease_dreams("dream-worker")
+        assert len(leased) == 1
+        owner_id, lease_generation = leased[0]
+        await first.schedule_dream(owner_id)
+        await first.complete_dream(owner_id, "dream-worker", lease_generation=lease_generation)
+        async with first.pool.connection() as conn:
+            row = await (await conn.execute("SELECT lease_owner,generation FROM dream_jobs WHERE owner_id=%s", (owner_id,))).fetchone()
+        assert row["lease_owner"] is None
+        assert int(row["generation"]) > lease_generation
+    finally:
+        await first.close()
+        await second.close()
