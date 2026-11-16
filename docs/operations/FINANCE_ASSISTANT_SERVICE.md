@@ -126,8 +126,9 @@ Use the release image with `python -m finance_assistant.reconcile_workspaces`
 after setting the same `FINANCE_ASSISTANT_DATABASE_URL` (or secret file),
 `FINANCE_ASSISTANT_DATABASE_SCHEMA` and `FINANCE_ASSISTANT_DATA_ROOT` used by
 the service. The command enumerates owners from PostgreSQL, rewrites only their
-opaque `USER.md`/`MEMORY.md`/`DREAMS.md` projections atomically, and reports the
-owner count; it never imports Markdown content into the database.
+opaque `USER.md`/`MEMORY.md`/`DREAMS.md` projections and their
+`PROJECTION.json` revision manifests atomically, and reports the owner count;
+it never imports Markdown content into the database.
 Verify owner A
 cannot read owner B, one explicit memory survives, app/Telegram histories remain
 separate and a revoked adapter cannot process a webhook. Markdown-only restore
