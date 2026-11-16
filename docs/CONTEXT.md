@@ -22,6 +22,17 @@ shared_fields:
 updated: 2026-11-12
 ---
 
+## Native debt entry and Shortcuts bridge — implemented locally, 2026-11-16
+
+The native transaction card now exposes the restored three-way choice
+`Khoản chi` / `Khoản thu` / `Vay/nợ`. Debt mode collects borrowed/lent
+direction, principal, counterparty, due date and note, then calls the existing
+owner-scoped obligations API without creating or changing a wallet transaction.
+Bank-notification Shortcuts/App Intent work is intentionally deferred until its
+device/import contract is approved. Focused native model/policy tests pass on
+the iPhone 16 simulator. Travel wallet scope, investment settlement links, and
+locked-device notification feasibility remain open follow-up slices.
+
 ## Assistant runtime reliability — implemented pending release, 2026-11-11
 
 The assistant worker now uses PostgreSQL `LISTEN/NOTIFY` wake-ups with a

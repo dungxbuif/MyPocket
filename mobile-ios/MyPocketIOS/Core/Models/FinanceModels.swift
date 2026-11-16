@@ -590,6 +590,28 @@ struct TravelEventModel: Codable, Identifiable, Sendable {
     var updatedAt: String
 }
 
+struct ObligationModel: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    var ownerID: String?
+    var direction: String
+    var principalAmount: Int64
+    var counterparty: String
+    var dueOn: String
+    var note: String?
+    var version: Int64
+    var archivedAt: String?
+    var repaidAmount: Int64
+    var remainingAmount: Int64
+}
+
+struct ObligationInputModel: Codable, Sendable {
+    var direction: String
+    var principalAmount: Int64
+    var counterparty: String
+    var dueOn: String
+    var note: String?
+}
+
 struct PortfolioAssetModel: Codable, Identifiable, Sendable {
     let id: String
     var symbol: String

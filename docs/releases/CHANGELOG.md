@@ -10,6 +10,14 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased — Native debt card, 2026-11-16
+
+- Restore the legacy three-way transaction card with a wallet-neutral Vay/Nợ
+  form for borrowed/lent principal, counterparty, due date and note.
+- Add owner-scoped obligation API models and the native create client call.
+- Bank-notification Shortcuts/App Intent and Apple Pay ingestion remain out of
+  this release slice pending a separate platform feasibility ticket.
+
 ## Unreleased — Event-driven assistant runtime, 2026-11-11
 
 - Replace the assistant worker's fixed 30-second sleep with transactional

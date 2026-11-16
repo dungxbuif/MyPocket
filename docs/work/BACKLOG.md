@@ -18,6 +18,15 @@ shared_fields:
 updated: 2026-11-02
 ---
 
+## Native debt card — in_review, 2026-11-16
+
+Restored the legacy three-way transaction-card choice and wired debt mode to
+the existing obligation API. Debt creation remains wallet-neutral. Focused
+native model/policy tests pass on the iPhone 16 simulator. Remaining work:
+obligation list/repayment UI, travel event wallet scope, investment
+principal/fee settlement, and a separate bank-notification Shortcut
+feasibility/import contract.
+
 ## Local-first reads and writes — implemented, in_review, 2026-11-03
 
 Phases 1–3 implemented and committed: kept-alive tabs with preload, outbox submit returning once durable,

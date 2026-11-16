@@ -48,6 +48,39 @@ enum TransactionEditorPolicy {
     }
 }
 
+enum DebtDraftPolicy {
+    static let maxPrincipalAmount: Int64 = 9_007_199_254_740_991
+    static func isDebtMode(_ mode: String) -> Bool { mode == "debt" }
+
+    static func isValid(direction: String, amount: String, counterparty: String, dueOn: String) -> Bool {
+        let parsedAmount = MPFormat.parsePositiveInteger(amount) ?? 0
+        return ["borrowed", "lent"].contains(direction)
+            && parsedAmount > 0 && parsedAmount <= maxPrincipalAmount
+            && !counterparty.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && isStrictCalendarDate(dueOn)
+    }
+
+    private static func isStrictCalendarDate(_ value: String) -> Bool {
+        let parts = value.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3,
+              parts.allSatisfy({ $0.allSatisfy { $0.isNumber } }),
+              parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+              let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]),
+              (1...12).contains(month), (1...31).contains(day) else { return false }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        var components = DateComponents()
+        components.calendar = calendar
+        components.timeZone = .gmt
+        components.year = year
+        components.month = month
+        components.day = day
+        guard let date = calendar.date(from: components) else { return false }
+        let actual = calendar.dateComponents([.year, .month, .day], from: date)
+        return actual.year == year && actual.month == month && actual.day == day
+    }
+}
+
 enum TransactionDetailPolicy {
     static func canEditOrdinary(_ transaction: TransactionModel, isCreditWallet: Bool) -> Bool {
         !isCreditWallet && transaction.transferID == nil && transaction.type != "adjustment" && transaction.creditKind == nil
@@ -1162,8 +1195,12 @@ struct TransactionEditorView: View {
     /// Local-first edit hook: when set, an edit is applied locally and confirmed in the background.
     var onSubmitUpdate: ((String, TransactionInputModel) -> Void)? = nil
     @State private var type = "expense"
+    @State private var mode = "expense"
     @State private var amount = ""
     @State private var note = ""
+    @State private var debtDirection = "borrowed"
+    @State private var debtCounterparty = ""
+    @State private var debtDueOn = ""
     @State private var walletID = ""
     @State private var categoryID = ""
     @State private var categoryPickerPresented = false
@@ -1184,9 +1221,13 @@ struct TransactionEditorView: View {
     @State private var exitToAI = false
 
     private struct DraftSnapshot: Equatable {
+        let mode: String
         let type: String
         let amount: String
         let note: String
+        let debtDirection: String
+        let debtCounterparty: String
+        let debtDueOn: String
         let walletID: String
         let categoryID: String
         let jarID: String
@@ -1195,7 +1236,7 @@ struct TransactionEditorView: View {
     }
 
     private var draftSnapshot: DraftSnapshot {
-        DraftSnapshot(type: type, amount: amount, note: note, walletID: walletID,
+        DraftSnapshot(mode: mode, type: type, amount: amount, note: note, debtDirection: debtDirection, debtCounterparty: debtCounterparty, debtDueOn: debtDueOn, walletID: walletID,
                       categoryID: categoryID, jarID: jarID,
                       includedInReports: includedInReports, date: date)
     }
@@ -1230,7 +1271,9 @@ struct TransactionEditorView: View {
         self.onSaved = onSaved
         self.onCancel = onCancel
         self.onAIEntry = onAIEntry
-        _type = State(initialValue: draft?.type ?? transaction?.type ?? "expense")
+        let initialMode = draft?.type ?? transaction?.type ?? "expense"
+        _mode = State(initialValue: initialMode == "debt" ? "expense" : initialMode)
+        _type = State(initialValue: initialMode == "debt" ? "expense" : initialMode)
         _amount = State(initialValue: draft.map { String($0.amount) } ?? transaction.map { String($0.amount) } ?? "")
         _note = State(initialValue: draft?.note ?? transaction?.note ?? "")
         let initialWalletID = draft?.walletID ?? transaction?.walletID ?? TransactionsViewModel.ordinaryTransactionWallets(wallets).first?.id ?? ""
@@ -1241,11 +1284,12 @@ struct TransactionEditorView: View {
         _includedInReports = State(initialValue: draft?.includedInReports ?? transaction?.includedInReports ?? true)
         _showDetails = State(initialValue: transaction != nil || queuedMutation != nil)
         if let raw = draft?.occurredAt ?? transaction?.occurredAt, let date = MPFormat.parseInstant(raw) { _date = State(initialValue: date) }
+        _debtDueOn = State(initialValue: MPFormat.calendarDateString(Date(), timeZone: TimeZone(identifier: timezone) ?? .current))
     }
 
     var body: some View {
         MPEditorScaffold(
-            title: queuedMutation != nil ? "Sửa bản nháp" : transaction == nil ? "Thêm giao dịch" : "Sửa giao dịch",
+            title: queuedMutation != nil ? "Sửa bản nháp" : transaction == nil ? (isDebtMode ? "Thêm vay/nợ" : "Thêm giao dịch") : "Sửa giao dịch",
             isBusy: isSaving,
             onCancel: { requestExit() }
         ) {
@@ -1256,90 +1300,25 @@ struct TransactionEditorView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     MPGroupedRow {
                         MPSegmentedControl(
-                            options: [("expense", "Khoản chi"), ("income", "Khoản thu")],
-                            selection: $type,
+                            options: entryModeOptions,
+                            selection: Binding(get: { mode }, set: { newValue in
+                                mode = newValue
+                                if newValue != "debt" { type = newValue }
+                            }),
                             accessibilityIdentifier: "transaction-type-selector"
                         )
                     }
-                    MPDivider()
-                    MPGroupedRow {
-                        MPOptionSelector(
-                            title: "Ví",
-                            options: walletOptions,
-                            selectionID: $walletID,
-                            iconName: "wallet.pass.fill",
-                            accessibilityIdentifier: "transaction-wallet-row"
-                        )
-                    }
-                    MPInsetDivider()
-                    MPGroupedRow {
-                        MPAmountField(title: "Số tiền", text: $amount, presentation: .transaction)
-                    }
-                    MPInsetDivider()
-                    MPGroupedRow {
-                        MPFormRow(
-                            title: "Danh mục",
-                            iconName: selectedCategoryGlyph,
-                            value: selectedCategory?.name ?? "Chọn danh mục",
-                            accessibilityIdentifier: "transaction-category-row"
-                        ) { categoryPickerPresented = true }
-                    }
-                    MPInsetDivider()
-                    MPGroupedRow {
-                        MPFormRow(
-                            title: "Ghi chú",
-                            iconName: "text.alignleft",
-                            value: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Thêm ghi chú" : note,
-                            accessibilityIdentifier: "transaction-note-row"
-                        ) {
-                            noteDraft = note
-                            noteEditorPresented = true
-                        }
-                    }
-                    MPInsetDivider()
-                    MPGroupedRow {
-                        MPDateStepper(
-                            date: date,
-                            timeZone: timezone,
-                            onPrevious: { shiftDate(by: -1) },
-                            onNext: { shiftDate(by: 1) },
-                            onSelect: { date = $0 },
-                            accessibilityIdentifier: "transaction-date-stepper"
-                        )
-                    }
-                    if canUseJar {
-                        MPInsetDivider()
-                        MPGroupedRow {
-                            MPOptionSelector(
-                                title: "Hũ chi tiêu",
-                                options: TransactionEditorPolicy.jarOptions(
-                                    summary: jarSummary,
-                                    selectedJarID: jarID,
-                                    selectedJarName: transaction?.jarName
-                                ),
-                                selectionID: $jarID,
-                                emptyLabel: jarsLoading ? "Đang tải hũ..." : "Không chọn",
-                                iconName: "shippingbox.fill",
-                                accessibilityIdentifier: "transaction-jar-row"
-                            )
-                        }
-                        if let jarLoadError {
-                            MPGroupedRow { MPStatusMessage(text: jarLoadError, tone: .danger) }
-                        }
-                        if let hint = jarHint {
-                            MPGroupedRow {
-                                MPText(hint.text, style: hint.exceeds ? .danger : .secondary)
-                                    .accessibilityIdentifier("transaction-jar-hint")
-                            }
-                        }
-                    }
+                    if isDebtMode { debtFields }
+                    else { ordinaryFields }
                 }
             }
-            MPButton(showDetails ? "Ẩn chi tiết" : "Thêm chi tiết", style: .secondary) {
-                showDetails.toggle()
+            if !isDebtMode {
+                MPButton(showDetails ? "Ẩn chi tiết" : "Thêm chi tiết", style: .secondary) {
+                    showDetails.toggle()
+                }
+                .accessibilityIdentifier("transaction-details-toggle")
             }
-            .accessibilityIdentifier("transaction-details-toggle")
-            if showDetails {
+            if showDetails && !isDebtMode {
                 MPSurfaceCard(style: .grouped) {
                     MPGroupedRow {
                         VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
@@ -1441,8 +1420,68 @@ struct TransactionEditorView: View {
         )
     }
 
+    private var ordinaryFields: some View {
+        Group {
+            MPDivider()
+            MPGroupedRow { MPOptionSelector(title: "Ví", options: walletOptions, selectionID: $walletID, iconName: "wallet.pass.fill", accessibilityIdentifier: "transaction-wallet-row") }
+            MPInsetDivider()
+            MPGroupedRow { MPAmountField(title: "Số tiền", text: $amount, presentation: .transaction) }
+            MPInsetDivider()
+            MPGroupedRow { MPFormRow(title: "Danh mục", iconName: selectedCategoryGlyph, value: selectedCategory?.name ?? "Chọn danh mục", accessibilityIdentifier: "transaction-category-row") { categoryPickerPresented = true } }
+            MPInsetDivider()
+            MPGroupedRow { MPFormRow(title: "Ghi chú", iconName: "text.alignleft", value: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Thêm ghi chú" : note, accessibilityIdentifier: "transaction-note-row") { noteDraft = note; noteEditorPresented = true } }
+            MPInsetDivider()
+            MPGroupedRow { MPDateStepper(date: date, timeZone: timezone, onPrevious: { shiftDate(by: -1) }, onNext: { shiftDate(by: 1) }, onSelect: { date = $0 }, accessibilityIdentifier: "transaction-date-stepper") }
+            if canUseJar {
+                MPInsetDivider()
+                MPGroupedRow { MPOptionSelector(title: "Hũ chi tiêu", options: TransactionEditorPolicy.jarOptions(summary: jarSummary, selectedJarID: jarID, selectedJarName: transaction?.jarName), selectionID: $jarID, emptyLabel: jarsLoading ? "Đang tải hũ..." : "Không chọn", iconName: "shippingbox.fill", accessibilityIdentifier: "transaction-jar-row") }
+                if let jarLoadError { MPGroupedRow { MPStatusMessage(text: jarLoadError, tone: .danger) } }
+                if let hint = jarHint { MPGroupedRow { MPText(hint.text, style: hint.exceeds ? .danger : .secondary).accessibilityIdentifier("transaction-jar-hint") } }
+            }
+        }
+    }
+
+    private var debtFields: some View {
+        Group {
+            MPDivider()
+            MPGroupedRow { MPOptionSelector(title: "Chiều khoản vay", options: [MPSelectionOption(id: "borrowed", label: "Tôi vay"), MPSelectionOption(id: "lent", label: "Tôi cho vay")], selectionID: $debtDirection, accessibilityIdentifier: "debt-direction-selector") }
+            MPInsetDivider()
+            MPGroupedRow { MPAmountField(title: "Tiền gốc", text: $amount, presentation: .transaction) }
+            MPInsetDivider()
+            MPGroupedRow { MPTextField(title: "Đối tác", text: $debtCounterparty, placeholder: "Tên người hoặc tổ chức", accessibilityIdentifier: "debt-counterparty") }
+            MPInsetDivider()
+            MPGroupedRow { MPTextField(title: "Ngày đến hạn", text: $debtDueOn, placeholder: "YYYY-MM-DD", accessibilityIdentifier: "debt-due-on") }
+            MPInsetDivider()
+            MPGroupedRow { MPTextEditor(title: "Ghi chú", text: $note, placeholder: "Không bắt buộc") }
+            MPGroupedRow { MPText("Khoản vay/nợ chỉ tạo sổ theo dõi, không làm thay đổi số dư ví.", style: .secondary) }
+        }
+    }
+
+    private var entryModeOptions: [(id: String, title: String)] {
+        if transaction == nil && queuedMutation == nil {
+            return [("expense", "Khoản chi"), ("income", "Khoản thu"), ("debt", "Vay/nợ")]
+        }
+        return [("expense", "Khoản chi"), ("income", "Khoản thu")]
+    }
+
     private func save() async {
         guard !isSaving else { return }
+        if isDebtMode {
+            guard DebtDraftPolicy.isValid(direction: debtDirection, amount: amount, counterparty: debtCounterparty, dueOn: debtDueOn), let parsed = MPFormat.parsePositiveInteger(amount) else {
+                errorMessage = "Nhập chiều vay, tiền gốc, đối tác và ngày đến hạn hợp lệ."
+                return
+            }
+            isSaving = true
+            errorMessage = nil
+            defer { isSaving = false }
+            do {
+                _ = try await api.createObligation(ObligationInputModel(direction: debtDirection, principalAmount: parsed, counterparty: debtCounterparty.trimmingCharacters(in: .whitespacesAndNewlines), dueOn: debtDueOn.trimmingCharacters(in: .whitespacesAndNewlines), note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.trimmingCharacters(in: .whitespacesAndNewlines)))
+                onSaved()
+            } catch {
+                errorMessage = "Không thể lưu khoản vay/nợ."
+            }
+            return
+        }
         guard let wallet = wallets.first(where: { $0.id == walletID }), let parsed = MPFormat.parsePositiveInteger(amount) else {
             errorMessage = "Chọn ví và nhập số tiền hợp lệ."
             return
@@ -1505,8 +1544,9 @@ struct TransactionEditorView: View {
     }
 
     private var canUseJar: Bool {
-        TransactionEditorPolicy.canUseJar(type: type, category: selectedCategory, walletType: selectedWallet?.type ?? "")
+        !isDebtMode && TransactionEditorPolicy.canUseJar(type: type, category: selectedCategory, walletType: selectedWallet?.type ?? "")
     }
+    private var isDebtMode: Bool { transaction == nil && queuedMutation == nil && DebtDraftPolicy.isDebtMode(mode) }
     private static func timestamp(from date: Date, timezone: String) -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ssXXXXX"
@@ -1514,6 +1554,7 @@ struct TransactionEditorView: View {
         formatter.timeZone = TimeZone(identifier: timezone) ?? .current
         return formatter.string(from: date)
     }
+
 
     private func loadJarSummary() async {
         guard canUseJar else {

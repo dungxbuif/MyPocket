@@ -230,6 +230,14 @@ final class FinanceAPI: @unchecked Sendable {
         try await client.send(APIRequest(path: "/transactions/\(id)", method: .patch, body: try body(input)))
     }
 
+    func createObligation(_ input: ObligationInputModel) async throws -> ObligationModel {
+        try await client.send(APIRequest(
+            path: "/obligations",
+            method: .post,
+            body: try body(input)
+        ))
+    }
+
     func updateTransactionTravel(id: String, eventID: String?) async throws -> TransactionModel {
         try await client.send(APIRequest(path: "/transactions/\(id)/travel", method: .patch, body: try body(["event_id": eventID])))
     }

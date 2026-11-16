@@ -4,6 +4,37 @@ import XCTest
 
 @MainActor
 final class FinanceModelTests: XCTestCase {
+    func testObligationResponseDecodesAndCalculatesRemainingPrincipal() throws {
+        let data = Data(#"{"id":"obl-1","owner_id":"owner","direction":"borrowed","principal_amount":1000000,"counterparty":"Minh","due_on":"2026-12-31","note":"Tra sau","version":2,"repaid_amount":250000,"remaining_amount":750000}"#.utf8)
+        let obligation = try JSONDecoder.mypocket.decode(ObligationModel.self, from: data)
+        XCTAssertEqual(obligation.direction, "borrowed")
+        XCTAssertEqual(obligation.principalAmount, 1_000_000)
+        XCTAssertEqual(obligation.repaidAmount, 250_000)
+        XCTAssertEqual(obligation.remainingAmount, 750_000)
+        XCTAssertEqual(obligation.dueOn, "2026-12-31")
+    }
+
+    func testDebtDraftPolicyRequiresDebtFieldsAndDoesNotRequireWallet() {
+        XCTAssertTrue(DebtDraftPolicy.isValid(direction: "borrowed", amount: "100000", counterparty: "Minh", dueOn: "2026-12-31"))
+        XCTAssertFalse(DebtDraftPolicy.isValid(direction: "borrowed", amount: "0", counterparty: "Minh", dueOn: "2026-12-31"))
+        XCTAssertFalse(DebtDraftPolicy.isValid(direction: "borrowed", amount: "100000", counterparty: "", dueOn: "2026-12-31"))
+        XCTAssertFalse(DebtDraftPolicy.isValid(direction: "borrowed", amount: "100000", counterparty: "Minh", dueOn: "2026-02-30"))
+        XCTAssertFalse(DebtDraftPolicy.isValid(direction: "borrowed", amount: "100000", counterparty: "Minh", dueOn: "2026-+1-+2"))
+        XCTAssertFalse(DebtDraftPolicy.isValid(direction: "borrowed", amount: "9007199254740992", counterparty: "Minh", dueOn: "2026-12-31"))
+        XCTAssertTrue(DebtDraftPolicy.isDebtMode("debt"))
+        XCTAssertFalse(DebtDraftPolicy.isDebtMode("expense"))
+    }
+
+    func testObligationInputUsesBackendSnakeCaseContract() throws {
+        let body = try JSONEncoder.mypocket.encode(ObligationInputModel(direction: "lent", principalAmount: 250_000, counterparty: "Lan", dueOn: "2026-12-31", note: "Nhắc cuối năm"))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(json["direction"] as? String, "lent")
+        XCTAssertEqual(json["principal_amount"] as? Int, 250_000)
+        XCTAssertEqual(json["counterparty"] as? String, "Lan")
+        XCTAssertEqual(json["due_on"] as? String, "2026-12-31")
+        XCTAssertNil(json["wallet_id"], "Debt creation must not carry a wallet field.")
+    }
+
     func testOldBudgetResponseKeepsBaseLimitWithoutInventingCarry() throws {
         let data = Data(#"{"id":"b","name":"Food","limit_amount":5000000,"start_date":"2026-10-01","end_date":"2026-10-31","spent":1000000,"days_remaining":15,"ended":false}"#.utf8)
         let budget = try JSONDecoder.mypocket.decode(BudgetModel.self, from: data)

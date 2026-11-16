@@ -16,6 +16,15 @@ shared_fields:
 updated: 2026-11-12
 ---
 
+## Native debt card — 2026-11-16
+
+| Check | Result |
+| --- | --- |
+| Obligation model decode and debt draft policy | PASS: `xcodebuild -project mobile-ios/MyPocketIOS.xcodeproj -scheme MyPocketIOS -destination 'platform=iOS Simulator,name=iPhone 16' -only-testing:MyPocketIOSTests/FinanceModelTests test` |
+| Native target compile with three-way card | PASS: same focused test command compiled the app target; only pre-existing `MPBackgroundWrite` warning remains |
+| Wallet neutrality of debt path | PARTIAL: source seam calls `POST /obligations` and bypasses `POST /transactions`; runtime API/UAT still pending |
+| Shortcut installation, notification trigger, locked-device behavior | NOT APPLICABLE to this slice: Shortcuts/App Intent work is deferred to a separate feasibility ticket |
+
 ## Finance Assistant runtime reliability — 2026-11-11
 
 | Behavior | Proof | Result |
