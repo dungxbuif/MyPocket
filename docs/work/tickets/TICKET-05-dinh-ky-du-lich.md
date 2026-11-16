@@ -1,7 +1,7 @@
 ---
 artifact_type: ticket
 id: TICKET-05
-status: draft
+status: in_review
 owner: human
 kind: parent
 requirements: [REQ-07, REQ-08]
@@ -27,5 +27,12 @@ Giảm thao tác lặp và tự ghi nhận bối cảnh chuyến đi.
 
 - Các ticket con đáp ứng tiêu chí nghiệm thu và được người dùng xác nhận.
 - Số liệu và thao tác giữa các ticket con thống nhất với [đặc tả nghiệp vụ](../../requirements/BUSINESS_RULES.md).
+
+## Implementation note — 2026-11-17
+
+`TICKET-05-01`, `TICKET-05-02` and the wallet-scoped Travel Mode ticket have
+local implementation and automated evidence. The parent remains `in_review`
+until owner visual/device acceptance, recurring catch-up/worker policy and
+production release gates are explicitly closed.
 
 Nguồn: [REQ-07, REQ-08](../../requirements/REQUIREMENTS.md). Quy ước trạng thái và liên kết chung: [Danh sách ticket](README.md).

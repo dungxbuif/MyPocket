@@ -120,7 +120,7 @@ func (h *RecurringHandler) Update(c *gin.Context) {
 		return
 	}
 	active := input.Active
-	updated, err := h.Schedules.Update(owner, current.ID, recurringrepo.RecurringUpdate{Name: input.Name, Amount: input.Amount, CategoryID: input.CategoryID, Type: input.Type, Note: input.Note, Frequency: input.Frequency, Interval: input.Interval, NextRunAt: input.NextRunAt, EndsAt: input.EndsAt, Active: active})
+	updated, err := h.Schedules.Update(owner, current.ID, recurringrepo.RecurringUpdate{Name: input.Name, WalletID: input.WalletID, Amount: input.Amount, CategoryID: input.CategoryID, Type: input.Type, Note: input.Note, Frequency: input.Frequency, Interval: input.Interval, NextRunAt: input.NextRunAt, EndsAt: input.EndsAt, Active: active})
 	if err != nil {
 		h.mapError(c, err)
 		return

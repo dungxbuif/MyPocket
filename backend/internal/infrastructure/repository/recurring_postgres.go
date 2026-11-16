@@ -41,7 +41,7 @@ func (r *RecurringPostgresRepository) Create(ownerID string, schedule *entity.Re
 		if err := validateRecurringWallet(tx, ownerID, schedule.WalletID); err != nil {
 			return err
 		}
-		if err := validateRecurringCategory(tx, ownerID, schedule.CategoryID, schedule.Type, false); err != nil {
+		if err := validateRecurringCategory(tx, ownerID, schedule.WalletID, schedule.CategoryID, schedule.Type, false); err != nil {
 			return err
 		}
 		return tx.Create(schedule).Error
@@ -49,7 +49,7 @@ func (r *RecurringPostgresRepository) Create(ownerID string, schedule *entity.Re
 }
 
 func (r *RecurringPostgresRepository) Update(ownerID, id string, updates recurringrepo.RecurringUpdate) (*entity.RecurringSchedule, error) {
-	if updates.Name == "" || updates.Amount <= 0 || updates.Interval <= 0 || updates.NextRunAt.IsZero() || !validRecurringType(updates.Type) || !validRecurringFrequency(updates.Frequency) {
+	if updates.Name == "" || updates.WalletID == "" || updates.Amount <= 0 || updates.Interval <= 0 || updates.NextRunAt.IsZero() || !validRecurringType(updates.Type) || !validRecurringFrequency(updates.Frequency) {
 		return nil, recurringrepo.ErrRecurringInvalid
 	}
 	returnValue := &entity.RecurringSchedule{}
@@ -61,17 +61,17 @@ func (r *RecurringPostgresRepository) Update(ownerID, id string, updates recurri
 			}
 			return err
 		}
-		if err := validateRecurringWallet(tx, ownerID, current.WalletID); err != nil {
+		if err := validateRecurringWallet(tx, ownerID, updates.WalletID); err != nil {
 			return err
 		}
 		keepHistoricalCategory := current.CategoryID != nil && updates.CategoryID != nil && *current.CategoryID == *updates.CategoryID
-		if err := validateRecurringCategory(tx, ownerID, updates.CategoryID, updates.Type, keepHistoricalCategory); err != nil {
+		if err := validateRecurringCategory(tx, ownerID, updates.WalletID, updates.CategoryID, updates.Type, keepHistoricalCategory); err != nil {
 			return err
 		}
 		updates.AnchorDay = updates.NextRunAt.In(time.UTC).Day()
 		updates.AnchorMonth = int(updates.NextRunAt.In(time.UTC).Month())
 		if err := tx.Model(&current).Updates(map[string]any{
-			"name": updates.Name, "amount": updates.Amount, "category_id": updates.CategoryID, "type": updates.Type,
+			"name": updates.Name, "wallet_id": updates.WalletID, "amount": updates.Amount, "category_id": updates.CategoryID, "type": updates.Type,
 			"note": updates.Note, "frequency": updates.Frequency, "interval": updates.Interval,
 			"next_run_at": updates.NextRunAt, "ends_at": updates.EndsAt, "anchor_day": updates.AnchorDay,
 			"anchor_month": updates.AnchorMonth, "active": updates.Active,
@@ -183,13 +183,26 @@ func validateRecurringWallet(tx *gorm.DB, ownerID, walletID string) error {
 	return nil
 }
 
-func validateRecurringCategory(tx *gorm.DB, ownerID string, categoryID *string, kind string, allowInactive bool) error {
+func validateRecurringCategory(tx *gorm.DB, ownerID, walletID string, categoryID *string, kind string, allowInactive bool) error {
 	if categoryID == nil || *categoryID == "" {
 		return recurringrepo.ErrRecurringCategoryInvalid
 	}
 	var category entity.Category
 	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("id = ? AND (owner_id = ? OR owner_id IS NULL)", *categoryID, ownerID).First(&category).Error; err != nil || category.Kind != kind || (!category.IsActive && !allowInactive) {
 		return recurringrepo.ErrRecurringCategoryInvalid
+	}
+	var restricted int64
+	if err := tx.Model(&entity.CategoryWallet{}).Where("category_id = ?", category.ID).Count(&restricted).Error; err != nil {
+		return err
+	}
+	if restricted > 0 {
+		var applicable int64
+		if err := tx.Model(&entity.CategoryWallet{}).Where("category_id = ? AND wallet_id = ?", category.ID, walletID).Count(&applicable).Error; err != nil {
+			return err
+		}
+		if applicable == 0 {
+			return recurringrepo.ErrRecurringCategoryInvalid
+		}
 	}
 	return nil
 }

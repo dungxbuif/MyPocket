@@ -16,6 +16,7 @@ type recurringRepositoryStub struct {
 	created *entity.RecurringSchedule
 	rows    []entity.RecurringSchedule
 	row     *entity.RecurringSchedule
+	updated *recurringrepo.RecurringUpdate
 	err     error
 	runs    int
 }
@@ -32,7 +33,9 @@ func (s *recurringRepositoryStub) Create(_ string, schedule *entity.RecurringSch
 	}
 	return s.err
 }
-func (s *recurringRepositoryStub) Update(string, string, recurringrepo.RecurringUpdate) (*entity.RecurringSchedule, error) {
+
+func (s *recurringRepositoryStub) Update(_ string, _ string, updates recurringrepo.RecurringUpdate) (*entity.RecurringSchedule, error) {
+	s.updated = &updates
 	return s.row, s.err
 }
 func (s *recurringRepositoryStub) Delete(string, string) error           { return s.err }
@@ -116,3 +119,30 @@ func TestRunDueReturnsCreatedCount(t *testing.T) {
 		t.Fatalf("unexpected run response: status=%d body=%s", response.Code, response.Body.String())
 	}
 }
+
+func TestUpdateRecurringForwardsWalletChange(t *testing.T) {
+	repo := &recurringRepositoryStub{row: &entity.RecurringSchedule{ID: "schedule-1", OwnerID: "owner-1", Name: "Tiền nhà", WalletID: "wallet-1", CategoryID: stringPointer("category-1"), Type: entity.TransactionTypeExpense, Amount: 5000000, Frequency: "monthly", Interval: 1, NextRunAt: time.Date(2026, 12, 1, 2, 0, 0, 0, time.UTC), AnchorDay: 1, AnchorMonth: 12, Active: true}}
+	wallets := &transactionWalletRepositoryStub{wallets: map[string]entity.Wallet{
+		"wallet-1": {ID: "wallet-1", OwnerID: "owner-1", Type: entity.WalletTypeBasic},
+		"wallet-2": {ID: "wallet-2", OwnerID: "owner-1", Type: entity.WalletTypeBasic},
+	}}
+	users := &transactionUserRepositoryStub{user: entity.User{ID: "owner-1", Timezone: "Asia/Ho_Chi_Minh"}}
+	handler := &RecurringHandler{
+		Schedules:  repo,
+		Wallets:    wallets,
+		Categories: &transactionCategoryRepositoryStub{categories: []entity.Category{{ID: "category-1", Kind: entity.TransactionTypeExpense, IsActive: true}}},
+		Users:      users,
+	}
+	router := gin.New()
+	router.Use(func(c *gin.Context) { c.Set(contextUserIDKey, "owner-1"); c.Next() })
+	router.PATCH("/recurring/:id", handler.Update)
+	request := httptest.NewRequest(http.MethodPatch, "/recurring/schedule-1", bytes.NewBufferString(`{"name":"Tiền nhà","wallet_id":"wallet-2","category_id":"category-1","type":"expense","amount":5000000,"frequency":"monthly","interval":1,"next_run_at":"2026-12-01T09:00:00+07:00","active":true}`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || repo.updated == nil || repo.updated.WalletID != "wallet-2" {
+		t.Fatalf("wallet change was not forwarded: status=%d body=%s update=%#v", response.Code, response.Body.String(), repo.updated)
+	}
+}
+
+func stringPointer(value string) *string { return &value }

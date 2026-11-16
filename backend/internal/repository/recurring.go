@@ -16,6 +16,7 @@ var (
 
 type RecurringUpdate struct {
 	Name        string
+	WalletID    string
 	Amount      int64
 	CategoryID  *string
 	Type        string
