@@ -268,6 +268,20 @@ final class FinanceAPI: @unchecked Sendable {
         try await client.send(APIRequest(path: "/obligations"))
     }
 
+    func updateObligation(id: String, input: ObligationUpdateInputModel) async throws -> ObligationModel {
+        let escaped = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await client.send(APIRequest(path: "/obligations/\(escaped)", method: .patch, body: try body(input)))
+    }
+
+    func archiveObligation(id: String, expectedVersion: Int64) async throws {
+        let escaped = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let _: EmptyResponse = try await client.send(APIRequest(
+            path: "/obligations/\(escaped)/archive",
+            method: .post,
+            body: try body(ObligationVersionInputModel(expectedVersion: expectedVersion))
+        ))
+    }
+
     func linkObligationRepayment(obligationID: String, transactionID: String) async throws -> ObligationModel {
         try await client.send(APIRequest(
             path: "/obligations/\(obligationID)/repayments/\(transactionID)",

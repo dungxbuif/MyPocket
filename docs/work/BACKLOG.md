@@ -41,7 +41,7 @@ production migration/UAT remain a release gate.
 
 [Detail design](tickets/PORTFOLIO-WALLET-SETTLEMENT-20261117-DETAIL_DESIGN.md)
 
-## Native debt card — in_review, 2026-11-16
+## Native debt card and Sổ nợ — implemented locally, in_review, 2026-11-17
 
 Restored the legacy three-way transaction-card choice and wired debt mode to
 the existing obligation API. Debt creation remains wallet-neutral. Focused
@@ -53,9 +53,13 @@ feasibility/import contract.
 Follow-up delivered 2026-11-16: Account now exposes a native `Sổ nợ` screen
 that lists active obligations and links existing ordinary expense/income rows
 as principal repayments with server-side direction/overpayment checks. It does
-not create a wallet transaction as a side effect. Archive, interest split and
-repayment creation remain open. Portfolio wallet settlement is tracked
-separately below and is no longer part of this card's remaining work.
+not create a wallet transaction as a side effect. On 2026-11-17 the screen also
+supports editing the existing fields with `expected_version` and explicitly
+archiving an obligation while retaining repayment history. Interest split and
+repayment creation remain open domain/API work. Portfolio wallet settlement is
+tracked separately below and is no longer part of this card's remaining work.
+
+[Maintenance detail design](tickets/TICKET-06-04-NATIVE-MAINTENANCE-20261117-DETAIL_DESIGN.md)
 
 ## Travel event wallet scope — implemented locally, in_review, 2026-11-17
 

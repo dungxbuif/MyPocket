@@ -69,6 +69,21 @@ against the release database before release.
 | Link route construction | PASS by compile/API seam: `POST /obligations/{id}/repayments/{transaction_id}`; runtime owner/UAT still pending |
 | Wallet neutrality | PASS by implementation seam: link calls only the existing obligation route; no native transaction create path is invoked |
 
+## Native Sổ nợ maintenance — 2026-11-17
+
+| Check | Result |
+| --- | --- |
+| Update/archive payload encoding | PASS: `testObligationUpdateAndArchiveInputsUseOptimisticConcurrencyContract` verifies `expected_version`, `principal_amount`, and `due_on` snake_case keys |
+| Edit validation and stale-version handling | PASS by implementation seam: editor reuses `DebtDraftPolicy`; server `expected_version` remains authoritative and failures keep the editor visible |
+| Archive confirmation and history preservation | PASS by implementation seam: explicit confirmation calls `POST /obligations/{id}/archive`; no repayment or transaction delete path is invoked |
+| Superseded refresh protection | PASS by implementation seam: each list load is generation-gated, so a pre-mutation refresh cannot overwrite a newer mutation reload |
+| Native test target | PASS: full `MyPocketIOSTests` target passed on iPhone 16 simulator (`xcodebuild -project mobile-ios/MyPocketIOS.xcodeproj -scheme MyPocketIOS -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 16' -only-testing:MyPocketIOSTests test`); only pre-existing `MPBackgroundWrite` warning remains |
+| Interest split | OPEN: no native or backend contract exists yet; this slice intentionally does not invent one |
+
+Interactive edit/archive confirmation and stale-conflict recovery remain
+simulator/device UAT items; automated proof currently covers payload encoding,
+compile, and the shared state/error paths rather than tapping the full flow.
+
 ## Finance Assistant runtime reliability — 2026-11-11
 
 | Behavior | Proof | Result |

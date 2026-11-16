@@ -35,6 +35,19 @@ final class FinanceModelTests: XCTestCase {
         XCTAssertNil(json["wallet_id"], "Debt creation must not carry a wallet field.")
     }
 
+    func testObligationUpdateAndArchiveInputsUseOptimisticConcurrencyContract() throws {
+        let updateBody = try JSONEncoder.mypocket.encode(ObligationUpdateInputModel(direction: "borrowed", principalAmount: 900_000, counterparty: "Minh", dueOn: "2027-01-15", note: nil, expectedVersion: 3))
+        let updateJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: updateBody) as? [String: Any])
+        XCTAssertEqual(updateJSON["principal_amount"] as? Int, 900_000)
+        XCTAssertEqual(updateJSON["expected_version"] as? Int, 3)
+        XCTAssertEqual(updateJSON["due_on"] as? String, "2027-01-15")
+        XCTAssertNil(updateJSON["note"])
+
+        let archiveBody = try JSONEncoder.mypocket.encode(ObligationVersionInputModel(expectedVersion: 3))
+        let archiveJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: archiveBody) as? [String: Any])
+        XCTAssertEqual(archiveJSON["expected_version"] as? Int, 3)
+    }
+
     func testObligationRepaymentCandidatesMatchDirectionAndExcludeSpecialRows() {
         let borrowed = ObligationModel(id: "borrowed", ownerID: "owner", direction: "borrowed", principalAmount: 1_000, counterparty: "A", dueOn: "2026-12-31", note: nil, version: 1, archivedAt: nil, repaidAmount: 0, remainingAmount: 1_000)
         let lent = ObligationModel(id: "lent", ownerID: "owner", direction: "lent", principalAmount: 1_000, counterparty: "B", dueOn: "2026-12-31", note: nil, version: 1, archivedAt: nil, repaidAmount: 0, remainingAmount: 1_000)

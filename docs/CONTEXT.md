@@ -51,6 +51,9 @@ The Account tab now also exposes `Sổ nợ`: it reads active obligations and le
 the owner attach a matching ordinary expense/income transaction as principal
 repayment. The client deliberately does not create a wallet row during linking;
 the server remains authoritative for duplicate links, direction and overpayment.
+The same screen now supports editing debt fields with optimistic
+`expected_version` and archiving a debt after explicit confirmation; repayment
+history remains intact. Interest split is still an open domain rule.
 
 ## Assistant runtime reliability — implemented pending release, 2026-11-11
 
@@ -92,10 +95,10 @@ owner-isolated and version-safe; list results derive repaid/remaining amounts.
 Transaction edits and obligation direction changes now preserve those
 repayment invariants atomically under a consistent transaction→obligation lock
 order.
-The MCP owner inventory grows from 116 to 121. Native UI, Assistant proposal
-flow and interest/report/hũ semantics remain open; migration `000055` is the
-release candidate in this merge and must not be presented as the full native
-ticket.
+The MCP owner inventory grows from 116 to 121. Native `Sổ nợ` list, repayment,
+edit and archive flows are implemented locally; Assistant proposal flow and
+interest/report/hũ semantics remain open. Migration `000055` is the release
+candidate in this merge and must not be presented as a production rollout.
 
 ## MCP owner API parity baseline — implemented locally, 2026-11-07
 

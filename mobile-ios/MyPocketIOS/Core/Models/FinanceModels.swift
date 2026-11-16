@@ -721,6 +721,32 @@ struct ObligationInputModel: Codable, Sendable {
     var note: String?
 }
 
+struct ObligationUpdateInputModel: Codable, Sendable {
+    var direction: String
+    var principalAmount: Int64
+    var counterparty: String
+    var dueOn: String
+    var note: String?
+    var expectedVersion: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case direction
+        case principalAmount = "principal_amount"
+        case counterparty
+        case dueOn = "due_on"
+        case note
+        case expectedVersion = "expected_version"
+    }
+}
+
+struct ObligationVersionInputModel: Codable, Sendable {
+    var expectedVersion: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case expectedVersion = "expected_version"
+    }
+}
+
 struct PortfolioAssetModel: Codable, Identifiable, Sendable {
     let id: String
     var symbol: String

@@ -93,6 +93,10 @@ shared_fields: [status]
 
 ## Unreleased — Borrowing and lending obligations, 2026-11-10
 
+- Extend native `Sổ nợ` with optimistic-concurrency edit and explicit archive
+  actions over the existing obligation API. Archive retains repayment history;
+  interest remains intentionally outside this release slice.
+
 - Add an owner-scoped obligation ledger for borrowed/lent principal,
   counterparty, due date, notes, derived repaid/remaining amounts and
   optimistic version updates/archive.

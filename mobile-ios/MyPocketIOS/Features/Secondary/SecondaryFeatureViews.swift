@@ -2023,34 +2023,36 @@ struct ObligationsView: View {
     @State private var repaymentTarget: ObligationModel?
     @State private var selectedTransactionID = ""
     @State private var linking = false
+    @State private var editorTarget: ObligationModel?
+    @State private var archiveTarget: ObligationModel?
+    @State private var showEditor = false
+    @State private var saving = false
+    @State private var direction = "borrowed"
+    @State private var principalAmount = ""
+    @State private var counterparty = ""
+    @State private var dueOn = ""
+    @State private var note = ""
+    @State private var loadGeneration = 0
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: ObligationReferencePresentation.sectionSpacing) {
-                MPScreenHeader(title: "Sổ nợ", leading: { MPIconButton(systemName: "chevron.left", label: "Quay lại", action: onBack) }, trailing: { EmptyView() })
-                MPText("Theo dõi khoản tôi vay và tôi cho vay. Gắn giao dịch trả gốc để cập nhật số còn lại.", style: .secondary)
-                if loading && obligations.isEmpty {
-                    MPLoadingView(label: "Đang tải sổ nợ…")
-                } else if let error, obligations.isEmpty {
-                    MPErrorView(title: "Không tải được sổ nợ", detail: error) { Task { await load() } }
-                } else if obligations.isEmpty {
-                    MPEmptyView(title: "Chưa có khoản vay/nợ", detail: "Chọn Vay/nợ trong Thêm giao dịch để bắt đầu theo dõi.")
-                } else {
-                    MPSurfaceCard(style: .grouped) {
-                        VStack(spacing: 0) {
-                            ForEach(Array(obligations.enumerated()), id: \.element.id) { index, obligation in
-                                if index > 0 { MPInsetDivider() }
-                                obligationRow(obligation)
-                            }
-                        }
-                    }
-                }
+        Group {
+            if showEditor {
+                editorContent
+            } else {
+                listContent
             }
-            .padding(MPMetrics.pagePadding)
         }
         .background(MPColor.canvas.ignoresSafeArea())
         .task { await load() }
         .refreshable { await load() }
+        .mpConfirmDialog(
+            isPresented: Binding(get: { archiveTarget != nil }, set: { if !$0 && !saving { archiveTarget = nil } }),
+            title: "Lưu trữ khoản vay?",
+            message: "Lịch sử trả gốc được giữ lại. Khoản này sẽ không còn xuất hiện trong danh sách đang theo dõi.",
+            confirmTitle: "Lưu trữ"
+        ) {
+            if let target = archiveTarget { Task { await archive(target) } }
+        }
         .mpFormBottomSheet(
             isPresented: Binding(get: { repaymentTarget != nil }, set: { if !$0 && !linking { repaymentTarget = nil } }),
             title: "Gắn giao dịch trả gốc",
@@ -2075,6 +2077,57 @@ struct ObligationsView: View {
             }
         } footer: {
             MPButton("Gắn giao dịch", isLoading: linking, isDisabled: selectedTransactionID.isEmpty) { Task { await linkRepayment() } }
+        }
+    }
+
+    private var listContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: ObligationReferencePresentation.sectionSpacing) {
+                MPScreenHeader(title: "Sổ nợ", leading: { MPIconButton(systemName: "chevron.left", label: "Quay lại", action: onBack) }, trailing: { EmptyView() })
+                MPText("Theo dõi khoản tôi vay và tôi cho vay. Gắn giao dịch trả gốc để cập nhật số còn lại.", style: .secondary)
+                if let error, !obligations.isEmpty {
+                    MPStatusMessage(text: error, tone: .danger)
+                }
+                if loading && obligations.isEmpty {
+                    MPLoadingView(label: "Đang tải sổ nợ…")
+                } else if let error, obligations.isEmpty {
+                    MPErrorView(title: "Không tải được sổ nợ", detail: error) { Task { await load() } }
+                } else if obligations.isEmpty {
+                    MPEmptyView(title: "Chưa có khoản vay/nợ", detail: "Chọn Vay/nợ trong Thêm giao dịch để bắt đầu theo dõi.")
+                } else {
+                    MPSurfaceCard(style: .grouped) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(obligations.enumerated()), id: \.element.id) { index, obligation in
+                                if index > 0 { MPInsetDivider() }
+                                obligationRow(obligation)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(MPMetrics.pagePadding)
+        }
+    }
+
+    private var editorContent: some View {
+        MPEditorScaffold(title: "Sửa khoản vay/nợ", isBusy: saving, onCancel: { if !saving { showEditor = false } }) {
+            MPOptionSelector(title: "Chiều khoản vay", options: [MPSelectionOption(id: "borrowed", label: "Tôi vay"), MPSelectionOption(id: "lent", label: "Tôi cho vay")], selectionID: $direction, accessibilityIdentifier: "obligation-edit-direction")
+            MPAmountField(title: "Tiền gốc", text: $principalAmount, presentation: .transaction)
+            MPTextField(title: "Đối tác", text: $counterparty, accessibilityIdentifier: "obligation-edit-counterparty")
+            MPTextField(title: "Ngày đến hạn", text: $dueOn, placeholder: "YYYY-MM-DD", accessibilityIdentifier: "obligation-edit-due-on")
+            MPTextEditor(title: "Ghi chú", text: $note, placeholder: "Không bắt buộc")
+            MPText("Thay đổi được kiểm tra bằng phiên bản hiện tại; nếu dữ liệu đã đổi ở nơi khác, hãy hủy bản nháp, tải lại rồi mở lại khoản này.", style: .secondary)
+            if let error {
+                MPStatusMessage(text: error, tone: .danger)
+                MPButton("Hủy và tải lại", style: .secondary, isDisabled: saving) {
+                    showEditor = false
+                    editorTarget = nil
+                    self.error = nil
+                    Task { await load() }
+                }
+            }
+        } footer: {
+            MPButton("Lưu", isLoading: saving) { Task { await saveEdit() } }
         }
     }
 
@@ -2105,6 +2158,12 @@ struct ObligationsView: View {
                     error = nil
                 }
                 .accessibilityIdentifier("obligation-link-repayment-\(obligation.id)")
+                HStack(spacing: ObligationReferencePresentation.rowSpacing) {
+                    MPButton("Sửa", style: .plain, fullWidth: false) { beginEditing(obligation) }
+                        .accessibilityIdentifier("obligation-edit-\(obligation.id)")
+                    MPButton("Lưu trữ", style: .plain, fullWidth: false) { archiveTarget = obligation }
+                        .accessibilityIdentifier("obligation-archive-\(obligation.id)")
+                }
             }
         }
     }
@@ -2119,18 +2178,79 @@ struct ObligationsView: View {
         return "\(MPFormat.money(transaction.amount)) · \(date)" + (note.map { " · \($0)" } ?? "")
     }
 
+    private func beginEditing(_ obligation: ObligationModel) {
+        editorTarget = obligation
+        direction = obligation.direction
+        principalAmount = String(obligation.principalAmount)
+        counterparty = obligation.counterparty
+        dueOn = obligation.dueOn
+        note = obligation.note ?? ""
+        error = nil
+        showEditor = true
+    }
+
+    private func saveEdit() async {
+        guard let editorTarget, !saving else { return }
+        guard DebtDraftPolicy.isValid(direction: direction, amount: principalAmount, counterparty: counterparty, dueOn: dueOn),
+              let parsed = MPFormat.parsePositiveInteger(principalAmount) else {
+            error = "Nhập chiều vay, tiền gốc, đối tác và ngày đến hạn hợp lệ."
+            return
+        }
+        saving = true
+        defer { saving = false }
+        do {
+            _ = try await api.updateObligation(
+                id: editorTarget.id,
+                input: ObligationUpdateInputModel(
+                    direction: direction,
+                    principalAmount: parsed,
+                    counterparty: counterparty.trimmingCharacters(in: .whitespacesAndNewlines),
+                    dueOn: dueOn.trimmingCharacters(in: .whitespacesAndNewlines),
+                    note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.trimmingCharacters(in: .whitespacesAndNewlines),
+                    expectedVersion: editorTarget.version
+                )
+            )
+            showEditor = false
+            self.editorTarget = nil
+            await load()
+        } catch {
+            self.error = "Không thể sửa khoản vay/nợ. Dữ liệu có thể đã thay đổi; hãy hủy bản nháp và mở lại để dùng phiên bản mới."
+        }
+    }
+
+    private func archive(_ obligation: ObligationModel) async {
+        guard !saving else { return }
+        saving = true
+        defer {
+            saving = false
+            archiveTarget = nil
+        }
+        do {
+            try await api.archiveObligation(id: obligation.id, expectedVersion: obligation.version)
+            await load()
+        } catch {
+            self.error = "Không thể lưu trữ khoản vay/nợ. Dữ liệu có thể đã thay đổi; hãy tải lại rồi thử lại."
+        }
+    }
+
     private func load() async {
+        loadGeneration &+= 1
+        let generation = loadGeneration
         loading = true
         do {
             async let obligationRows = api.obligations()
             async let transactionRows = api.transactions()
-            obligations = try await obligationRows
-            transactions = (try? await transactionRows) ?? []
+            let fetchedObligations = try await obligationRows
+            let fetchedTransactions = (try? await transactionRows) ?? []
+            guard generation == loadGeneration else { return }
+            obligations = fetchedObligations
+            transactions = fetchedTransactions
             error = nil
         } catch {
+            guard generation == loadGeneration else { return }
             self.error = "Không thể tải sổ nợ."
         }
-        loading = false
+        if generation == loadGeneration { loading = false }
     }
 
     private func linkRepayment() async {

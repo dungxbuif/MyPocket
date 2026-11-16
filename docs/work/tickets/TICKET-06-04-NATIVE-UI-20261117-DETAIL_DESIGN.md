@@ -10,7 +10,7 @@ trace:
   validation_matrix: ../VALIDATION_MATRIX.md
 ---
 
-# Native Sổ nợ — list and repayment link
+# Native Sổ nợ — list, repayment link, and maintenance
 
 ## Scope
 
@@ -29,9 +29,10 @@ with the matching direction and link it as a principal repayment.
 - Server validation remains authoritative for owner isolation, duplicate links,
   overpayment and stale obligation state. A failed link leaves the screen open
   and reloads no optimistic balance.
-- The active list endpoint is the source of truth. Archive, edit and interest
-  split remain backend/API follow-ups until their dedicated native designs are
-  approved.
+- The active list endpoint is the source of truth. Archive and edit are covered
+  by the approved maintenance slice in
+  `TICKET-06-04-NATIVE-MAINTENANCE-20261117-DETAIL_DESIGN.md`. Interest remains
+  a separate domain decision and is not invented by the native client.
 
 ## Verification seams
 
