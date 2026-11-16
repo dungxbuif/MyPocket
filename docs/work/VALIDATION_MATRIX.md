@@ -13,7 +13,7 @@ ai_fields:
 shared_fields:
   - matrix_rows
   - validation_status
-updated: 2026-11-12
+updated: 2026-11-17
 ---
 
 ## Portfolio trade ↔ wallet settlement — 2026-11-17
