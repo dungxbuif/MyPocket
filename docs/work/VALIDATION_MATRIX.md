@@ -53,6 +53,15 @@ run used an isolated disposable PostgreSQL 17 container on loopback and
 stopped it after verification. Production/UAT must still run the same suite
 against the release database before release.
 
+## Monthly report context and AI narrative — 2026-11-17
+
+| Check | Result |
+| --- | --- |
+| Factual travel context | PASS locally: month summaries, monthly reports and Money Insider aggregate only linked, report-eligible income/expense rows in the requested account/month/wallet scope; event metadata is preserved and no note is generated or overwritten. |
+| AI grounding | PASS locally: `ReportFactBundle` carries bounded `travel_contexts`; provider instructions treat them as factual context and forbid authored amounts or causal claims. Snapshot fingerprinting includes the context, so source changes invalidate stale analysis. |
+| Backend/native regression | PASS: backend `go test ./... -count=1` (933 passed) and `go vet ./...`; native `MyPocketIOSTests` passes on iPhone 16 simulator with month/report context decoding and cards. |
+| Production/device acceptance | OPEN: populated month/report visual UAT, live provider semantic check and production rollout remain separate gates. |
+
 ## Native debt card — 2026-11-16
 
 | Check | Result |

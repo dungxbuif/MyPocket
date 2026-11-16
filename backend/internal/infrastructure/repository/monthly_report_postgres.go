@@ -169,6 +169,10 @@ func (r *MonthlyReportPostgresRepository) readMonthlyInTx(ctx context.Context, t
 	if err != nil {
 		return entity.MonthlyReport{}, err
 	}
+	travelContexts, err := readReportTravelContexts(tx, ownerID, queryScope.Current.From, queryScope.Current.EndExclusive, queryScope.Scope.WalletID)
+	if err != nil {
+		return entity.MonthlyReport{}, err
+	}
 	quality := make([]string, 0, 3)
 	if current.TransactionCount == 0 {
 		quality = append(quality, "no_data")
@@ -184,7 +188,7 @@ func (r *MonthlyReportPostgresRepository) readMonthlyInTx(ctx context.Context, t
 		AsOf: now.UTC(), DataRevision: revision, RuleVersion: entity.MonthlyReportRuleVersion,
 		CurrentRange: queryScope.Current, ComparisonRange: queryScope.Comparison,
 		Totals: current, Comparison: comparison, Series: series, PreviousSeries: previousSeries, Categories: categories,
-		Contributors: contributors, Budgets: budgets, Jars: jars, QualityFlags: quality,
+		Contributors: contributors, Budgets: budgets, Jars: jars, TravelContexts: travelContexts, QualityFlags: quality,
 		Drilldown: entity.ReportDrilldown{From: queryScope.Current.From, EndExclusive: queryScope.Current.EndExclusive, WalletID: queryScope.Scope.WalletID},
 	}
 	result.Insights = entity.BuildReportInsights(result)

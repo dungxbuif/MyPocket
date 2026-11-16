@@ -466,6 +466,10 @@ definitions:
         items:
           $ref: '#/definitions/entity.InsiderExpenseRow'
         type: array
+      travel_contexts:
+        items:
+          $ref: '#/definitions/entity.ReportTravelContext'
+        type: array
       wallet_filter:
         type: string
     type: object
@@ -686,6 +690,10 @@ definitions:
         type: string
       transaction_count:
         type: integer
+      travel_contexts:
+        items:
+          $ref: '#/definitions/entity.ReportTravelContext'
+        type: array
     type: object
   entity.MonthlyReport:
     properties:
@@ -745,6 +753,10 @@ definitions:
         type: string
       totals:
         $ref: '#/definitions/entity.ReportTotals'
+      travel_contexts:
+        items:
+          $ref: '#/definitions/entity.ReportTravelContext'
+        type: array
     type: object
   entity.MonthlyReportScope:
     properties:
@@ -1214,6 +1226,29 @@ definitions:
         type: integer
       transaction_count:
         type: integer
+    type: object
+  entity.ReportTravelContext:
+    properties:
+      context:
+        type: string
+      ends_on:
+        $ref: '#/definitions/entity.CalendarDate'
+      event_id:
+        type: string
+      expense:
+        type: integer
+      income:
+        type: integer
+      name:
+        type: string
+      source_ref:
+        type: string
+      starts_on:
+        $ref: '#/definitions/entity.CalendarDate'
+      transaction_count:
+        type: integer
+      wallet_id:
+        type: string
     type: object
   entity.SavingsGoalItem:
     properties:

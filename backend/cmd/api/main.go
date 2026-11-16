@@ -154,7 +154,7 @@ func main() {
 	handlers.BudgetReport = &httpapi.BudgetReportHandler{Budgets: budgetRepository, Transactions: transactionRepository, Categories: categoryRepository, Users: userRepo}
 	handlers.Savings = &httpapi.SavingsReportHandler{Wallets: walletRepository, Transactions: transactionRepository, Users: userRepo}
 	handlers.Jar = &httpapi.JarHandler{Jars: jarRepository, Users: userRepo}
-	handlers.Month = &httpapi.MonthHandler{Users: userRepo, Transactions: transactionRepository, Categories: categoryRepository, Jars: jarRepository, Notes: monthNotes}
+	handlers.Month = &httpapi.MonthHandler{Users: userRepo, Transactions: transactionRepository, Categories: categoryRepository, Jars: jarRepository, Notes: monthNotes, Travel: travelRepository}
 	recurringRepository := repo.NewRecurringPostgresRepository(database)
 	handlers.Recurring = &httpapi.RecurringHandler{Schedules: recurringRepository, Wallets: walletRepository, Categories: categoryRepository, Users: userRepo}
 	creditRepository, _ := transactionRepository.(transactionrepo.CreditRepository)

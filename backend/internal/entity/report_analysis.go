@@ -32,17 +32,18 @@ type ReportFact struct {
 }
 
 type ReportFactBundle struct {
-	SnapshotID      string             `json:"snapshot_id"`
-	Revision        int64              `json:"revision"`
-	Scope           MonthlyReportScope `json:"scope"`
-	AsOf            time.Time          `json:"as_of"`
-	Facts           []ReportFact       `json:"facts"`
-	Candidates      []ReportInsight    `json:"candidates"`
-	Comparable      bool               `json:"comparable"`
-	CommonDays      int                `json:"common_days"`
-	CurrentRange    ReportRange        `json:"current_range"`
-	ComparisonRange ReportRange        `json:"comparison_range"`
-	QualityFlags    []string           `json:"quality_flags"`
+	SnapshotID      string                `json:"snapshot_id"`
+	Revision        int64                 `json:"revision"`
+	Scope           MonthlyReportScope    `json:"scope"`
+	AsOf            time.Time             `json:"as_of"`
+	Facts           []ReportFact          `json:"facts"`
+	Candidates      []ReportInsight       `json:"candidates"`
+	Comparable      bool                  `json:"comparable"`
+	CommonDays      int                   `json:"common_days"`
+	CurrentRange    ReportRange           `json:"current_range"`
+	ComparisonRange ReportRange           `json:"comparison_range"`
+	QualityFlags    []string              `json:"quality_flags"`
+	TravelContexts  []ReportTravelContext `json:"travel_contexts,omitempty"`
 }
 
 type ReportProviderObservation struct {
@@ -119,7 +120,7 @@ func BuildReportFactBundle(snapshot ReportSnapshot) (ReportFactBundle, error) {
 	} {
 		appendFact(ReportFact{ID: item.id, Kind: "money_or_count", Value: item.value, SourceRef: item.id})
 	}
-	return ReportFactBundle{SnapshotID: snapshot.ID, Revision: snapshot.DataRevision, Scope: report.Scope, AsOf: report.AsOf, Facts: facts, Candidates: BuildReportAnalysisCandidates(report), Comparable: report.Comparison.Comparable, CommonDays: report.Comparison.CommonDays, CurrentRange: report.CurrentRange, ComparisonRange: report.ComparisonRange, QualityFlags: report.QualityFlags}, nil
+	return ReportFactBundle{SnapshotID: snapshot.ID, Revision: snapshot.DataRevision, Scope: report.Scope, AsOf: report.AsOf, Facts: facts, Candidates: BuildReportAnalysisCandidates(report), Comparable: report.Comparison.Comparable, CommonDays: report.Comparison.CommonDays, CurrentRange: report.CurrentRange, ComparisonRange: report.ComparisonRange, QualityFlags: report.QualityFlags, TravelContexts: report.TravelContexts}, nil
 }
 
 func ValidateReportProviderResult(result ReportProviderResult, facts ReportFactBundle) error {

@@ -210,6 +210,16 @@ func BuildReportAnalysisCandidates(report MonthlyReport) []ReportInsight {
 		items = append(items, ReportInsight{ID: "concentration:" + category.TargetID, RuleVersion: ReportInsightRuleVersion, Kind: "category_concentration", Title: category.Name + " chiếm phần lớn chi tiêu", Body: fmt.Sprintf("%s: %s qua %d giao dịch, chiếm %d,%d%% chi tiêu đã ghi nhận. Tỷ trọng này chưa nói lên khoản chi có cần thiết hay không.", category.Name, formatReportVND(category.Amount), category.TransactionCount, category.ShareBPS/100, (category.ShareBPS%100)/10), FactRefs: []string{category.TargetID}, Scope: report.Scope, From: report.CurrentRange.From, EndExclusive: report.CurrentRange.EndExclusive, AsOf: report.AsOf, Drilldown: category.Drilldown, Metrics: []ReportMetric{{"Nhóm này", category.Amount}, {"Tổng chi", report.Totals.Expense}}, PeriodLabel: ReportPeriodLabel(report.CurrentRange.From, report.CurrentRange.EndExclusive, report.Timezone), ActionHint: "Xem các giao dịch trong nhóm để phân biệt khoản chi một lần với chi tiêu thường xuyên.", Priority: 2, Impact: category.Amount})
 		added++
 	}
+	for _, travel := range report.TravelContexts {
+		body := fmt.Sprintf("%s: %s chi qua %d giao dịch", travel.Name, formatReportVND(travel.Expense), travel.TransactionCount)
+		if travel.Income > 0 {
+			body += fmt.Sprintf("; thu %s", formatReportVND(travel.Income))
+		}
+		if travel.Context != nil && strings.TrimSpace(*travel.Context) != "" {
+			body += ". Ngữ cảnh đã ghi: " + strings.TrimSpace(*travel.Context)
+		}
+		items = append(items, ReportInsight{ID: "travel:" + travel.EventID, RuleVersion: ReportInsightRuleVersion, Kind: "travel_context", Title: "Bối cảnh chuyến đi: " + travel.Name, Body: body + ". Đây là bối cảnh đã liên kết, không phải kết luận nguyên nhân.", FactRefs: []string{travel.SourceRef}, Scope: report.Scope, From: report.CurrentRange.From, EndExclusive: report.CurrentRange.EndExclusive, AsOf: report.AsOf, Drilldown: report.Drilldown, Metrics: []ReportMetric{{"Chi trong chuyến", travel.Expense}, {"Số giao dịch", int64(travel.TransactionCount)}}, PeriodLabel: ReportPeriodLabel(report.CurrentRange.From, report.CurrentRange.EndExclusive, report.Timezone), Priority: 3, Impact: travel.Expense})
+	}
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].Priority != items[j].Priority {
 			return items[i].Priority < items[j].Priority

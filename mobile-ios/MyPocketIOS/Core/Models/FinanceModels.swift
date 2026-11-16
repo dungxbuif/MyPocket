@@ -597,6 +597,20 @@ struct MonthCategoryTotalModel: Codable, Sendable {
     var count: Int
 }
 
+struct ReportTravelContextModel: Codable, Identifiable, Sendable, Equatable {
+    var id: String { eventID }
+    var eventID: String
+    var name: String
+    var context: String?
+    var walletID: String?
+    var startsOn: String?
+    var endsOn: String?
+    var transactionCount: Int
+    var income: Int64
+    var expense: Int64
+    var sourceRef: String
+}
+
 struct MonthSummaryModel: Codable, Sendable {
     var month: String
     var timezone: String
@@ -611,6 +625,7 @@ struct MonthSummaryModel: Codable, Sendable {
     var categories: [MonthCategoryTotalModel]
     var note: String
     var jarSummary: JarMonthSummaryModel?
+    var travelContexts: [ReportTravelContextModel]? = nil
     var calculatedAt: String
 }
 
@@ -650,6 +665,7 @@ struct InsiderSummaryModel: Codable, Sendable {
     var topCategories: [InsiderCategoryTotalModel]
     var topExpenses: [InsiderExpenseRowModel]
     var estimated: Bool
+    var travelContexts: [ReportTravelContextModel]? = nil
 }
 
 struct RecurringModel: Codable, Identifiable, Sendable {

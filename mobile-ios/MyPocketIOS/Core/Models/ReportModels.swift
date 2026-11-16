@@ -178,21 +178,22 @@ struct MonthlyReportModel: Decodable, Sendable, Equatable {
     var currentRange: ReportRangeModel?
     var comparisonRange: ReportRangeModel?
     var comparison: ReportComparisonModel?
+    var travelContexts: [ReportTravelContextModel]
 
     enum CodingKeys: String, CodingKey {
         case month, timezone, income, expense, net, transactionCount
         case weekly, daily, categories, insight, revision
         case snapshotID, dataRevision
         case scope, totals, series, insights, contributors, comparison
-        case previousSeries, currentRange, comparisonRange
+        case previousSeries, currentRange, comparisonRange, travelContexts
     }
 
-    init(month: String, timezone: String? = nil, walletID: String? = nil, snapshotID: String? = nil, dataRevision: Int64? = nil, income: Int64, expense: Int64, net: Int64, transactionCount: Int, weekly: [ReportPoint] = [], daily: [ReportPoint] = [], categories: [ReportCategoryTotal] = [], insight: String? = nil, revision: String? = nil, previousDaily: [ReportPoint] = [], contributors: [ReportContributorModel] = [], insights: [ReportInsightModel] = [], currentRange: ReportRangeModel? = nil, comparisonRange: ReportRangeModel? = nil, comparison: ReportComparisonModel? = nil) {
+    init(month: String, timezone: String? = nil, walletID: String? = nil, snapshotID: String? = nil, dataRevision: Int64? = nil, income: Int64, expense: Int64, net: Int64, transactionCount: Int, weekly: [ReportPoint] = [], daily: [ReportPoint] = [], categories: [ReportCategoryTotal] = [], insight: String? = nil, revision: String? = nil, previousDaily: [ReportPoint] = [], contributors: [ReportContributorModel] = [], insights: [ReportInsightModel] = [], currentRange: ReportRangeModel? = nil, comparisonRange: ReportRangeModel? = nil, comparison: ReportComparisonModel? = nil, travelContexts: [ReportTravelContextModel] = []) {
         self.month = month; self.timezone = timezone; self.walletID = walletID; self.snapshotID = snapshotID; self.dataRevision = dataRevision; self.income = income; self.expense = expense; self.net = net
         self.transactionCount = transactionCount; self.weekly = weekly; self.daily = daily; self.categories = categories
         self.insight = insight; self.revision = revision
         self.previousDaily = previousDaily; self.contributors = contributors; self.insights = insights
-        self.currentRange = currentRange; self.comparisonRange = comparisonRange; self.comparison = comparison
+        self.currentRange = currentRange; self.comparisonRange = comparisonRange; self.comparison = comparison; self.travelContexts = travelContexts
     }
 
     init(from decoder: Decoder) throws {
@@ -213,7 +214,7 @@ struct MonthlyReportModel: Decodable, Sendable, Equatable {
             insight = try values.decodeIfPresent(String.self, forKey: .insight)
             revision = try values.decodeIfPresent(String.self, forKey: .revision)
             previousDaily = []; contributors = []; insights = []
-            currentRange = nil; comparisonRange = nil; comparison = nil
+            currentRange = nil; comparisonRange = nil; comparison = nil; travelContexts = []
             return
         }
 
@@ -308,6 +309,7 @@ struct MonthlyReportModel: Decodable, Sendable, Equatable {
         currentRange = try values.decodeIfPresent(ReportRangeModel.self, forKey: .currentRange)
         comparisonRange = try values.decodeIfPresent(ReportRangeModel.self, forKey: .comparisonRange)
         comparison = try values.decodeIfPresent(ReportComparisonModel.self, forKey: .comparison)
+        travelContexts = try values.decodeIfPresent([ReportTravelContextModel].self, forKey: .travelContexts) ?? []
     }
 }
 

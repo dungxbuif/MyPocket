@@ -43,6 +43,7 @@ type InsiderSummary struct {
 	Estimated              bool                   `json:"estimated"`
 	WalletFilter           string                 `json:"wallet_filter,omitempty"`
 	CategoryFilter         string                 `json:"category_filter,omitempty"`
+	TravelContexts         []ReportTravelContext  `json:"travel_contexts,omitempty"`
 }
 
 func SpendingIncomeRatioBPS(expense, income int64) *int64 {

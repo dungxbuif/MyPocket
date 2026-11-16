@@ -22,7 +22,7 @@ Tạo/sửa sự kiện/chuyến đi, bật/tắt Travel Mode và xem giao dịc
 - [x] Một account có thể bật nhiều chuyến; mỗi chuyến áp dụng cho tất cả ví hoặc một ví owner cụ thể. Giao dịch mới chỉ tự gắn khi đúng một chuyến đang hoạt động phù hợp.
 - [x] Tắt/đổi chuyến không viết lại giao dịch cũ; user được sửa/gỡ liên kết.
 - [x] Recurring không tự gắn chuyến; liên kết không ghi đè note user.
-- [ ] Chuyến và giao dịch có thật được dùng làm bối cảnh báo cáo tháng.
+- [x] Chuyến và giao dịch có thật được dùng làm bối cảnh báo cáo tháng.
 
 ## Native E2E bổ sung — gắn/gỡ chuyến thủ công
 
@@ -47,6 +47,13 @@ Tạo/sửa sự kiện/chuyến đi, bật/tắt Travel Mode và xem giao dịc
   và semantics xóa liên kết đều pass (2 tests). Test dùng bản sao DB disposable
   `mypocket_travel_link_verify_20261008`; đã xác nhận 0 fixture wallet/event/
   transaction, dừng API 8081 và xóa đúng DB disposable. Production không truy cập.
+
+## Implementation note — 2026-11-17
+
+Month summaries, monthly reports and Money Insider now expose factual
+`travel_contexts` derived from linked report-eligible transactions in the
+requested account/month/wallet scope. The report-analysis facts pass the same
+contexts to AI without allowing the provider to author numbers or causes.
 
 ## Cần chốt
 

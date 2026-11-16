@@ -7444,6 +7444,12 @@ const docTemplate = `{
                         "$ref": "#/definitions/entity.InsiderExpenseRow"
                     }
                 },
+                "travel_contexts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/entity.ReportTravelContext"
+                    }
+                },
                 "wallet_filter": {
                     "type": "string"
                 }
@@ -7761,6 +7767,12 @@ const docTemplate = `{
                 },
                 "transaction_count": {
                     "type": "integer"
+                },
+                "travel_contexts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/entity.ReportTravelContext"
+                    }
                 }
             }
         },
@@ -7850,6 +7862,12 @@ const docTemplate = `{
                 },
                 "totals": {
                     "$ref": "#/definitions/entity.ReportTotals"
+                },
+                "travel_contexts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/entity.ReportTravelContext"
+                    }
                 }
             }
         },
@@ -8563,6 +8581,41 @@ const docTemplate = `{
                 },
                 "transaction_count": {
                     "type": "integer"
+                }
+            }
+        },
+        "entity.ReportTravelContext": {
+            "type": "object",
+            "properties": {
+                "context": {
+                    "type": "string"
+                },
+                "ends_on": {
+                    "$ref": "#/definitions/entity.CalendarDate"
+                },
+                "event_id": {
+                    "type": "string"
+                },
+                "expense": {
+                    "type": "integer"
+                },
+                "income": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "source_ref": {
+                    "type": "string"
+                },
+                "starts_on": {
+                    "$ref": "#/definitions/entity.CalendarDate"
+                },
+                "transaction_count": {
+                    "type": "integer"
+                },
+                "wallet_id": {
+                    "type": "string"
                 }
             }
         },

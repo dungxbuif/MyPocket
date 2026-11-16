@@ -80,13 +80,17 @@ func (r *InsiderPostgresRepository) ReadInsider(ownerID, month, walletID, catego
 		if err != nil {
 			return err
 		}
+		travelContexts, err := readReportTravelContexts(tx, ownerID, start, next, walletID)
+		if err != nil {
+			return err
+		}
 		result = &entity.InsiderSummary{
 			Month: monthKey, Timezone: user.Timezone, StartAt: start, NextStartAt: next, IsCurrent: isCurrent,
 			Income: income, Expense: expense, Net: income - expense, PreviousExpense: previousExpense,
 			ExpenseDelta: expense - previousExpense, ExpenseChangeBPS: change,
 			AverageDailyExpense: entity.AverageDailySpend(expense, days), DaysConsidered: days,
 			SpendingIncomeRatioBPS: entity.SpendingIncomeRatioBPS(expense, income), TopCategories: categories,
-			TopExpenses: expenses, Estimated: false, WalletFilter: strings.TrimSpace(walletID), CategoryFilter: strings.TrimSpace(categoryID),
+			TopExpenses: expenses, TravelContexts: travelContexts, Estimated: false, WalletFilter: strings.TrimSpace(walletID), CategoryFilter: strings.TrimSpace(categoryID),
 		}
 		return nil
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})

@@ -104,7 +104,9 @@ Monthly reports and analysis use `reports.monthly`,
 `reports.monthly.transactions`, and `reports.analysis.{create,latest,get,cancel}`.
 `reports.analysis.create` takes `snapshot_id` and a stable `client_request_id`;
 read its accepted ID with `reports.analysis.get` rather than resubmitting after
-uncertain acceptance. Portfolio discovery and edits use `portfolio.catalog`,
+uncertain acceptance. Monthly/report and Insider responses may include factual
+`travel_contexts`; these are server-derived linked-event aggregates and are not
+AI-authored claims. Portfolio discovery and edits use `portfolio.catalog`,
 `portfolio.catalog_config`, `portfolio.asset.update_unit`, and
 `portfolio.asset.update_price_source`, preserving canonical `expected_version`.
 

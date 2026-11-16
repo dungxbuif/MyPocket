@@ -19,6 +19,7 @@ type MonthHandler struct {
 	Categories   repository.CategoryRepository
 	Jars         repository.JarRepository
 	Notes        repository.MonthNoteRepository
+	Travel       repository.TravelRepository
 }
 
 type monthNoteInput struct {
@@ -88,6 +89,7 @@ func (h *MonthHandler) Get(c *gin.Context) {
 	now := time.Now()
 	monthKey := month.Format("2006-01")
 	byCategory := map[string]*entity.MonthCategoryTotal{}
+	reportTransactions := make([]entity.Transaction, 0, len(transactions))
 	result := entity.MonthSummary{Month: monthKey, Timezone: user.Timezone, StartAt: start, NextStartAt: next, IsCurrent: now.In(location).Format("2006-01") == monthKey, IsComplete: entity.IsMonthComplete(month, now, location), Categories: []entity.MonthCategoryTotal{}, CalculatedAt: now.UTC()}
 	for _, transaction := range transactions {
 		if transaction.OccurredAt.Before(start) || !transaction.OccurredAt.Before(next) || !transaction.IncludedInReports {
@@ -102,6 +104,7 @@ func (h *MonthHandler) Get(c *gin.Context) {
 		if transaction.Type != entity.TransactionTypeIncome && transaction.Type != entity.TransactionTypeExpense {
 			continue
 		}
+		reportTransactions = append(reportTransactions, transaction)
 		result.TransactionCount++
 		if transaction.Type == entity.TransactionTypeIncome {
 			result.Income += transaction.Amount
@@ -137,6 +140,14 @@ func (h *MonthHandler) Get(c *gin.Context) {
 		return
 	}
 	result.Note = note
+	if h.Travel != nil {
+		events, travelErr := h.Travel.List(owner)
+		if travelErr != nil {
+			monthFail(c, travelErr)
+			return
+		}
+		result.TravelContexts = entity.BuildReportTravelContexts(events, reportTransactions, start, next, "")
+	}
 	jarSummary, err := h.Jars.ListMonth(owner, monthKey, user.Timezone)
 	if err != nil {
 		monthFail(c, err)

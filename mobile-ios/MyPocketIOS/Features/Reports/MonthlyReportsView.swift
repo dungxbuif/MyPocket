@@ -50,6 +50,26 @@ struct MonthlyReportsView: View {
                                 MPStatusMessage(text: "Đang hiển thị bản tổng hợp tương thích; biểu đồ chi tiết cần máy chủ mới.", tone: .info)
                             }
                             summary(report)
+                            if !report.travelContexts.isEmpty {
+                                sectionTitle("Bối cảnh chuyến đi", detail: "Giao dịch đã liên kết trong cùng phạm vi báo cáo")
+                                MPSurfaceCard(style: .grouped) {
+                                    ForEach(report.travelContexts) { travel in
+                                        VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
+                                            HStack {
+                                                MPText(travel.name)
+                                                Spacer()
+                                                MPText(MPFormat.money(travel.expense, masked: masked), style: .secondary)
+                                            }
+                                            if let context = travel.context, !context.isEmpty {
+                                                MPText(context, style: .secondary)
+                                            }
+                                            MPText("\(travel.transactionCount) giao dịch · Thu \(MPFormat.money(travel.income, masked: masked))", style: .secondary)
+                                        }
+                                        .accessibilityIdentifier("report-travel-\(travel.eventID)")
+                                        if travel.id != report.travelContexts.last?.id { MPInsetDivider() }
+                                    }
+                                }
+                            }
                             sectionTitle("Xu hướng", detail: comparisonCaption(report))
                             MPSurfaceCard(style: .grouped) {
                                 MPCumulativeReportChart(current: report.daily, previous: report.comparison?.comparable == true ? report.previousDaily : [], masked: masked) { selectedPoint = $0 }

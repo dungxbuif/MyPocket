@@ -1378,6 +1378,25 @@ struct MonthsView: View {
                             MPEmptyView(title: "Chưa có hũ", detail: "Quản lý hũ cho tháng này nếu cần.")
                         }
                     }
+                    if let travelContexts = summary.travelContexts, !travelContexts.isEmpty {
+                        MPFinanceCard {
+                            MPText("Bối cảnh chuyến đi", style: .emphasis)
+                            ForEach(travelContexts) { travel in
+                                VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
+                                    HStack {
+                                        MPText(travel.name)
+                                        Spacer()
+                                        MPText(MPFormat.money(travel.expense, masked: masked), style: .secondary)
+                                    }
+                                    if let context = travel.context, !context.isEmpty {
+                                        MPText(context, style: .secondary)
+                                    }
+                                    MPText("\(travel.transactionCount) giao dịch · Thu \(MPFormat.money(travel.income, masked: masked))", style: .secondary)
+                                }
+                                .accessibilityIdentifier("month-travel-\(travel.eventID)")
+                            }
+                        }
+                    }
                     MPFinanceCard {
                             MPText("Ghi chú của tôi", style: .emphasis)
                         MPTextEditor(title: "Ghi chú tháng", text: $note, placeholder: "Điều bạn muốn ghi nhớ về tháng này")

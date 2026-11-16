@@ -184,6 +184,7 @@ type MonthlyReport struct {
 	Contributors    []ReportContributor       `json:"contributors"`
 	Budgets         []ReportBudgetPreview     `json:"budgets"`
 	Jars            []ReportJarPreview        `json:"jars"`
+	TravelContexts  []ReportTravelContext     `json:"travel_contexts,omitempty"`
 	QualityFlags    []string                  `json:"quality_flags"`
 	Drilldown       ReportDrilldown           `json:"drilldown"`
 	Insights        []ReportInsight           `json:"insights"`

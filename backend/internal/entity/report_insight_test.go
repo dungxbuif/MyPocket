@@ -3,6 +3,7 @@ package entity
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 func reportString(value string) *string { return &value }
@@ -55,6 +56,22 @@ func TestReportInsightsDoNotInventComparisonFromZeroBaseline(t *testing.T) {
 	if insights := BuildReportInsights(report); len(insights) != 0 {
 		t.Fatalf("zero baseline must not create a comparative insight: %+v", insights)
 	}
+}
+
+func TestReportAnalysisCandidatesIncludeFactualTravelContext(t *testing.T) {
+	report := MonthlyReport{
+		Scope:          MonthlyReportScope{Month: "2026-10", Granularity: "day"},
+		Totals:         ReportTotals{TransactionCount: 2},
+		CurrentRange:   ReportRange{From: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), EndExclusive: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)},
+		TravelContexts: []ReportTravelContext{{EventID: "trip", Name: "Đà Nẵng", Expense: 900000, TransactionCount: 2, SourceRef: "travel:trip"}},
+	}
+	candidates := BuildReportAnalysisCandidates(report)
+	for _, candidate := range candidates {
+		if candidate.ID == "travel:trip" && candidate.Kind == "travel_context" && len(candidate.FactRefs) == 1 && candidate.FactRefs[0] == "travel:trip" {
+			return
+		}
+	}
+	t.Fatalf("travel context candidate missing: %+v", candidates)
 }
 
 func TestCheckedMoneyRejectsOverflowAndKeepsZeroBaselineExplicit(t *testing.T) {

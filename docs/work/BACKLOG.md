@@ -70,8 +70,9 @@ Restored the supplied Travel Mode behavior: multiple active events, each scoped
 to all wallets or one owner wallet; native active/ended grouping and wallet
 scope selection; migration `000056_travel_wallet_scope`; exactly-one eligible
 auto-linking for new ordinary transactions; explicit wallet mismatch rejection.
-Existing links are preserved when events are toggled or edited. Remaining open
-work is report narrative/context and production release verification.
+Existing links are preserved when events are toggled or edited. Factual travel
+contexts now flow into month/report/Insider responses and bounded AI facts.
+Remaining open work is physical UAT and production release verification.
 
 ## Local-first reads and writes — implemented, in_review, 2026-11-03
 
