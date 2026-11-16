@@ -3574,6 +3574,297 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/notification-imports": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "NotificationImports"
+                ],
+                "summary": "List bank notification imports waiting for review or already committed",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Maximum rows (1-100)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/entity.BankNotificationImport"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "NotificationImports"
+                ],
+                "summary": "Submit a bank notification for review or automatic import",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Stable retry key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Bank notification",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.bankNotificationImportInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/entity.BankNotificationImport"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/notification-imports/mappings": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "NotificationImports"
+                ],
+                "summary": "List owner-scoped bank notification mappings",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/entity.BankNotificationMapping"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "NotificationImports"
+                ],
+                "summary": "Create or update an owner-scoped bank notification mapping",
+                "parameters": [
+                    {
+                        "description": "Mapping",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.bankNotificationMappingInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entity.BankNotificationMapping"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/notification-imports/mappings/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "NotificationImports"
+                ],
+                "summary": "Delete an owner-scoped bank notification mapping",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Mapping ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/notification-imports/{id}/approve": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "NotificationImports"
+                ],
+                "summary": "Approve a pending bank notification and create its ledger transaction",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Stable retry key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Import ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Optional wallet/category overrides",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.bankNotificationApprovalInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entity.BankNotificationImport"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/notification-imports/{id}/reject": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "NotificationImports"
+                ],
+                "summary": "Reject a pending bank notification without changing the ledger",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Import ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entity.BankNotificationImport"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/notifications": {
             "get": {
                 "security": [
@@ -6499,6 +6790,94 @@ const docTemplate = `{
                 }
             }
         },
+        "entity.BankNotificationImport": {
+            "type": "object",
+            "properties": {
+                "account_identifier": {
+                    "type": "string"
+                },
+                "amount": {
+                    "type": "integer"
+                },
+                "category_id": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "included_in_reports": {
+                    "type": "boolean"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "occurred_at": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "review_reason": {
+                    "type": "string"
+                },
+                "source_application": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "transaction_id": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "wallet_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "entity.BankNotificationMapping": {
+            "type": "object",
+            "properties": {
+                "account_identifier": {
+                    "type": "string"
+                },
+                "category_id": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "included_in_reports": {
+                    "type": "boolean"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "source_application": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "wallet_id": {
+                    "type": "string"
+                }
+            }
+        },
         "entity.Budget": {
             "type": "object",
             "properties": {
@@ -8892,6 +9271,86 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "label": {
+                    "type": "string"
+                }
+            }
+        },
+        "httpapi.bankNotificationApprovalInput": {
+            "type": "object",
+            "properties": {
+                "category_id": {
+                    "type": "string"
+                },
+                "included_in_reports": {
+                    "type": "boolean"
+                },
+                "wallet_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "httpapi.bankNotificationImportInput": {
+            "type": "object",
+            "required": [
+                "notification_text",
+                "request_id",
+                "source_application"
+            ],
+            "properties": {
+                "account_identifier": {
+                    "type": "string"
+                },
+                "category_id": {
+                    "type": "string"
+                },
+                "included_in_reports": {
+                    "type": "boolean"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "notification_text": {
+                    "type": "string"
+                },
+                "occurred_at": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "source_application": {
+                    "type": "string"
+                },
+                "wallet_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "httpapi.bankNotificationMappingInput": {
+            "type": "object",
+            "required": [
+                "account_identifier",
+                "category_id",
+                "source_application",
+                "wallet_id"
+            ],
+            "properties": {
+                "account_identifier": {
+                    "type": "string"
+                },
+                "category_id": {
+                    "type": "string"
+                },
+                "included_in_reports": {
+                    "type": "boolean"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "source_application": {
+                    "type": "string"
+                },
+                "wallet_id": {
                     "type": "string"
                 }
             }

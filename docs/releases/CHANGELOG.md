@@ -2099,3 +2099,11 @@ messages without creating a second resource proposal. The previous card stays
 in history as superseded, the replacement still requires explicit confirmation,
 and proposal cards share a more compact reference-style layout with friendly
 labels instead of internal identifiers.
+## Unreleased
+
+- Added owner-scoped bank notification import inbox and account mappings with
+  review-first/automatic safety gates, idempotent ledger writes, REST/OpenAPI/
+  MCP routes, an in-app review screen, and an iOS Apple Shortcut App Intent.
+  Apple Pay remains out of scope; device notification/locked execution and
+  production migration are still release gates. Automatic mode remains behind
+  `BANK_NOTIFICATION_AUTOMATIC_ENABLED=false` by default.

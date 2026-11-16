@@ -18,6 +18,16 @@ shared_fields:
 updated: 2026-11-02
 ---
 
+## Bank notification import via Apple Shortcut — implemented locally, device gate open, 2026-11-17
+
+Added owner-scoped notification inbox/mapping tables (`000058`), conservative
+review/automatic state transitions, idempotent ledger creation, authenticated
+REST/OpenAPI/MCP routes, and an iOS App Intent/Shortcut action. Apple Pay is
+out of scope. Device notification payload/locked execution, revoke/account
+switch, and production migration/UAT remain open.
+
+[Detail design](tickets/BANK-NOTIFICATION-IMPORT-20261117-DETAIL_DESIGN.md)
+
 ## Portfolio trade ↔ wallet settlement — implemented locally, in_review, 2026-11-17
 
 New portfolio trades can opt into an owner-selected non-credit VND wallet. Buy

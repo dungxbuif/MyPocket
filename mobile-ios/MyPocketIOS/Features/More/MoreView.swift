@@ -4,7 +4,7 @@ enum MoreDestination: String, CaseIterable, Identifiable, Hashable {
     // Keep account near the top of the menu. The shell owns a persistent
     // bottom tab bar, so placing it last makes its hit target overlap that
     // bar on compact phones.
-    case wallets, budgets, reports, categories, jars, months, recurring, travel, obligations, portfolio, credit, aiEntry, account, feedback, notifications, assistant
+    case wallets, budgets, reports, categories, jars, months, recurring, travel, obligations, portfolio, credit, aiEntry, account, feedback, notifications, bankImports, assistant
 
     var id: String { rawValue }
     var title: String {
@@ -21,6 +21,7 @@ enum MoreDestination: String, CaseIterable, Identifiable, Hashable {
         case .portfolio: return "Tài sản tích lũy"
         case .credit: return "Sổ tín dụng"
         case .notifications: return "Thông báo"
+        case .bankImports: return "Thông báo ngân hàng"
         case .assistant: return "Trợ lý tài chính"
         case .aiEntry: return "Nhập giao dịch bằng AI"
         case .feedback: return "Phản hồi & nhật ký thay đổi"
@@ -42,6 +43,7 @@ enum MoreDestination: String, CaseIterable, Identifiable, Hashable {
         case .portfolio: return MPIconCatalog.assetName(for: .investment)
         case .credit: return MPIconCatalog.assetName(for: .credit)
         case .notifications: return MPIconCatalog.assetName(for: .bell)
+        case .bankImports: return "bell.badge"
         case .assistant: return MPIconCatalog.assetName(for: .assistant)
         case .aiEntry: return MPIconCatalog.assetName(for: .ledger)
         case .feedback: return MPReferenceIcon.feedback
@@ -64,7 +66,7 @@ enum MoreReferencePresentation {
         Section(title: "Phản hồi", items: [.feedback]),
         Section(title: "Tài sản", items: [.wallets, .credit, .portfolio]),
         Section(title: "Kế hoạch", items: [.budgets, .jars, .months]),
-        Section(title: "Giao dịch", items: [.categories, .recurring, .travel, .obligations, .reports]),
+        Section(title: "Giao dịch", items: [.categories, .recurring, .travel, .obligations, .reports, .bankImports]),
         Section(title: "Trợ lý", items: [.assistant, .aiEntry])
     ]
 
@@ -257,6 +259,7 @@ struct SecondaryScreen: View {
             case .portfolio: PortfolioView(api: api, onBack: onBack)
             case .credit: CreditView(api: api, onBack: onBack)
             case .notifications: NotificationsView(api: api, onBack: onBack, timeZone: accountTimeZone)
+            case .bankImports: BankNotificationImportsView(api: api, onBack: onBack)
             case .assistant: AssistantView(api: api, onBack: onBack, ownerID: assistantOwnerID, masked: masked)
             case .aiEntry: AIEntryView(api: api, onBack: onBack)
             case .feedback: FeedbackView(api: api, onBack: onBack)
@@ -284,5 +287,132 @@ struct SecondaryScreen: View {
             return TimeZone(identifier: session.user.timezone ?? "") ?? .current
         }
         return .current
+    }
+}
+
+struct BankNotificationImportsView: View {
+    let api: FinanceAPI
+    let onBack: () -> Void
+    @State private var imports: [BankNotificationImportModel] = []
+    @State private var wallets: [WalletModel] = []
+    @State private var categories: [CategoryModel] = []
+    @State private var selectedWallets: [String: String] = [:]
+    @State private var selectedCategories: [String: String] = [:]
+    @State private var loading = false
+    @State private var busyID: String?
+    @State private var errorMessage: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: MPMetrics.sectionSpacing) {
+                MPScreenHeader(title: "Thông báo ngân hàng", leading: { MPIconButton(systemName: "chevron.left", label: "Quay lại", action: onBack) }, trailing: { MPIconButton(systemName: "arrow.clockwise", label: "Tải lại", action: { Task { await load() } }) })
+                if loading && imports.isEmpty {
+                    ProgressView().frame(maxWidth: .infinity)
+                } else if imports.isEmpty {
+                    MPEmptyView(title: "Chưa có thông báo ngân hàng", detail: "Chạy phím tắt Apple để gửi thông báo vào MyPocket.")
+                } else {
+                    ForEach(imports) { item in
+                        importCard(item)
+                    }
+                }
+                if let errorMessage {
+                    MPStatusMessage(text: errorMessage, tone: .danger)
+                }
+            }
+            .padding(MPMetrics.pagePadding)
+        }
+        .background(MPColor.canvas.ignoresSafeArea())
+        .task { await load() }
+    }
+
+    @ViewBuilder
+    private func importCard(_ item: BankNotificationImportModel) -> some View {
+        MPSurfaceCard(style: .grouped) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    MPText(item.sourceApplication, style: .title)
+                    Spacer()
+                    MPText(statusTitle(item.status), style: .secondary)
+                }
+                MPText(item.amount.map { "\($0) ₫ · \(item.type == "income" ? "Thu" : "Chi")" } ?? "Chưa đọc được số tiền", style: .body)
+                if item.status == "pending_review" {
+                    Picker("Ví", selection: walletBinding(for: item)) {
+                        Text("Chọn ví").tag("")
+                        ForEach(wallets.filter { $0.type != "credit" }) { wallet in
+                            Text(wallet.name).tag(wallet.id)
+                        }
+                    }
+                    Picker("Danh mục", selection: categoryBinding(for: item)) {
+                        Text("Chọn danh mục").tag("")
+                        ForEach(categories.filter { $0.kind == (item.type ?? "expense") && $0.isActive != false }) { category in
+                            Text(category.name).tag(category.id)
+                        }
+                    }
+                    HStack {
+                        MPButton("Duyệt", style: .primary, isLoading: busyID == item.id, isDisabled: busyID != nil || walletBinding(for: item).wrappedValue.isEmpty || categoryBinding(for: item).wrappedValue.isEmpty, fullWidth: false) {
+                            Task { await approve(item) }
+                        }
+                        MPButton("Bỏ qua", style: .secondary, isLoading: busyID == item.id, isDisabled: busyID != nil, fullWidth: false) {
+                            Task { await reject(item) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func walletBinding(for item: BankNotificationImportModel) -> Binding<String> {
+        Binding(get: { selectedWallets[item.id] ?? item.walletID ?? "" }, set: { selectedWallets[item.id] = $0 })
+    }
+
+    private func categoryBinding(for item: BankNotificationImportModel) -> Binding<String> {
+        Binding(get: { selectedCategories[item.id] ?? item.categoryID ?? "" }, set: { selectedCategories[item.id] = $0 })
+    }
+
+    private func statusTitle(_ status: String) -> String {
+        switch status {
+        case "committed": return "Đã ghi"
+        case "duplicate": return "Trùng"
+        case "rejected": return "Đã bỏ qua"
+        default: return "Chờ duyệt"
+        }
+    }
+
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        do {
+            async let importRows = api.bankNotificationImports()
+            async let walletRows = api.wallets()
+            async let categoryRows = api.categories()
+            imports = try await importRows
+            wallets = try await walletRows
+            categories = try await categoryRows
+            errorMessage = nil
+        } catch {
+            errorMessage = "Không tải được thông báo ngân hàng."
+        }
+    }
+
+    private func approve(_ item: BankNotificationImportModel) async {
+        busyID = item.id
+        defer { busyID = nil }
+        do {
+            _ = try await api.approveBankNotificationImport(id: item.id, walletID: walletBinding(for: item).wrappedValue, categoryID: categoryBinding(for: item).wrappedValue, idempotencyKey: UUID().uuidString)
+            await load()
+        } catch {
+            errorMessage = "Không duyệt được giao dịch này."
+        }
+    }
+
+    private func reject(_ item: BankNotificationImportModel) async {
+        busyID = item.id
+        defer { busyID = nil }
+        do {
+            _ = try await api.rejectBankNotificationImport(id: item.id)
+            await load()
+        } catch {
+            errorMessage = "Không bỏ qua được thông báo này."
+        }
     }
 }

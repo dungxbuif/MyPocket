@@ -56,6 +56,32 @@ final class FinanceAPI: @unchecked Sendable {
         let _: EmptyResponse = try await client.send(APIRequest(path: "/notifications/\(id)/read", method: .post))
     }
 
+    func submitBankNotificationImport(_ input: BankNotificationImportInputModel, idempotencyKey: String) async throws -> BankNotificationImportModel {
+        try await client.send(APIRequest(path: "/notification-imports", method: .post, body: try body(input), idempotencyKey: idempotencyKey))
+    }
+
+    func bankNotificationImports(limit: Int = 50) async throws -> [BankNotificationImportModel] {
+        try await client.send(APIRequest(path: "/notification-imports?limit=\(max(1, min(limit, 100)))"))
+    }
+
+    func approveBankNotificationImport(id: String, walletID: String? = nil, categoryID: String? = nil, includedInReports: Bool? = nil, idempotencyKey: String) async throws -> BankNotificationImportModel {
+        struct Input: Encodable {
+            let walletID: String?
+            let categoryID: String?
+            let includedInReports: Bool?
+            enum CodingKeys: String, CodingKey {
+                case walletID = "wallet_id"
+                case categoryID = "category_id"
+                case includedInReports = "included_in_reports"
+            }
+        }
+        return try await client.send(APIRequest(path: "/notification-imports/\(id)/approve", method: .post, body: try body(Input(walletID: walletID, categoryID: categoryID, includedInReports: includedInReports)), idempotencyKey: idempotencyKey))
+    }
+
+    func rejectBankNotificationImport(id: String) async throws -> BankNotificationImportModel {
+        try await client.send(APIRequest(path: "/notification-imports/\(id)/reject", method: .post))
+    }
+
     /// Registers the current APNs token as owner-scoped metadata. This does
     /// not imply that APNs delivery is configured; the server response only
     /// contains registration metadata and never echoes the provider token.

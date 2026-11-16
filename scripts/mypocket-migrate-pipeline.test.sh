@@ -31,6 +31,6 @@ grep -Fq 'registry.dungxbuif.com' "${job_file}"
 grep -Fq 'BUILT_IMAGE_REF' "${job_file}"
 grep -Fq -- '--entrypoint /app/migrate' "${job_file}"
 grep -Fq '"${image_ref}" up' "${job_file}"
-grep -Fq 'version: ${MYPOCKET_EXPECTED_MIGRATION_VERSION:-56} dirty: false' "${job_file}"
+grep -Fq 'version: ${MYPOCKET_EXPECTED_MIGRATION_VERSION:-58} dirty: false' "${job_file}"
 
 echo 'PASS: MyPocket inert production migration pipeline contract'

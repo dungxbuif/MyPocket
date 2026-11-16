@@ -37,7 +37,7 @@ second static list of schemas in Swagger. Each entry publishes its stable
 domain-qualified `name`, a description containing its canonical `METHOD /path`,
 and an `inputSchema` with a closed object (`additionalProperties: false`). Path
 parameters are required fields; handler business validation still applies.
-The current tested inventory is 122 named tools covering every authenticated
+The current tested inventory is 129 named tools covering every authenticated
 owner operation, with 19 excluded credential-establishment, public,
 service-token, and MCP transport method/path entries. Owner operations cannot be
 excluded merely because a client is an agent. New owner routes must update the
@@ -54,7 +54,7 @@ are route classifications, not permission scopes:
   "authority": "same_owner_user_operations_no_scopes",
   "catalog_method": "tools/list",
   "schema_field": "inputSchema",
-  "tool_count": 122,
+  "tool_count": 129,
   "excluded_operations": [
     "POST /api/v1/login",
     "POST /api/v1/auth/refresh",

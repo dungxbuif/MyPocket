@@ -42,6 +42,34 @@ type ExternalOperationCatalog struct {
 	byName     map[string]ExternalOperation
 }
 
+type notificationImportInput struct {
+	RequestID         string     `json:"request_id"`
+	SourceApplication string     `json:"source_application"`
+	AccountIdentifier string     `json:"account_identifier"`
+	NotificationText  string     `json:"notification_text"`
+	Mode              string     `json:"mode"`
+	WalletID          *string    `json:"wallet_id"`
+	CategoryID        *string    `json:"category_id"`
+	IncludedInReports *bool      `json:"included_in_reports"`
+	OccurredAt        *time.Time `json:"occurred_at"`
+}
+
+type notificationImportApproval struct {
+	ID                string  `json:"id"`
+	WalletID          *string `json:"wallet_id"`
+	CategoryID        *string `json:"category_id"`
+	IncludedInReports *bool   `json:"included_in_reports"`
+}
+
+type notificationImportMappingInput struct {
+	SourceApplication string `json:"source_application"`
+	AccountIdentifier string `json:"account_identifier"`
+	WalletID          string `json:"wallet_id"`
+	CategoryID        string `json:"category_id"`
+	Mode              string `json:"mode"`
+	IncludedInReports *bool  `json:"included_in_reports"`
+}
+
 func (c *ExternalOperationCatalog) List() []ExternalOperation {
 	if c == nil {
 		return nil
@@ -929,6 +957,13 @@ func DefaultExternalOperationCatalog() *ExternalOperationCatalog {
 	add("notifications.read", "POST", "/api/v1/notifications/{id}/read", nil)
 	add("notifications.device.register", "POST", "/api/v1/notifications/devices", usecase.PushTokenInput{})
 	add("notifications.device.revoke", "DELETE", "/api/v1/notifications/devices/{id}", nil)
+	add("notification_import.list", "GET", "/api/v1/notification-imports", nil, "limit")
+	add("notification_import.submit", "POST", "/api/v1/notification-imports", notificationImportInput{})
+	add("notification_import.approve", "POST", "/api/v1/notification-imports/{id}/approve", notificationImportApproval{})
+	add("notification_import.reject", "POST", "/api/v1/notification-imports/{id}/reject", nil)
+	add("notification_import.mapping.list", "GET", "/api/v1/notification-imports/mappings", nil)
+	add("notification_import.mapping.upsert", "POST", "/api/v1/notification-imports/mappings", notificationImportMappingInput{})
+	add("notification_import.mapping.delete", "DELETE", "/api/v1/notification-imports/mappings/{id}", nil)
 	add("obligations.list", "GET", "/api/v1/obligations", nil)
 	add("obligations.create", "POST", "/api/v1/obligations", obligationInput{})
 	add("obligations.update", "PATCH", "/api/v1/obligations/{id}", obligationInput{})
@@ -977,7 +1012,7 @@ func DefaultExternalOperationCatalog() *ExternalOperationCatalog {
 			fields["base64"] = map[string]any{"type": "string", "minLength": 1, "maxLength": base64.StdEncoding.EncodedLen(1 << 20)}
 		case "wallets.create", "categories.create", "budgets.create", "jars.create", "transactions.create", "transactions.transfer.create":
 			op.Idempotency = "optional"
-		case "transactions.transfer.update", "transactions.transfer.delete", "budget_series.create", "budget_series.update", "budget_series.stop", "portfolio.trade.correct", "advisor.reset":
+		case "transactions.transfer.update", "transactions.transfer.delete", "budget_series.create", "budget_series.update", "budget_series.stop", "portfolio.trade.correct", "advisor.reset", "notification_import.submit", "notification_import.approve":
 			op.Idempotency = "required"
 		case "advisor.messages_async":
 			op.Async = true

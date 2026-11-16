@@ -113,3 +113,11 @@ Reservation/domain
 write/completion share one SQL transaction; rollback leaves no receipt or ledger
 row. No Redis durability dependency/new offline migration. Do not overwrite30.
 [Decision](../decisions/ADR-018-reuse-durable-financial-receipts.md).
+## Bank notification imports (migration 000058)
+
+`bank_notification_imports` is a bounded owner-scoped inbox; it stores a
+source hash and the worker clears raw source text after 30 days while keeping
+the minimal audit row. `bank_notification_mappings`
+holds explicit source-account → wallet/category settings. Automatic imports
+create ordinary transactions through the existing idempotent writer; review
+rows remain inert until approval. Apple Pay is not represented in this schema.

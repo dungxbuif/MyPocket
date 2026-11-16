@@ -52,6 +52,8 @@ func main() {
 	advisorRepository := repo.NewAdvisorPostgresRepository(database)
 	entryTaskRepository := repo.NewAdvisorEntryPostgresRepository(database)
 	entryRepository := repo.NewAIEntryPostgresRepository(database)
+	bankNotificationImports := repo.NewBankNotificationPostgresRepository(database)
+	bankNotificationRetention, _ := bankNotificationImports.(repository.BankNotificationRetentionRepository)
 	reportAnalysisRepository := repo.NewReportAnalysisPostgresRepository(database)
 	reportSnapshotRepository := repo.NewReportSnapshotPostgresRepository(database)
 	marketRepository := repo.NewAssetMarketPostgresRepository(database)
@@ -141,6 +143,9 @@ func main() {
 		if _, err := runReportRetentionPass(context.Background(), reportAnalysisRepository, reportSnapshotRepository, time.Now().UTC()); err != nil {
 			log.Printf("report retention worker pass failed: %v", err)
 		}
+		if purged, err := runBankNotificationRetentionPass(bankNotificationRetention, time.Now().UTC()); err != nil {
+			log.Printf("bank notification retention worker pass failed after %d source(s): %v", purged, err)
+		}
 		if result, err := runMarketPricePass(context.Background(), marketPriceService, time.Now().UTC()); err != nil {
 			log.Printf("market price worker pass failed after %d quote(s): %v", result.QuotesAccepted, err)
 		} else if result.Claimed > 0 || result.Skipped > 0 {
@@ -171,6 +176,17 @@ func main() {
 		}
 		time.Sleep(interval)
 	}
+}
+
+type bankNotificationRetentionRunner interface {
+	PurgeExpiredBankNotificationSources(time.Time, int) (int64, error)
+}
+
+func runBankNotificationRetentionPass(runner bankNotificationRetentionRunner, now time.Time) (int64, error) {
+	if runner == nil {
+		return 0, nil
+	}
+	return runner.PurgeExpiredBankNotificationSources(now, 100)
 }
 
 type attachmentCleanupRunner interface {

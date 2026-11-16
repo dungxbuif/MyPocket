@@ -785,6 +785,14 @@ final class FinanceModelTests: XCTestCase {
         XCTAssertNil(notification.readAt)
     }
 
+    func testBankNotificationImportDecodeDoesNotRequireHiddenOwnerField() throws {
+        let data = Data(#"{"id":"import-1","request_id":"request-1","source_application":"BIDV","account_identifier":"03****37","mode":"review","status":"pending_review","type":"expense","amount":65000,"occurred_at":"2026-11-17T03:00:00Z","included_in_reports":true,"created_at":"2026-11-17T03:00:00Z","updated_at":"2026-11-17T03:00:00Z","expires_at":"2026-12-17T03:00:00Z"}"#.utf8)
+        let item = try JSONDecoder.mypocket.decode(BankNotificationImportModel.self, from: data)
+        XCTAssertEqual(item.id, "import-1")
+        XCTAssertEqual(item.amount, 65_000)
+        XCTAssertEqual(item.status, "pending_review")
+    }
+
     func testPortfolioTradeDraftValidatorMirrorsBackendNumericContract() {
         XCTAssertTrue(PortfolioTradeDraftValidator.isValid(side: "buy", quantity: "1.25000000", unitPrice: "72000", fee: "1000"))
         XCTAssertTrue(PortfolioTradeDraftValidator.isValid(side: "sell", quantity: "0.25", unitPrice: "0", fee: ""))

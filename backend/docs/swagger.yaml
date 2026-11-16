@@ -88,6 +88,64 @@ definitions:
       server_time:
         type: string
     type: object
+  entity.BankNotificationImport:
+    properties:
+      account_identifier:
+        type: string
+      amount:
+        type: integer
+      category_id:
+        type: string
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      included_in_reports:
+        type: boolean
+      mode:
+        type: string
+      occurred_at:
+        type: string
+      request_id:
+        type: string
+      review_reason:
+        type: string
+      source_application:
+        type: string
+      status:
+        type: string
+      transaction_id:
+        type: string
+      type:
+        type: string
+      updated_at:
+        type: string
+      wallet_id:
+        type: string
+    type: object
+  entity.BankNotificationMapping:
+    properties:
+      account_identifier:
+        type: string
+      category_id:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: string
+      included_in_reports:
+        type: boolean
+      mode:
+        type: string
+      source_application:
+        type: string
+      updated_at:
+        type: string
+      wallet_id:
+        type: string
+    type: object
   entity.Budget:
     properties:
       base_limit_amount:
@@ -1671,6 +1729,60 @@ definitions:
         type: string
       label:
         type: string
+    type: object
+  httpapi.bankNotificationApprovalInput:
+    properties:
+      category_id:
+        type: string
+      included_in_reports:
+        type: boolean
+      wallet_id:
+        type: string
+    type: object
+  httpapi.bankNotificationImportInput:
+    properties:
+      account_identifier:
+        type: string
+      category_id:
+        type: string
+      included_in_reports:
+        type: boolean
+      mode:
+        type: string
+      notification_text:
+        type: string
+      occurred_at:
+        type: string
+      request_id:
+        type: string
+      source_application:
+        type: string
+      wallet_id:
+        type: string
+    required:
+    - notification_text
+    - request_id
+    - source_application
+    type: object
+  httpapi.bankNotificationMappingInput:
+    properties:
+      account_identifier:
+        type: string
+      category_id:
+        type: string
+      included_in_reports:
+        type: boolean
+      mode:
+        type: string
+      source_application:
+        type: string
+      wallet_id:
+        type: string
+    required:
+    - account_identifier
+    - category_id
+    - source_application
+    - wallet_id
     type: object
   httpapi.budgetInput:
     properties:
@@ -4525,6 +4637,186 @@ paths:
       summary: Save the user's independent note for an account month
       tags:
       - Months
+  /api/v1/notification-imports:
+    get:
+      parameters:
+      - description: Maximum rows (1-100)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/entity.BankNotificationImport'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: List bank notification imports waiting for review or already committed
+      tags:
+      - NotificationImports
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Stable retry key
+        in: header
+        name: Idempotency-Key
+        required: true
+        type: string
+      - description: Bank notification
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.bankNotificationImportInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/entity.BankNotificationImport'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Submit a bank notification for review or automatic import
+      tags:
+      - NotificationImports
+  /api/v1/notification-imports/{id}/approve:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Stable retry key
+        in: header
+        name: Idempotency-Key
+        required: true
+        type: string
+      - description: Import ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Optional wallet/category overrides
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/httpapi.bankNotificationApprovalInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/entity.BankNotificationImport'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Approve a pending bank notification and create its ledger transaction
+      tags:
+      - NotificationImports
+  /api/v1/notification-imports/{id}/reject:
+    post:
+      parameters:
+      - description: Import ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/entity.BankNotificationImport'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Reject a pending bank notification without changing the ledger
+      tags:
+      - NotificationImports
+  /api/v1/notification-imports/mappings:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/entity.BankNotificationMapping'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: List owner-scoped bank notification mappings
+      tags:
+      - NotificationImports
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Mapping
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.bankNotificationMappingInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/entity.BankNotificationMapping'
+      security:
+      - BearerAuth: []
+      summary: Create or update an owner-scoped bank notification mapping
+      tags:
+      - NotificationImports
+  /api/v1/notification-imports/mappings/{id}:
+    delete:
+      parameters:
+      - description: Mapping ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Delete an owner-scoped bank notification mapping
+      tags:
+      - NotificationImports
   /api/v1/notifications:
     get:
       produces:

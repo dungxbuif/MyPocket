@@ -261,6 +261,87 @@ struct TransactionInputModel: Codable, Sendable {
     var expectedVersion: Int64? = nil
 }
 
+struct BankNotificationImportInputModel: Codable, Sendable {
+    var requestID: String
+    var sourceApplication: String
+    var accountIdentifier: String?
+    var notificationText: String
+    var mode: String = "review"
+    var walletID: String?
+    var categoryID: String?
+    var includedInReports: Bool?
+    var occurredAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case requestID
+        case sourceApplication
+        case accountIdentifier
+        case notificationText
+        case mode
+        case walletID
+        case categoryID
+        case includedInReports
+        case occurredAt
+    }
+}
+
+struct BankNotificationImportModel: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    let requestID: String
+    let sourceApplication: String
+    let accountIdentifier: String?
+    let mode: String
+    let status: String
+    let type: String?
+    let amount: Int64?
+    let occurredAt: String
+    let walletID: String?
+    let categoryID: String?
+    let transactionID: String?
+    let includedInReports: Bool
+    let reviewReason: String?
+    let createdAt: String
+    let updatedAt: String
+    let expiresAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case requestID
+        case sourceApplication
+        case accountIdentifier
+        case mode, status, type, amount
+        case occurredAt
+        case walletID
+        case categoryID
+        case transactionID
+        case includedInReports
+        case reviewReason
+        case createdAt
+        case updatedAt
+        case expiresAt
+    }
+}
+
+struct BankNotificationMappingModel: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    let sourceApplication: String
+    let accountIdentifier: String
+    let walletID: String
+    let categoryID: String
+    let mode: String
+    let includedInReports: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case sourceApplication
+        case accountIdentifier
+        case walletID
+        case categoryID
+        case mode
+        case includedInReports
+    }
+}
+
 struct BulkDeleteInputModel: Codable, Sendable {
     var transactionIDs: [String]
 

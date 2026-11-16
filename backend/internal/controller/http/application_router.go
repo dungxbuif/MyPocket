@@ -10,36 +10,37 @@ import (
 // in the executable. Empty service values still register their routes so route
 // contract verification never depends on a live database or provider.
 type ApplicationHandlers struct {
-	Auth           *AuthHandler
-	Profile        *ProfileHandler
-	Home           *HomeHandler
-	Category       *CategoryHandler
-	Wallet         *WalletHandler
-	Transaction    *TransactionHandler
-	Middleware     *AuthMiddleware
-	Notification   *NotificationHandler
-	APIKey         *APIKeyHandler
-	Budget         *BudgetHandler
-	BudgetSeries   *BudgetSeriesHandler
-	BudgetReport   *BudgetReportHandler
-	Savings        *SavingsReportHandler
-	Jar            *JarHandler
-	Month          *MonthHandler
-	Recurring      *RecurringHandler
-	Credit         *CreditHandler
-	Travel         *TravelHandler
-	Obligation     *ObligationHandler
-	Portfolio      *PortfolioHandler
-	AssetMarket    *AssetMarketHandler
-	Insider        *InsiderHandler
-	MonthlyReport  *MonthlyReportHandler
-	ReportAnalysis *ReportAnalysisHandler
-	AIEntry        *AIEntryHandler
-	Advisor        *AdvisorHandler
-	AssistantProxy *FinanceAssistantProxy
-	Feedback       *FeedbackHandler
-	Changelog      *ChangelogHandler
-	FeedbackAgent  *FeedbackAgentMiddleware
+	Auth                   *AuthHandler
+	Profile                *ProfileHandler
+	Home                   *HomeHandler
+	Category               *CategoryHandler
+	Wallet                 *WalletHandler
+	Transaction            *TransactionHandler
+	Middleware             *AuthMiddleware
+	Notification           *NotificationHandler
+	BankNotificationImport *BankNotificationImportHandler
+	APIKey                 *APIKeyHandler
+	Budget                 *BudgetHandler
+	BudgetSeries           *BudgetSeriesHandler
+	BudgetReport           *BudgetReportHandler
+	Savings                *SavingsReportHandler
+	Jar                    *JarHandler
+	Month                  *MonthHandler
+	Recurring              *RecurringHandler
+	Credit                 *CreditHandler
+	Travel                 *TravelHandler
+	Obligation             *ObligationHandler
+	Portfolio              *PortfolioHandler
+	AssetMarket            *AssetMarketHandler
+	Insider                *InsiderHandler
+	MonthlyReport          *MonthlyReportHandler
+	ReportAnalysis         *ReportAnalysisHandler
+	AIEntry                *AIEntryHandler
+	Advisor                *AdvisorHandler
+	AssistantProxy         *FinanceAssistantProxy
+	Feedback               *FeedbackHandler
+	Changelog              *ChangelogHandler
+	FeedbackAgent          *FeedbackAgentMiddleware
 }
 
 type ApplicationRouterOptions struct {
@@ -55,6 +56,7 @@ func NewApplicationRouter(handlers ApplicationHandlers, options ApplicationRoute
 	middleware := applicationHandler(handlers.Middleware)
 	r := NewRouter(applicationHandler(handlers.Auth), applicationHandler(handlers.Profile), applicationHandler(handlers.Home), applicationHandler(handlers.Category), applicationHandler(handlers.Wallet), applicationHandler(handlers.Transaction), middleware, options.AllowedOrigins)
 	r.RegisterNotificationRoutes(applicationHandler(handlers.Notification))
+	r.RegisterBankNotificationImportRoutes(applicationHandler(handlers.BankNotificationImport))
 	r.RegisterAPIKeyRoutes(applicationHandler(handlers.APIKey))
 	r.RegisterBudgetRoutes(applicationHandler(handlers.Budget))
 	r.RegisterBudgetSeriesRoutes(applicationHandler(handlers.BudgetSeries))

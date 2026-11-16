@@ -86,6 +86,13 @@ GET /api/v1/notifications
 POST /api/v1/notifications/{id}/read
 POST /api/v1/notifications/devices
 DELETE /api/v1/notifications/devices/{id}
+GET /api/v1/notification-imports
+POST /api/v1/notification-imports
+POST /api/v1/notification-imports/{id}/approve
+POST /api/v1/notification-imports/{id}/reject
+GET /api/v1/notification-imports/mappings
+POST /api/v1/notification-imports/mappings
+DELETE /api/v1/notification-imports/mappings/{id}
 GET /api/v1/obligations
 POST /api/v1/obligations
 PATCH /api/v1/obligations/{id}
