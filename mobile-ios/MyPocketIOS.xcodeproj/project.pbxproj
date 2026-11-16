@@ -550,9 +550,9 @@
 		};
 		D3E1F211EA2E96C74BB36988 /* App */ = {
 			isa = PBXGroup;
-				B1B1D7C7F4F247A6A2A6D4E0 /* AppShortcuts.swift */,
 			children = (
 				F16A402CDCC8CC0958C9E728 /* AppRootView.swift */,
+				B1B1D7C7F4F247A6A2A6D4E0 /* AppShortcuts.swift */,
 				9723A8BA4562D535FB497660 /* MyPocketIOSApp.swift */,
 			);
 			path = App;
