@@ -58,14 +58,12 @@ async def test_atomic_memory_replacement_is_owner_scoped() -> None:
     now = datetime.now(UTC)
     first = MemoryRecord("m1", "owner-a", "preference", "short", "owner_correction", "m1", 1.0, None, now)
     second = MemoryRecord("m2", "owner-a", "preference", "detailed", "owner_correction", "m2", 1.0, None, now)
-    third = MemoryRecord("m3", "owner-a", "preference", "compact", "owner_correction", "m3", 1.0, None, now)
 
     await persistence.put_memory(first)
     await asyncio.gather(
         persistence.put_memory(second, supersede_id=first.id),
-        persistence.put_memory(third, supersede_id=first.id, supersede_kind="preference"),
         persistence.put_memory(
-            MemoryRecord("m4", "owner-b", "preference", "other", "owner_correction", "m4", 1.0, None, now),
+            MemoryRecord("m3", "owner-b", "preference", "other", "owner_correction", "m3", 1.0, None, now),
             supersede_id=None,
         ),
     )

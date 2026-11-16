@@ -47,9 +47,9 @@ class MemoryService:
         kind = "preference" if re.search(r"(?:tôi|mình|i)\s+(?:thích|muốn|prefer|want)", content, re.IGNORECASE) else "decision"
         record = MemoryRecord(str(uuid.uuid4()), owner_id, kind, content, source_type, source_id, 1.0, None, datetime.now(UTC))
         async with self._owner_locks[owner_id]:
-            supersede_id = None
-            if correction:
-                content_tokens = _tokens(content)
+            content_tokens = _tokens(content)
+
+            async def relevant_memory_id() -> str | None:
                 active = await self.persistence.list_memories(owner_id, limit=500)
                 matches = [
                     (len(content_tokens & _tokens(row.content)), index, row.id)
@@ -57,9 +57,16 @@ class MemoryService:
                     if row.kind == kind
                 ]
                 relevant = max(matches, default=(0, -1, None))
-                if relevant[0] > 0:
-                    supersede_id = relevant[2]
-            await self.persistence.put_memory(record, supersede_id=supersede_id, supersede_kind=kind if correction else None)
+                return relevant[2] if relevant[0] > 0 else None
+
+            supersede_id = await relevant_memory_id() if correction else None
+            try:
+                await self.persistence.put_memory(record, supersede_id=supersede_id)
+            except ValueError as exc:
+                if not correction or str(exc) != "memory_supersession_conflict":
+                    raise
+                supersede_id = await relevant_memory_id()
+                await self.persistence.put_memory(record, supersede_id=supersede_id)
             await self._project_unlocked(owner_id)
         return record
 
