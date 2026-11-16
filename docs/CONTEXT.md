@@ -32,9 +32,15 @@ rows. Ordinary transaction auto-linking requires exactly one eligible event,
 and explicit wallet mismatches are rejected before writes. New native entries
 remain local-first and do not perform a blocking lookup before offline
 queueing; they use the last owner-scoped cache and freeze the result with
-`auto_link_travel=false`, while replay preserves that choice. Backend 932 tests
+`auto_link_travel=false`, while replay preserves that choice. Backend 935 tests
 and the full native test target pass;
 production release/UAT remains pending.
+
+Monthly, Insider and month-detail report responses now also carry factual
+`travel_contexts` derived only from linked, report-eligible transactions. The
+same bounded facts are passed to report AI candidates with source references;
+the model is not allowed to invent causes or amounts. Local backend coverage
+is 935 tests after this slice; production/device acceptance remains open.
 
 ## Native debt entry and bank-notification Shortcuts bridge — implemented locally, 2026-11-17
 
