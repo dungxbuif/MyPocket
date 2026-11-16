@@ -30,6 +30,9 @@ forecast, notification fan-out and owner/device acceptance remain pending.
 
 ## Tiêu chí nghiệm thu
 
-- [ ] Tiến độ từ số thực trong ví; sửa giao dịch cập nhật tiến độ.
-- [ ] Đạt mục tiêu được thể hiện rõ; rút xuống dưới mục tiêu thì tiến độ phản ánh lại.
-- [ ] Chuyển giữa các ví không bị tính thu/chi thường lần nữa.
+- [x] Tiến độ từ số thực trong ví; sửa giao dịch cập nhật tiến độ.
+- [x] Đạt mục tiêu được thể hiện rõ; rút xuống dưới mục tiêu thì tiến độ phản ánh lại.
+- [x] Chuyển giữa các ví không bị tính thu/chi thường lần nữa.
+
+Goal/report and paired-transfer proof pass; scheduled advice/forecast/notification
+delivery và owner/browser/device acceptance vẫn mở.

@@ -21,9 +21,9 @@ Cài đặt múi giờ, cách hiển thị và sử dụng VND.
 
 ## Tiêu chí nghiệm thu
 
-- [ ] Các màn hình dùng cùng múi giờ người dùng đã chọn.
-- [ ] Giao dịch gần ranh giới ngày/tháng được thống kê đúng kỳ.
-- [ ] VND được dùng sẵn; đổi cách hiển thị không làm đổi giá trị tiền.
+- [x] Các màn hình dùng cùng múi giờ người dùng đã chọn.
+- [x] Giao dịch gần ranh giới ngày/tháng được thống kê đúng kỳ.
+- [x] VND được dùng sẵn; đổi cách hiển thị không làm đổi giá trị tiền.
 
 ## Implementation scope
 

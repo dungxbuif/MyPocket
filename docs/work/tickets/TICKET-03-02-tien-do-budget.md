@@ -29,6 +29,8 @@ Xem đã chi/còn lại, cảnh báo, dự báo và giao dịch của budget.
 
 ## Tiêu chí nghiệm thu
 
-- [ ] Giao dịch đúng ví/danh mục/kỳ tự vào tiến độ; danh mục cha/con không đếm trùng.
-- [ ] Có cảnh báo từ 75%, vượt mức, gợi ý chi/ngày và dự báo có nhãn ước tính.
-- [ ] Sửa giao dịch nguồn cập nhật tiến độ, kể cả kỳ kết thúc.
+- [x] Giao dịch đúng ví/danh mục/kỳ tự vào tiến độ; danh mục cha/con không đếm trùng.
+- [x] Có cảnh báo từ 75%, vượt mức, gợi ý chi/ngày và dự báo có nhãn ước tính.
+- [x] Sửa giao dịch nguồn cập nhật tiến độ, kể cả kỳ kết thúc.
+
+Read-model/API and local UI checks pass; scheduled notification delivery và owner/device acceptance remain separate gates.
