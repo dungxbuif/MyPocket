@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mypocket/backend/internal/infrastructure/financialsource"
 	"github.com/mypocket/backend/internal/usecase"
@@ -424,18 +425,21 @@ func (op ExternalOperation) Encode(arguments map[string]any, meta map[string]any
 // other operation, but allow slash/space characters here and rely on
 // PathEscape to transport them without changing the idempotency key.
 func validExternalPathArgument(op ExternalOperation, name, value string) bool {
-	if value == "" || len(value) > 256 || value == "." || value == ".." {
+	if value == "" || value == "." || value == ".." {
 		return false
 	}
 	if op.Name == "advisor.run.get_by_request" && name == "client_request_id" {
+		if utf8.RuneCountInString(value) > 128 {
+			return false
+		}
 		for _, r := range value {
-			if r < 0x20 || r == '\\' || r == '%' || r == '?' || r == '#' || r == '\x00' || r == '\r' || r == '\n' {
+			if r < 0x20 || r == '\x00' || r == '\r' || r == '\n' {
 				return false
 			}
 		}
 		return true
 	}
-	return strings.TrimSpace(value) == value && !strings.ContainsAny(value, "/\\%?#\x00\r\n")
+	return len(value) <= 256 && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "/\\%?#\x00\r\n")
 }
 
 func externalOwnerSelector(name string) bool {

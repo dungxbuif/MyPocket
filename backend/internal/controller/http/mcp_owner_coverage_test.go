@@ -64,7 +64,7 @@ func TestMCPOwnerCoverageQueryAndBodyDispatch(t *testing.T) {
 }
 
 func TestMCPAdvisorAsyncSubmitAndRecoveryPreserveOpaqueRequestID(t *testing.T) {
-	requestID := " recover/me "
+	requestID := " recover/%me?x# "
 	calledSubmit, calledRecovery := false, false
 	session := mcpTransportSession(t, NewMCPHandler(DefaultExternalOperationCatalog(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -81,7 +81,7 @@ func TestMCPAdvisorAsyncSubmitAndRecoveryPreserveOpaqueRequestID(t *testing.T) {
 			_, _ = io.WriteString(w, `{"data":{"run_id":"run-1","status":"queued"}}`)
 		case http.MethodGet:
 			calledRecovery = true
-			if r.URL.EscapedPath() != "/api/v1/ai/advisor/runs/by-request/%20recover%2Fme%20" {
+			if r.URL.EscapedPath() != "/api/v1/ai/advisor/runs/by-request/%20recover%2F%25me%3Fx%23%20" {
 				t.Fatalf("recovery path=%q", r.URL.EscapedPath())
 			}
 			_, _ = io.WriteString(w, `{"data":{"id":"run-1","status":"queued"}}`)

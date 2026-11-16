@@ -265,3 +265,30 @@ func TestFinanceAssistantProxyForwardsRunRecoveryLookup(t *testing.T) {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }
+
+func TestFinanceAssistantProxyNormalizesRunRecoveryNotFound(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	secret := "test-finance-assistant-shared-secret-at-least-32-bytes"
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"detail":"run not found"}`))
+	}))
+	defer upstream.Close()
+	router := &Router{Engine: gin.New(), AuthMiddleware: &AuthMiddleware{TokenSvc: proxyTokenService{}, VerifySession: func(string) (string, error) { return "owner-a", nil }}}
+	router.RegisterFinanceAssistantProxyRoutes(&FinanceAssistantProxy{BaseURL: upstream.URL, Secret: secret}, nil)
+	request := httptest.NewRequest(http.MethodGet, advisorRoute+"/runs/by-request/missing", nil)
+	request.Header.Set("Authorization", "Bearer client-token")
+	recorder := httptest.NewRecorder()
+	router.Engine.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	var problem Problem
+	if err := json.Unmarshal(recorder.Body.Bytes(), &problem); err != nil {
+		t.Fatal(err)
+	}
+	if problem.Code != "finance_assistant_upstream_error" || problem.Detail != "run not found" || problem.Status != http.StatusNotFound {
+		t.Fatalf("normalized problem=%+v", problem)
+	}
+}

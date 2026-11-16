@@ -176,6 +176,25 @@ func (p *FinanceAssistantProxy) Forward(c *gin.Context) {
 			c.Header(name, value)
 		}
 	}
+	if response.StatusCode >= http.StatusBadRequest && !strings.HasPrefix(c.FullPath(), advisorRoute+"/channels") {
+		payload, readErr := io.ReadAll(io.LimitReader(response.Body, 2*1024*1024+1))
+		if readErr != nil || len(payload) > 2*1024*1024 {
+			if readErr == nil {
+				readErr = errors.New("finance assistant returned an oversized error payload")
+			}
+			advisorFailure(c, readErr)
+			return
+		}
+		var upstream struct {
+			Detail string `json:"detail"`
+		}
+		if json.Unmarshal(payload, &upstream) == nil && strings.TrimSpace(upstream.Detail) != "" {
+			Fail(c, response.StatusCode, Problem{Code: "finance_assistant_upstream_error", Title: http.StatusText(response.StatusCode), Detail: upstream.Detail})
+			return
+		}
+		c.Data(response.StatusCode, response.Header.Get("Content-Type"), payload)
+		return
+	}
 	if response.StatusCode != http.StatusNoContent && strings.HasPrefix(c.FullPath(), advisorRoute+"/channels") {
 		payload, readErr := io.ReadAll(io.LimitReader(response.Body, 2*1024*1024+1))
 		if readErr != nil || len(payload) > 2*1024*1024 || (response.StatusCode < http.StatusBadRequest && !json.Valid(payload)) {
