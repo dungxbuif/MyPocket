@@ -1,9 +1,9 @@
 ---
 artifact_type: detail_design
 id: AI-ADVISOR-CONTEXT-KNOWLEDGE-20261020
-status: approved_for_local_implementation
+status: implemented_local_in_review
 owner: ai
-updated: 2026-10-20
+updated: 2026-11-17
 links:
   architecture: ../../architecture/AI_ADVISOR_TOOLS.md
   backlog: ../BACKLOG.md
@@ -48,6 +48,12 @@ vector database, hidden user-memory store, or direct database access.
   green.
 - Run `go test ./internal/usecase -run 'Advisor|AIEval' -count=1` and then the
   full backend suite.
+
+Local implementation evidence: the bounded handbook, owner-scoped
+`get_product_help`, latest-12 visible-message context, account-timezone clock
+line, idle-generation reset, and product-help/clock regression tests are all
+present in the current backend. Targeted and full backend suites pass;
+provider/live evaluation remains an external verification concern.
 
 ## Non-goals
 

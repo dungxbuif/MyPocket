@@ -1,9 +1,9 @@
 ---
 artifact_type: detail_design
 id: AI-ENTRY-02
-status: in_progress
+status: implemented_local_in_review
 owner: shared
-updated: 2026-09-22
+updated: 2026-11-17
 approval: approved_by_owner_in_conversation
 human_fields: [approval, priority, product_decisions]
 ai_fields: [approach, impacted_scope, verification, reconciliation]
@@ -43,7 +43,7 @@ The use case owns sequencing and cleanup compensation. A narrow `AttachmentStora
 
 Backend: AI entry entity/use case/repository/handler, OCR adapter, API composition/config, migrations, S3 infrastructure, transaction attachment read endpoint. Frontend: `AiEntrySheet`, AI service/types, file input validation and proposal-row composition; reuse manual transaction field bases, no screen-specific controls. Docs: API, ERD, architecture, integrations/OCR, assistant screen contract, ADR, validation, context/backlog/changelog.
 
-Direct dependencies inspected: existing owner-scoped process/proposal persistence, transaction creation, OCR image/PDF adapters, S3-compatible adapter/config, `BaseFileUpload`, `EntryProposalRow`. The API/UI stateless contract, OCR-before-LLM ordering, private S3 application wiring, Stage v1 attachment metadata, atomic approval links, authenticated download and explicit cleanup command are implemented in code as of 2026-09-22. Fake/unit/provider and local PostgreSQL proofs pass. Remaining scope: owner UAT against live S3/OCR and browser download. Never auto-retry a previously submitted document.
+Direct dependencies inspected: existing owner-scoped process/proposal persistence, transaction creation, OCR image/PDF adapters, S3-compatible adapter/config, `BaseFileUpload`, `EntryProposalRow`. The API/UI stateless contract, OCR-before-LLM ordering, private S3 application wiring, Stage v1 attachment metadata, atomic approval links, authenticated download and bounded cleanup worker are implemented in code. Fake/unit/provider and local PostgreSQL proofs pass. Remaining scope: owner UAT against live S3/OCR and browser download. Never auto-retry a previously submitted document.
 
 ## API/data contract
 

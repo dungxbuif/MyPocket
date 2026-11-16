@@ -1,8 +1,9 @@
 ---
 artifact_type: detail_design
 id: TICKET-05-03-TRAVEL-SCOPE-20261117
-status: approved
+status: implemented_local_in_review
 owner: shared
+updated: 2026-11-17
 trace:
   ticket: TICKET-05-03-su-kien-travel-mode.md
   business_rules: ../../requirements/BUSINESS_RULES.md
@@ -63,7 +64,8 @@ so eligibility cannot change mid-write. Backend full suite
 current source tree) and native `MyPocketIOSTests` (485 tests) are green.
 The disposable PostgreSQL verification also ran the full backend suite with
 `TEST_DATABASE_URL`; migration `version: 56 dirty: false` was confirmed after
-the run. Production release/UAT remains pending.
+the run. Production release and physical-device UAT remain pending; this
+local implementation status makes no production capability claim.
 
 The native editor keeps its draft open on a failed save and clears the form
 only after a successful response. Travel snapshot updates merge inside the

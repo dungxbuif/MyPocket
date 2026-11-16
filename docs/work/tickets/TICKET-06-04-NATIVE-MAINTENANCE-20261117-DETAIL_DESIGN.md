@@ -1,8 +1,9 @@
 ---
 artifact_type: detail_design
 id: TICKET-06-04-NATIVE-MAINTENANCE-20261117
-status: approved
+status: implemented_local_in_review
 owner: shared
+updated: 2026-11-17
 trace:
   backend_ticket: TICKET-06-04
   prior_native_ticket: TICKET-06-04-NATIVE-UI-20261117
@@ -53,3 +54,11 @@ does not invent an interest transaction or alter report inclusion.
 - No interest split, automatic repayment creation, or report-category changes.
 - No production migration or release claim; this is a client-only slice over
   already deployed API routes.
+
+## Local implementation evidence — 2026-11-17
+
+The native `Sổ nợ` list exposes edit and archive actions, preserves the draft
+on failed saves, and handles stale-version conflicts without retrying the
+stale payload. Backend obligation routes and repayment invariants are covered
+by owner-scoped API/MCP tests. Full native and backend suites pass locally;
+physical-device UAT and production rollout remain separate gates.
