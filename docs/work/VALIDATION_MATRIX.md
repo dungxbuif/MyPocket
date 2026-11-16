@@ -4109,7 +4109,8 @@ This file maps accepted behavior and work items to proof.
 - Backend proof: `TEST_DATABASE_URL=<local dev database> go test ./... -count=1` PASS. Handler tests cover valid paired creation and same-wallet rejection. PostgreSQL integration proves exactly two linked rows, explicit `included_in_reports=false`, owner/credit guards and atomic persistence.
 - Frontend proof: `npm run check:design` PASS; `npm run test:design` PASS (7 guardrails plus base contracts); `npm run build` PASS (1,764 Vite modules). TransferFields composes `BaseSelect`, `AmountField`, `DateField`, `BaseTextInput` and `SurfaceCard`; no native controls or literal colors were added outside bases.
 - Integrated proof: `npm run test:transfer:integrated` PASS through Vite proxy → Gin → PostgreSQL; verifies persisted pair, balances, report/jar exclusion and unauthenticated 401, then cleans only test IDs. `npm run test:transfer:e2e` PASS in real Chromium at 390×844; opens the actual transaction page, selects both rendered wallet options, submits the real sheet, waits for the refreshed UI note, re-reads API state and saves `/tmp/mypocket-transfer-e2e.png`.
-- Residual UAT: owner visual sign-off remains human-owned. Pair edit/delete and idempotency-key replay are intentionally follow-up scope.
+- Adjustment proof: dedicated adjustment route/repository tests cover signed balance correction, excluded reports, immutable ordinary edit/delete and compensating-adjustment semantics.
+- Residual UAT/gaps: owner visual sign-off remains human-owned. Pair edit/delete and idempotency-key replay are intentionally follow-up scope; a separate transfer-fee row contract is not implemented and needs a product decision.
 
 ## CORE-03 timezone, jars, and live monthly summary — 2026-09-22
 
