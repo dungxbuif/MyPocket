@@ -54,6 +54,7 @@ Stage v1 starts with one baseline migration pair and uses additive forward migra
 - `000025_credit_ledger.up.sql` adds credit entry kind/payment pairing metadata and indexes.
 - `000026_travel_mode.up.sql` adds owner-scoped travel events and nullable transaction links.
 - `000056_travel_wallet_scope.up.sql` allows multiple active events and adds an optional owner-wallet scope; existing events remain all-wallet (`wallet_id IS NULL`). Repository validation enforces same-owner wallet scope, and deleting a wallet clears the scope without deleting the event.
+- `000057_portfolio_trade_wallet_settlement.up.sql` adds the opt-in portfolio-trade cash-link table and composite owner foreign keys. New trades may create principal/fee ledger rows atomically; historical trades are not backfilled. Ordinary transaction mutation guards and portfolio correction keep linked rows consistent. Apply only after backup/version verification and deploy the matching API before enabling the native settlement controls.
 - `000027_portfolio_ledger.up.sql` adds owner-scoped immutable buy/sell history and optional manual prices for the portfolio ledger.
 - `000028_transaction_category_required.up.sql` backfills ordinary income/expense rows with the canonical fallback groups and enforces a non-null category for ordinary and credit ledger rows; adjustment rows remain the explicit uncategorized exception.
 - `000030_category_active.up.sql` adds a reversible active/archive flag to categories; existing categories remain active, and the migration does not alter transaction history.

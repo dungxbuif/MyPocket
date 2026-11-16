@@ -66,17 +66,60 @@ type PortfolioAsset struct {
 // PortfolioTrade is immutable history. QuantityScaled stores quantity in
 // fixed-point units; Quantity is a presentation field populated by services.
 type PortfolioTrade struct {
-	ID             string    `json:"id" gorm:"primaryKey"`
-	OwnerID        string    `json:"owner_id" gorm:"index;not null"`
-	AssetID        string    `json:"asset_id" gorm:"index;not null"`
-	Side           string    `json:"side" gorm:"not null"`
-	Quantity       string    `json:"quantity,omitempty" gorm:"-"`
-	QuantityScaled int64     `json:"-" gorm:"column:quantity_scaled;not null"`
-	UnitPrice      int64     `json:"unit_price" gorm:"not null"`
-	Fee            int64     `json:"fee" gorm:"not null;default:0"`
-	OccurredAt     time.Time `json:"occurred_at" gorm:"index;not null"`
-	Note           *string   `json:"note,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID             string                    `json:"id" gorm:"primaryKey"`
+	OwnerID        string                    `json:"owner_id" gorm:"index;not null"`
+	AssetID        string                    `json:"asset_id" gorm:"index;not null"`
+	Side           string                    `json:"side" gorm:"not null"`
+	Quantity       string                    `json:"quantity,omitempty" gorm:"-"`
+	QuantityScaled int64                     `json:"-" gorm:"column:quantity_scaled;not null"`
+	UnitPrice      int64                     `json:"unit_price" gorm:"not null"`
+	Fee            int64                     `json:"fee" gorm:"not null;default:0"`
+	OccurredAt     time.Time                 `json:"occurred_at" gorm:"index;not null"`
+	Note           *string                   `json:"note,omitempty"`
+	CreatedAt      time.Time                 `json:"created_at"`
+	Settlement     *PortfolioTradeSettlement `json:"settlement,omitempty" gorm:"-"`
+}
+
+// PortfolioTradeSettlement is the read-only link projection for cash rows
+// generated with a new trade. The linked transactions remain ordinary ledger
+// rows and are never inferred for historical trades.
+type PortfolioTradeSettlement struct {
+	WalletID                   string  `json:"wallet_id"`
+	PrincipalTransactionID     string  `json:"principal_transaction_id"`
+	FeeTransactionID           *string `json:"fee_transaction_id,omitempty"`
+	PrincipalCategoryID        string  `json:"principal_category_id"`
+	PrincipalIncludedInReports bool    `json:"principal_included_in_reports"`
+	FeeCategoryID              *string `json:"fee_category_id,omitempty"`
+	FeeIncludedInReports       bool    `json:"fee_included_in_reports"`
+}
+
+// PortfolioTradeCashLink is the durable owner-scoped relationship between a
+// new trade and the ordinary ledger rows it generated.
+type PortfolioTradeCashLink struct {
+	OwnerID                    string    `json:"owner_id" gorm:"primaryKey;column:owner_id"`
+	TradeID                    string    `json:"trade_id" gorm:"primaryKey;column:trade_id"`
+	WalletID                   string    `json:"wallet_id"`
+	PrincipalTransactionID     string    `json:"principal_transaction_id"`
+	FeeTransactionID           *string   `json:"fee_transaction_id,omitempty"`
+	PrincipalCategoryID        string    `json:"principal_category_id"`
+	PrincipalIncludedInReports bool      `json:"principal_included_in_reports"`
+	FeeCategoryID              *string   `json:"fee_category_id,omitempty"`
+	FeeIncludedInReports       bool      `json:"fee_included_in_reports"`
+	CreatedAt                  time.Time `json:"created_at"`
+}
+
+// PortfolioTradeCashAmounts returns the wallet cash rows implied by a trade.
+// The principal is rounded using the same fixed-point rule as portfolio cost
+// and realized P&L calculations; fee is a separate non-negative row.
+func PortfolioTradeCashAmounts(trade PortfolioTrade) (int64, int64, error) {
+	if trade.QuantityScaled <= 0 || trade.UnitPrice < 0 || trade.Fee < 0 {
+		return 0, 0, ErrPortfolioTradeInvalid
+	}
+	principal, err := bigInt64(roundedRatio(new(big.Int).Mul(big.NewInt(trade.QuantityScaled), big.NewInt(trade.UnitPrice)), big.NewInt(QuantityScale)))
+	if err != nil || principal <= 0 {
+		return 0, 0, ErrPortfolioOverflow
+	}
+	return principal, trade.Fee, nil
 }
 
 type PortfolioPosition struct {

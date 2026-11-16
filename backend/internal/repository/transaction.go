@@ -25,6 +25,7 @@ var (
 	ErrTransactionCategoryRequired   = errors.New("transaction category required")
 	ErrTransactionVersionConflict    = errors.New("transaction version conflict")
 	ErrTransactionObligationConflict = errors.New("transaction change would invalidate obligation repayment")
+	ErrTransactionPortfolioConflict  = errors.New("transaction is linked to a portfolio trade")
 )
 
 type TransferUpdate struct {

@@ -7655,11 +7655,40 @@ const docTemplate = `{
                 "quantity": {
                     "type": "string"
                 },
+                "settlement": {
+                    "$ref": "#/definitions/entity.PortfolioTradeSettlement"
+                },
                 "side": {
                     "type": "string"
                 },
                 "unit_price": {
                     "type": "integer"
+                }
+            }
+        },
+        "entity.PortfolioTradeSettlement": {
+            "type": "object",
+            "properties": {
+                "fee_category_id": {
+                    "type": "string"
+                },
+                "fee_included_in_reports": {
+                    "type": "boolean"
+                },
+                "fee_transaction_id": {
+                    "type": "string"
+                },
+                "principal_category_id": {
+                    "type": "string"
+                },
+                "principal_included_in_reports": {
+                    "type": "boolean"
+                },
+                "principal_transaction_id": {
+                    "type": "string"
+                },
+                "wallet_id": {
+                    "type": "string"
                 }
             }
         },
@@ -9298,11 +9327,34 @@ const docTemplate = `{
                 "quantity": {
                     "type": "string"
                 },
+                "settlement": {
+                    "$ref": "#/definitions/httpapi.portfolioTradeSettlementInput"
+                },
                 "side": {
                     "type": "string"
                 },
                 "unit_price": {
                     "type": "integer"
+                }
+            }
+        },
+        "httpapi.portfolioTradeSettlementInput": {
+            "type": "object",
+            "properties": {
+                "fee_category_id": {
+                    "type": "string"
+                },
+                "fee_included_in_reports": {
+                    "type": "boolean"
+                },
+                "principal_category_id": {
+                    "type": "string"
+                },
+                "principal_included_in_reports": {
+                    "type": "boolean"
+                },
+                "wallet_id": {
+                    "type": "string"
                 }
             }
         },

@@ -694,6 +694,10 @@ func (h *TransactionHandler) UpdateTransaction(c *gin.Context) {
 			Fail(c, http.StatusConflict, Problem{Code: "obligation_repayment_conflict", Title: problemTitleBadRequest, Detail: "Giao dịch đang là một lần trả gốc; thay đổi này sẽ làm khoản vay không còn hợp lệ."})
 			return
 		}
+		if errors.Is(err, transactionrepo.ErrTransactionPortfolioConflict) {
+			Fail(c, http.StatusConflict, Problem{Code: "portfolio_trade_link_conflict", Title: problemTitleBadRequest, Detail: "Giao dịch tiền của danh mục chỉ được sửa qua bản sửa giao dịch đầu tư."})
+			return
+		}
 		if errors.Is(err, transactionrepo.ErrTravelNotFound) {
 			Fail(c, http.StatusNotFound, Problem{Code: problemCodeTransactionNotFound, Title: problemTitleNotFound, Detail: "Chuyến không tồn tại hoặc không thuộc tài khoản."})
 			return
@@ -759,6 +763,10 @@ func (h *TransactionHandler) DeleteTransaction(c *gin.Context) {
 		deleteErr = h.Transactions.Delete(owner, c.Param("id"))
 	}
 	if deleteErr != nil {
+		if errors.Is(deleteErr, transactionrepo.ErrTransactionPortfolioConflict) {
+			Fail(c, http.StatusConflict, Problem{Code: "portfolio_trade_link_conflict", Title: problemTitleBadRequest, Detail: "Giao dịch tiền của danh mục chỉ được xóa qua bản sửa giao dịch đầu tư."})
+			return
+		}
 		if errors.Is(deleteErr, transactionrepo.ErrTransactionVersionConflict) {
 			Fail(c, http.StatusConflict, Problem{Code: problemCodeBadRequest, Title: problemTitleBadRequest, Detail: transactionVersionMessage})
 			return

@@ -233,3 +233,144 @@ func TestPortfolioCorrectionVersionGuard(t *testing.T) {
 		})
 	}
 }
+
+func TestPortfolioTradeSettlementIsAtomicAndIdempotent(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("requires migrated local TEST_DATABASE_URL")
+	}
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := uuid.NewString()
+	if err := db.Create(&entity.User{ID: owner, Email: owner + "@settlement.test", GoogleSubject: owner, Timezone: "UTC"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Where("id = ?", owner).Delete(&entity.User{}).Error })
+	wallet := entity.Wallet{ID: uuid.NewString(), OwnerID: owner, Name: "Cash", Type: entity.WalletTypeBasic, Currency: entity.WalletCurrencyVND}
+	principalCategory := entity.Category{ID: uuid.NewString(), OwnerID: &owner, Kind: entity.TransactionTypeExpense, Name: "Đầu tư", IconKey: "tag", IsActive: true}
+	feeCategory := entity.Category{ID: uuid.NewString(), OwnerID: &owner, Kind: entity.TransactionTypeExpense, Name: "Phí đầu tư", IconKey: "tag", IsActive: true}
+	for _, row := range []any{&wallet, &principalCategory, &feeCategory} {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewPortfolioPostgresRepository(db)
+	asset, err := repo.CreateAsset(owner, contract.PortfolioAssetInput{Symbol: "SETTLE", Name: "Settlement asset"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	feeCategoryID := feeCategory.ID
+	input := contract.PortfolioTradeInput{
+		Side: entity.PortfolioTradeBuy, QuantityScaled: entity.QuantityScale, UnitPrice: 1_000, Fee: 25,
+		OccurredAt: time.Date(2026, 11, 17, 8, 0, 0, 0, time.UTC),
+		Settlement: &contract.PortfolioTradeSettlementInput{WalletID: wallet.ID, PrincipalCategoryID: principalCategory.ID, FeeCategoryID: &feeCategoryID},
+	}
+	idempotent := repo.(contract.PortfolioIdempotentRepository)
+	hash := contract.PortfolioMutationHash(struct {
+		AssetID string
+		Input   contract.PortfolioTradeInput
+	}{asset.ID, input})
+	first, replayed, err := idempotent.CreateTradeIdempotent(owner, asset.ID, input, "settlement-key", hash)
+	if err != nil || replayed {
+		t.Fatalf("first create replayed=%v err=%v", replayed, err)
+	}
+	if first.Settlement == nil || first.Settlement.FeeTransactionID == nil {
+		t.Fatalf("settlement projection missing: %+v", first.Settlement)
+	}
+	var transactions []entity.Transaction
+	if err := db.Where("owner_id = ? AND wallet_id = ?", owner, wallet.ID).Order("amount DESC").Find(&transactions).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(transactions) != 2 || transactions[0].Amount != 1_000 || transactions[1].Amount != 25 {
+		t.Fatalf("settlement transactions=%+v, want principal 1000 and fee 25", transactions)
+	}
+	second, replayed, err := idempotent.CreateTradeIdempotent(owner, asset.ID, input, "settlement-key", hash)
+	if err != nil || !replayed || second.ID != first.ID {
+		t.Fatalf("replay trade=%+v replayed=%v err=%v", second, replayed, err)
+	}
+	var tradeCount, linkCount, transactionCount int64
+	if err := db.Model(&entity.PortfolioTrade{}).Where("owner_id = ? AND asset_id = ?", owner, asset.ID).Count(&tradeCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&entity.PortfolioTradeCashLink{}).Where("owner_id = ? AND trade_id = ?", owner, first.ID).Count(&linkCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&entity.Transaction{}).Where("owner_id = ? AND wallet_id = ?", owner, wallet.ID).Count(&transactionCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if tradeCount != 1 || linkCount != 1 || transactionCount != 2 {
+		t.Fatalf("replay duplicated rows: trades=%d links=%d transactions=%d", tradeCount, linkCount, transactionCount)
+	}
+}
+
+func TestPortfolioTradeSettlementFollowsCorrectionAndVoid(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("requires migrated local TEST_DATABASE_URL")
+	}
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := uuid.NewString()
+	if err := db.Create(&entity.User{ID: owner, Email: owner + "@correction.test", GoogleSubject: owner, Timezone: "UTC"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Where("id = ?", owner).Delete(&entity.User{}).Error })
+	wallet := entity.Wallet{ID: uuid.NewString(), OwnerID: owner, Name: "Cash", Type: entity.WalletTypeBasic, Currency: entity.WalletCurrencyVND}
+	principalCategory := entity.Category{ID: uuid.NewString(), OwnerID: &owner, Kind: entity.TransactionTypeExpense, Name: "Đầu tư", IconKey: "tag", IsActive: true}
+	feeCategory := entity.Category{ID: uuid.NewString(), OwnerID: &owner, Kind: entity.TransactionTypeExpense, Name: "Phí đầu tư", IconKey: "tag", IsActive: true}
+	for _, row := range []any{&wallet, &principalCategory, &feeCategory} {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewPortfolioPostgresRepository(db)
+	asset, err := repo.CreateAsset(owner, contract.PortfolioAssetInput{Symbol: "CORR", Name: "Correction asset"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	feeCategoryID := feeCategory.ID
+	trade, err := repo.CreateTrade(owner, asset.ID, contract.PortfolioTradeInput{
+		Side: entity.PortfolioTradeBuy, QuantityScaled: entity.QuantityScale, UnitPrice: 1_000, Fee: 25,
+		OccurredAt: time.Date(2026, 11, 17, 8, 0, 0, 0, time.UTC),
+		Settlement: &contract.PortfolioTradeSettlementInput{WalletID: wallet.ID, PrincipalCategoryID: principalCategory.ID, FeeCategoryID: &feeCategoryID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := contract.PortfolioTradeCorrectionInput{SourceTradeID: trade.ID, ExpectedAssetVersion: asset.Version, Operation: entity.PortfolioTradeRevisionReplace, Reason: "reconcile", Replacement: &contract.PortfolioTradeInput{
+		Side: entity.PortfolioTradeBuy, QuantityScaled: 2 * entity.QuantityScale, UnitPrice: 1_200, Fee: 40, OccurredAt: time.Date(2026, 11, 18, 8, 0, 0, 0, time.UTC),
+	}}
+	result, replayed, err := repo.CorrectTrade(owner, asset.ID, replacement, "correction-key", contract.PortfolioCorrectionRequestHash(asset.ID, replacement))
+	if err != nil || replayed || result == nil {
+		t.Fatalf("correction replayed=%v result=%+v err=%v", replayed, result, err)
+	}
+	var rows []entity.Transaction
+	if err := db.Where("owner_id = ? AND wallet_id = ?", owner, wallet.ID).Order("amount ASC").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].Amount != 40 || rows[1].Amount != 2_400 {
+		t.Fatalf("corrected settlement rows=%+v, want fee 40 and principal 2400", rows)
+	}
+	var current entity.PortfolioAsset
+	if err := db.First(&current, "id = ?", asset.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	voidInput := contract.PortfolioTradeCorrectionInput{SourceTradeID: trade.ID, ExpectedAssetVersion: current.Version, Operation: entity.PortfolioTradeRevisionVoid, Reason: "void"}
+	if _, replayed, err := repo.CorrectTrade(owner, asset.ID, voidInput, "void-key", contract.PortfolioCorrectionRequestHash(asset.ID, voidInput)); err != nil || replayed {
+		t.Fatalf("void replayed=%v err=%v", replayed, err)
+	}
+	var remainingTransactions, remainingLinks int64
+	if err := db.Model(&entity.Transaction{}).Where("owner_id = ? AND wallet_id = ?", owner, wallet.ID).Count(&remainingTransactions).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&entity.PortfolioTradeCashLink{}).Where("owner_id = ? AND trade_id = ?", owner, trade.ID).Count(&remainingLinks).Error; err != nil {
+		t.Fatal(err)
+	}
+	if remainingTransactions != 0 || remainingLinks != 0 {
+		t.Fatalf("void left settlement rows: transactions=%d links=%d", remainingTransactions, remainingLinks)
+	}
+}

@@ -76,6 +76,9 @@ func (r *PortfolioPostgresRepository) CorrectTrade(ownerID, assetID string, inpu
 		if err := tx.Create(&revision).Error; err != nil {
 			return err
 		}
+		if err := r.applyTradeSettlementCorrection(tx, ownerID, source, input); err != nil {
+			return err
+		}
 		asset.Version++
 		if err := tx.Model(&asset).Update("version", asset.Version).Error; err != nil {
 			return err
@@ -88,6 +91,78 @@ func (r *PortfolioPostgresRepository) CorrectTrade(ownerID, assetID string, inpu
 		return nil, false, err
 	}
 	return &result, replayed, nil
+}
+
+// applyTradeSettlementCorrection keeps the optional cash rows in lockstep
+// with an immutable trade revision. Historical portfolio-only trades have no
+// link and are deliberately left untouched.
+func (r *PortfolioPostgresRepository) applyTradeSettlementCorrection(tx *gorm.DB, ownerID string, source entity.PortfolioTrade, input portfoliorepo.PortfolioTradeCorrectionInput) error {
+	var link entity.PortfolioTradeCashLink
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("owner_id = ? AND trade_id = ?", ownerID, source.ID).First(&link).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		return err
+	}
+	var principal entity.Transaction
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("owner_id = ? AND id = ?", ownerID, link.PrincipalTransactionID).First(&principal).Error; err != nil {
+		return err
+	}
+	if input.Operation == entity.PortfolioTradeRevisionVoid {
+		if err := tx.Model(&entity.PortfolioTradeCashLink{}).Where("owner_id = ? AND trade_id = ?", ownerID, source.ID).Delete(&entity.PortfolioTradeCashLink{}).Error; err != nil {
+			return err
+		}
+		if link.FeeTransactionID != nil {
+			if err := tx.Where("owner_id = ? AND id = ?", ownerID, *link.FeeTransactionID).Delete(&entity.Transaction{}).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Where("owner_id = ? AND id = ?", ownerID, link.PrincipalTransactionID).Delete(&entity.Transaction{}).Error
+	}
+	if input.Replacement == nil {
+		return portfoliorepo.ErrPortfolioCorrectionInvalid
+	}
+	replacement := source
+	replacement.Side = input.Replacement.Side
+	replacement.QuantityScaled = input.Replacement.QuantityScaled
+	replacement.UnitPrice = input.Replacement.UnitPrice
+	replacement.Fee = input.Replacement.Fee
+	replacement.OccurredAt = input.Replacement.OccurredAt
+	principalAmount, feeAmount, err := entity.PortfolioTradeCashAmounts(replacement)
+	if err != nil || principalAmount <= 0 {
+		return portfoliorepo.ErrPortfolioSettlementInvalid
+	}
+	principalType := entity.TransactionTypeIncome
+	if replacement.Side == entity.PortfolioTradeBuy {
+		principalType = entity.TransactionTypeExpense
+	}
+	if err := validateSettlementCategory(tx, ownerID, link.WalletID, link.PrincipalCategoryID, principalType); err != nil {
+		return err
+	}
+	if err := tx.Model(&entity.Transaction{}).Where("owner_id = ? AND id = ?", ownerID, principal.ID).Updates(map[string]any{
+		"type": principalType, "amount": principalAmount, "occurred_at": replacement.OccurredAt.UTC(), "version": gorm.Expr("version + 1"),
+	}).Error; err != nil {
+		return err
+	}
+	if feeAmount == 0 {
+		if link.FeeTransactionID == nil {
+			return tx.Model(&entity.PortfolioTradeCashLink{}).Where("owner_id = ? AND trade_id = ?", ownerID, source.ID).Updates(map[string]any{"fee_category_id": nil, "fee_transaction_id": nil, "fee_included_in_reports": false}).Error
+		}
+		feeID := *link.FeeTransactionID
+		if err := tx.Model(&entity.PortfolioTradeCashLink{}).Where("owner_id = ? AND trade_id = ?", ownerID, source.ID).Updates(map[string]any{"fee_category_id": nil, "fee_transaction_id": nil, "fee_included_in_reports": false}).Error; err != nil {
+			return err
+		}
+		return tx.Where("owner_id = ? AND id = ?", ownerID, feeID).Delete(&entity.Transaction{}).Error
+	}
+	if link.FeeTransactionID == nil || link.FeeCategoryID == nil || strings.TrimSpace(*link.FeeCategoryID) == "" {
+		return portfoliorepo.ErrPortfolioSettlementCategory
+	}
+	if err := validateSettlementCategory(tx, ownerID, link.WalletID, strings.TrimSpace(*link.FeeCategoryID), entity.TransactionTypeExpense); err != nil {
+		return err
+	}
+	return tx.Model(&entity.Transaction{}).Where("owner_id = ? AND id = ?", ownerID, *link.FeeTransactionID).Updates(map[string]any{
+		"amount": feeAmount, "occurred_at": replacement.OccurredAt.UTC(), "version": gorm.Expr("version + 1"),
+	}).Error
 }
 
 func (r *PortfolioPostgresRepository) previewCorrection(db *gorm.DB, ownerID string, asset entity.PortfolioAsset, input portfoliorepo.PortfolioTradeCorrectionInput) (*portfoliorepo.PortfolioTradeCorrectionResult, error) {

@@ -2180,6 +2180,14 @@ struct PortfolioView: View {
     @State private var tradePrice = ""
     @State private var tradeFee = ""
     @State private var tradeDate = Date()
+    @State private var ledgerWallets: [WalletModel] = []
+    @State private var ledgerCategories: [CategoryModel] = []
+    @State private var settleTradeToWallet = false
+    @State private var settlementWalletID = ""
+    @State private var settlementPrincipalCategoryID = ""
+    @State private var settlementFeeCategoryID = ""
+    @State private var settlementPrincipalIncludedInReports = false
+    @State private var settlementFeeIncludedInReports = false
     @State private var priceByAsset: [String: String] = [:]
     @State private var assetEditorPresented = false
     @State private var assetEditTarget: PortfolioAssetModel?
@@ -2235,7 +2243,13 @@ struct PortfolioView: View {
                         }
                     }
                         .accessibilityIdentifier("portfolio-open-asset-editor")
-                    MPButton("Ghi giao dịch", style: .secondary, isDisabled: summary?.assets.isEmpty != false) { error = nil; tradeEditorPresented = true }
+                    MPButton("Ghi giao dịch", style: .secondary, isDisabled: summary?.assets.isEmpty != false) {
+                        error = nil
+                        Task {
+                            await loadLedgerOptions()
+                            tradeEditorPresented = true
+                        }
+                    }
                         .accessibilityIdentifier("portfolio-open-trade-editor")
                 }
                 if let error, summary != nil { MPStatusMessage(text: error, tone: .danger) }
@@ -2312,19 +2326,33 @@ struct PortfolioView: View {
             }
         }
         .mpFullScreenCover(isPresented: $tradeEditorPresented) {
-            MPEditorScaffold(title: "Ghi giao dịch đầu tư", isBusy: saving, onCancel: { tradeEditorPresented = false }) {
+            MPEditorScaffold(title: "Ghi giao dịch đầu tư", isBusy: saving, onCancel: { resetTradeEditor() }) {
                 MPOptionSelector(title: "Tài sản", options: (summary?.assets ?? []).map { MPSelectionOption(id: $0.id, label: "\($0.symbol) · \($0.name)") }, selectionID: $tradeAssetID, emptyLabel: "Chọn tài sản", accessibilityIdentifier: "portfolio-trade-asset")
                 MPWalletSelector(title: "Loại", options: ["buy", "sell"], selection: $tradeSide)
                 MPNumberField(title: "Số lượng (\(selectedTradeAsset?.unitLabel ?? "đơn vị"))", text: $tradeQuantity, kind: .decimal, placeholder: "1,5")
                 MPAmountField(title: "Đơn giá (đ/\(selectedTradeAsset?.unitLabel ?? "đơn vị"))", text: $tradePrice, groupsDigits: true)
                 MPAmountField(title: "Phí", text: $tradeFee, groupsDigits: true)
                 MPDateField(title: "Ngày", date: $tradeDate, timeZone: accountTimezone)
+                Toggle("Ghi dòng tiền vào ví", isOn: $settleTradeToWallet)
+                    .tint(MPColor.primaryAccent)
+                    .accessibilityIdentifier("portfolio-trade-settlement-toggle")
+                if settleTradeToWallet {
+                    MPOptionSelector(title: "Ví VND", options: ledgerWallets.filter { $0.type != "credit" && $0.currency == "VND" }.map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: $settlementWalletID, emptyLabel: "Chọn ví", accessibilityIdentifier: "portfolio-trade-settlement-wallet")
+                    MPOptionSelector(title: tradeSide == "buy" ? "Danh mục vốn mua" : "Danh mục tiền bán", options: settlementPrincipalCategories.map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: $settlementPrincipalCategoryID, emptyLabel: "Chọn danh mục", accessibilityIdentifier: "portfolio-trade-settlement-principal-category")
+                    Toggle("Tính dòng vốn vào báo cáo", isOn: $settlementPrincipalIncludedInReports)
+                        .tint(MPColor.primaryAccent)
+                    if let fee = PortfolioTradeDraftValidator.nonNegativeInteger(tradeFee, allowingEmpty: true), fee > 0 {
+                        MPOptionSelector(title: "Danh mục phí", options: settlementFeeCategories.map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: $settlementFeeCategoryID, emptyLabel: "Chọn danh mục phí", accessibilityIdentifier: "portfolio-trade-settlement-fee-category")
+                        Toggle("Tính phí vào báo cáo", isOn: $settlementFeeIncludedInReports)
+                            .tint(MPColor.primaryAccent)
+                    }
+                }
                 if let total = PortfolioTradePresentation.draftTotal(quantity: tradeQuantity, unitPrice: tradePrice, fee: tradeFee, side: tradeSide) {
                     MPMetricRow(title: "Tổng dự kiến", value: MPFormat.money(total, masked: masked))
                 }
                 if let error { MPStatusMessage(text: error, tone: .danger) }
             } footer: {
-                MPButton(PortfolioReferenceCopy.saveTradeAction, isLoading: saving, isDisabled: selectedTradeAsset == nil || !PortfolioTradeDraftValidator.isValid(side: tradeSide, quantity: tradeQuantity, unitPrice: tradePrice, fee: tradeFee)) { Task { await saveTrade() } }
+                MPButton(PortfolioReferenceCopy.saveTradeAction, isLoading: saving, isDisabled: !canSaveTrade) { Task { await saveTrade() } }
                     .accessibilityIdentifier(PortfolioReferenceCopy.saveTradeActionAccessibilityID)
             }
         }
@@ -2763,6 +2791,49 @@ struct PortfolioView: View {
     private var selectedTradeAsset: PortfolioAssetModel? {
         summary?.assets.first(where: { $0.id == tradeAssetID })
     }
+
+    private var settlementPrincipalCategories: [CategoryModel] {
+        ledgerCategories.filter { $0.kind == (tradeSide == "buy" ? "expense" : "income") && CategoryEditPolicy.canSelect($0) }
+    }
+
+    private var settlementFeeCategories: [CategoryModel] {
+        ledgerCategories.filter { $0.kind == "expense" && CategoryEditPolicy.canSelect($0) }
+    }
+
+    private var canSaveTrade: Bool {
+        guard selectedTradeAsset != nil,
+              PortfolioTradeDraftValidator.isValid(side: tradeSide, quantity: tradeQuantity, unitPrice: tradePrice, fee: tradeFee) else { return false }
+        guard settleTradeToWallet else { return true }
+        guard !settlementWalletID.isEmpty, !settlementPrincipalCategoryID.isEmpty else { return false }
+        if let fee = PortfolioTradeDraftValidator.nonNegativeInteger(tradeFee, allowingEmpty: true), fee > 0 {
+            return !settlementFeeCategoryID.isEmpty
+        }
+        return true
+    }
+
+    private func resetTradeEditor() {
+        tradeEditorPresented = false
+        settleTradeToWallet = false
+        settlementWalletID = ""
+        settlementPrincipalCategoryID = ""
+        settlementFeeCategoryID = ""
+        settlementPrincipalIncludedInReports = false
+        settlementFeeIncludedInReports = false
+    }
+
+    private func loadLedgerOptions() async {
+        do {
+            async let loadedWallets = api.wallets()
+            async let loadedCategories = api.categories()
+            ledgerWallets = try await loadedWallets
+            ledgerCategories = try await loadedCategories
+            if settlementWalletID.isEmpty { settlementWalletID = ledgerWallets.first(where: { $0.type != "credit" && $0.currency == "VND" })?.id ?? "" }
+            if settlementPrincipalCategoryID.isEmpty { settlementPrincipalCategoryID = settlementPrincipalCategories.first?.id ?? "" }
+            if settlementFeeCategoryID.isEmpty { settlementFeeCategoryID = settlementFeeCategories.first?.id ?? "" }
+        } catch {
+            self.error = "Không thể tải ví và danh mục để liên kết dòng tiền."
+        }
+    }
     private func createAsset() async {
         guard !saving else { return }
         guard let draft = PortfolioAssetDraftValidator.normalized(symbol: symbol, name: assetName) else { error = "Nhập mã và tên tài sản."; return }
@@ -2847,13 +2918,30 @@ struct PortfolioView: View {
         defer { saving = false }
         do {
             let occurredAt = Self.accountLocalNoonTimestamp(tradeDate, timezone: accountTimezone)
-            let fingerprint = [asset.id, tradeSide, normalizedQuantity, String(parsedPrice), String(parsedFee), occurredAt].joined(separator: "|")
+            if settleTradeToWallet {
+                guard !settlementWalletID.isEmpty, !settlementPrincipalCategoryID.isEmpty else {
+                    error = "Chọn ví và danh mục cho dòng tiền đầu tư."
+                    return
+                }
+                if parsedFee > 0 && settlementFeeCategoryID.isEmpty {
+                    error = "Chọn danh mục phí đầu tư."
+                    return
+                }
+            }
+            let settlement: PortfolioTradeSettlementInputModel? = settleTradeToWallet ? PortfolioTradeSettlementInputModel(
+                walletID: settlementWalletID,
+                principalCategoryID: settlementPrincipalCategoryID,
+                principalIncludedInReports: settlementPrincipalIncludedInReports,
+                feeCategoryID: parsedFee > 0 ? settlementFeeCategoryID : nil,
+                feeIncludedInReports: settlementFeeIncludedInReports
+            ) : nil
+            let fingerprint = [asset.id, tradeSide, normalizedQuantity, String(parsedPrice), String(parsedFee), occurredAt, settlementWalletID, settlementPrincipalCategoryID, settlementFeeCategoryID, String(settlementPrincipalIncludedInReports), String(settlementFeeIncludedInReports)].joined(separator: "|")
             if tradeCreateFingerprint != fingerprint { tradeCreateKey = UUID().uuidString; tradeCreateFingerprint = fingerprint }
-            _ = try await api.createPortfolioTrade(assetID: asset.id, input: PortfolioTradeInputModel(side: tradeSide, quantity: normalizedQuantity, unitPrice: parsedPrice, fee: parsedFee, occurredAt: occurredAt, note: nil), idempotencyKey: tradeCreateKey ?? UUID().uuidString)
+            _ = try await api.createPortfolioTrade(assetID: asset.id, input: PortfolioTradeInputModel(side: tradeSide, quantity: normalizedQuantity, unitPrice: parsedPrice, fee: parsedFee, occurredAt: occurredAt, note: nil, settlement: settlement), idempotencyKey: tradeCreateKey ?? UUID().uuidString)
             tradeQuantity = ""
             tradePrice = ""
             tradeFee = ""
-            tradeEditorPresented = false
+            resetTradeEditor()
             tradeCreateKey = nil
             tradeCreateFingerprint = nil
             await load()

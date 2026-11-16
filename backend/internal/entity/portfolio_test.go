@@ -189,4 +189,21 @@ func TestApplyPortfolioTradeRevisionsRejectsDuplicateRevisionAndInvalidResult(t 
 	}
 }
 
+func TestPortfolioTradeCashAmountsRoundPrincipalAndKeepFeeSeparate(t *testing.T) {
+	principal, fee, err := PortfolioTradeCashAmounts(PortfolioTrade{
+		QuantityScaled: QuantityScale / 2,
+		UnitPrice:      101,
+		Fee:            7,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if principal != 51 || fee != 7 {
+		t.Fatalf("cash amounts=%d/%d, want 51/7", principal, fee)
+	}
+	if _, _, err := PortfolioTradeCashAmounts(PortfolioTrade{QuantityScaled: QuantityScale, UnitPrice: 0}); !errors.Is(err, ErrPortfolioOverflow) {
+		t.Fatalf("zero principal error=%v, want overflow/invalid settlement", err)
+	}
+}
+
 func stringPtr(value string) *string { return &value }

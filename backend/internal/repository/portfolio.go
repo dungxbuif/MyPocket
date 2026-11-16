@@ -25,6 +25,9 @@ var (
 	ErrPortfolioCorrectionConflict   = errors.New("portfolio correction conflicts with existing request")
 	ErrPortfolioCorrectionPending    = errors.New("portfolio correction is still pending")
 	ErrPortfolioCorrectionInvalid    = errors.New("portfolio correction is invalid")
+	ErrPortfolioSettlementInvalid    = errors.New("portfolio settlement is invalid")
+	ErrPortfolioSettlementWallet     = errors.New("portfolio settlement wallet is invalid")
+	ErrPortfolioSettlementCategory   = errors.New("portfolio settlement category is invalid")
 )
 
 type PortfolioAssetInput struct {
@@ -65,6 +68,18 @@ type PortfolioTradeInput struct {
 	Fee            int64
 	OccurredAt     time.Time
 	Note           *string
+	Settlement     *PortfolioTradeSettlementInput
+}
+
+// PortfolioTradeSettlementInput opts a new trade into atomic wallet cash
+// entries. It is intentionally absent from legacy requests so old trades and
+// portfolio-only callers retain their existing behavior.
+type PortfolioTradeSettlementInput struct {
+	WalletID                   string
+	PrincipalCategoryID        string
+	PrincipalIncludedInReports bool
+	FeeCategoryID              *string
+	FeeIncludedInReports       bool
 }
 
 type PortfolioTradeCorrectionInput struct {

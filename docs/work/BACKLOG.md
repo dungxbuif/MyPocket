@@ -18,6 +18,19 @@ shared_fields:
 updated: 2026-11-02
 ---
 
+## Portfolio trade ↔ wallet settlement — implemented locally, in_review, 2026-11-17
+
+New portfolio trades can opt into an owner-selected non-credit VND wallet. Buy
+principal is an expense, sell principal is income, and a non-zero fee is a
+separate expense; categories and report inclusion are chosen independently.
+Migration `000057` stores the durable link and idempotent atomic writes. Ordinary
+transaction mutation/delete paths are guarded, and replace/void corrections
+update or remove linked rows atomically. Existing trades are intentionally not
+backfilled. Native editor controls and request encoding are covered locally;
+production migration/UAT remain a release gate.
+
+[Detail design](tickets/PORTFOLIO-WALLET-SETTLEMENT-20261117-DETAIL_DESIGN.md)
+
 ## Native debt card — in_review, 2026-11-16
 
 Restored the legacy three-way transaction-card choice and wired debt mode to
@@ -31,7 +44,8 @@ Follow-up delivered 2026-11-16: Account now exposes a native `Sổ nợ` screen
 that lists active obligations and links existing ordinary expense/income rows
 as principal repayments with server-side direction/overpayment checks. It does
 not create a wallet transaction as a side effect. Archive, interest split and
-repayment creation remain open.
+repayment creation remain open. Portfolio wallet settlement is tracked
+separately below and is no longer part of this card's remaining work.
 
 ## Travel event wallet scope — implemented locally, in_review, 2026-11-17
 

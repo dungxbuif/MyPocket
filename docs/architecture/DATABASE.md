@@ -51,13 +51,15 @@ referenced user data; restore from a database backup is the recovery path.
 | `000040` | Adds optimistic-lock versions to ordinary transactions and personal categories. | Additive; existing rows default to version `1`; stale writes fail closed with a conflict. |
 | `000054` | Adds revocable owner-bound `assistant_delegations` for the external Finance Assistant. | Additive; secrets are hashed, operations are explicit, and active rows can be revoked without changing owner API keys. |
 | `000055` | Adds owner-scoped borrowing/lending obligations and principal-repayment links. | Additive tables and indexes only; existing transactions are not rewritten. Composite owner foreign keys and one-debt-per-transaction uniqueness reject cross-owner or duplicate links. |
+| `000056` | Adds optional owner-wallet scope to Travel Mode events and supports multiple active events. | Additive nullable scope; existing events remain all-wallet and deleting a wallet clears only the scope. |
+| `000057` | Adds owner-scoped links from newly-created portfolio trades to generated wallet principal/fee transactions. | Additive link table and composite owner FKs; old portfolio trades remain portfolio-only and ordinary linked-row mutations are guarded. |
 
 The dedicated native fixture database on local55434 is verified version `32`, `dirty=false`;
 the stage-v1 baseline and later additive migrations own the complete schema.
 
-Production is recorded at migration `000054`; the obligations candidate advances
-it to `000055` after a validated backup. Earlier environments must still apply
-every ordered migration without skipping.
+Production remains recorded at migration `000054`; the local candidate now
+advances through `000057` after validated backup/version evidence. Earlier
+environments must still apply every ordered migration without skipping.
 The API image must be compatible with the schema before the worker is enabled.
 Validate a custom
 format backup and a clean migration version (`dirty=false`) before the change;

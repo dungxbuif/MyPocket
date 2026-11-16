@@ -315,6 +315,11 @@ func (r *PortfolioPostgresRepository) ListTrades(ownerID, assetID string) ([]ent
 	}
 	for i := range rows {
 		rows[i].Quantity = entity.FormatPortfolioQuantity(rows[i].QuantityScaled)
+		if settlement, err := loadTradeSettlement(r.db, ownerID, rows[i].ID); err != nil {
+			return nil, err
+		} else {
+			rows[i].Settlement = settlement
+		}
 	}
 	return rows, nil
 }
@@ -346,6 +351,13 @@ func (r *PortfolioPostgresRepository) CreateTrade(ownerID, assetID string, input
 		}
 		if err := tx.Create(&candidate).Error; err != nil {
 			return err
+		}
+		if input.Settlement != nil {
+			settlement, err := createTradeSettlement(tx, ownerID, candidate, *input.Settlement)
+			if err != nil {
+				return err
+			}
+			candidate.Settlement = settlement
 		}
 		candidate.Quantity = entity.FormatPortfolioQuantity(candidate.QuantityScaled)
 		created = candidate

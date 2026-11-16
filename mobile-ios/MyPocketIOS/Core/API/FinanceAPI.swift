@@ -899,6 +899,25 @@ struct PortfolioTradeInputModel: Codable, Sendable {
     var fee: Int64
     var occurredAt: String
     var note: String?
+    var settlement: PortfolioTradeSettlementInputModel?
+
+    init(side: String, quantity: String, unitPrice: Int64, fee: Int64, occurredAt: String, note: String?, settlement: PortfolioTradeSettlementInputModel? = nil) {
+        self.side = side
+        self.quantity = quantity
+        self.unitPrice = unitPrice
+        self.fee = fee
+        self.occurredAt = occurredAt
+        self.note = note
+        self.settlement = settlement
+    }
+}
+
+struct PortfolioTradeSettlementInputModel: Codable, Sendable {
+    var walletID: String
+    var principalCategoryID: String
+    var principalIncludedInReports: Bool
+    var feeCategoryID: String?
+    var feeIncludedInReports: Bool
 }
 
 struct PortfolioTradeCorrectionInputModel: Codable, Sendable {
@@ -926,6 +945,7 @@ struct PortfolioTradeModel: Codable, Identifiable, Sendable {
     var fee: Int64
     var occurredAt: String
     var note: String?
+    var settlement: PortfolioTradeSettlementModel? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -936,7 +956,18 @@ struct PortfolioTradeModel: Codable, Identifiable, Sendable {
         case fee
         case occurredAt
         case note
+        case settlement
     }
+}
+
+struct PortfolioTradeSettlementModel: Codable, Sendable {
+    var walletID: String
+    var principalTransactionID: String
+    var feeTransactionID: String?
+    var principalCategoryID: String
+    var principalIncludedInReports: Bool
+    var feeCategoryID: String?
+    var feeIncludedInReports: Bool
 }
 
 struct CreditEntryInputModel: Codable, Sendable {

@@ -424,6 +424,9 @@ func (r *TransactionPostgresRepository) BulkDelete(ownerID string, ids []string)
 			return transactionrepo.ErrBulkDeleteNotFound
 		}
 		for _, row := range rows {
+			if err := rejectPortfolioLinkedMutation(tx, ownerID, row.ID, true, nil); err != nil {
+				return err
+			}
 			if row.TransferID != nil {
 				return transactionrepo.ErrBulkDeleteLinked
 			}
@@ -758,6 +761,9 @@ func (r *TransactionPostgresRepository) UpdateWithVersion(ownerID, id string, ex
 		if maxVersion(existing.Version) != expectedVersion {
 			return transactionrepo.ErrTransactionVersionConflict
 		}
+		if err := rejectPortfolioLinkedMutation(tx, ownerID, id, false, &existing, updates); err != nil {
+			return err
+		}
 		next := existing
 		if value, ok := updates["wallet_id"].(string); ok {
 			next.WalletID = value
@@ -875,6 +881,9 @@ func (r *TransactionPostgresRepository) Delete(ownerID, id string) error {
 }
 
 func (r *TransactionPostgresRepository) DeleteWithVersion(ownerID, id string, expectedVersion int64) error {
+	if err := rejectPortfolioLinkedMutation(r.db, ownerID, id, true, nil); err != nil {
+		return err
+	}
 	result := r.db.Where("id = ? AND owner_id = ? AND version = ?", id, ownerID, expectedVersion).Delete(&entity.Transaction{})
 	if result.Error != nil {
 		return result.Error
@@ -885,6 +894,53 @@ func (r *TransactionPostgresRepository) DeleteWithVersion(ownerID, id string, ex
 			return err
 		}
 		return transactionrepo.ErrTransactionVersionConflict
+	}
+	return nil
+}
+
+// rejectPortfolioLinkedMutation keeps generated cash rows attached to their
+// trade. Category, note and report-inclusion edits remain harmless; financial
+// identity, amount and deletion must go through portfolio correction.
+func rejectPortfolioLinkedMutation(tx *gorm.DB, ownerID, transactionID string, deleting bool, existing *entity.Transaction, updates ...map[string]any) error {
+	var count int64
+	if err := tx.Table("portfolio_trade_cash_links").Where("owner_id = ? AND (principal_transaction_id = ? OR fee_transaction_id = ?)", ownerID, transactionID, transactionID).Count(&count).Error; err != nil {
+		// Pre-settlement databases do not have the table. The migration gate
+		// guarantees it in production; keep old fixtures usable while upgrading.
+		if strings.Contains(strings.ToLower(err.Error()), "does not exist") {
+			return nil
+		}
+		return err
+	}
+	if count == 0 {
+		return nil
+	}
+	if deleting {
+		return transactionrepo.ErrTransactionPortfolioConflict
+	}
+	for _, update := range updates {
+		for key, value := range update {
+			switch key {
+			case "category_id", "note", "included_in_reports":
+			case "wallet_id":
+				if existing == nil || value != existing.WalletID {
+					return transactionrepo.ErrTransactionPortfolioConflict
+				}
+			case "type":
+				if existing == nil || value != existing.Type {
+					return transactionrepo.ErrTransactionPortfolioConflict
+				}
+			case "amount":
+				if existing == nil || value != existing.Amount {
+					return transactionrepo.ErrTransactionPortfolioConflict
+				}
+			case "occurred_at":
+				if next, ok := value.(time.Time); !ok || existing == nil || !next.Equal(existing.OccurredAt) {
+					return transactionrepo.ErrTransactionPortfolioConflict
+				}
+			default:
+				return transactionrepo.ErrTransactionPortfolioConflict
+			}
+		}
 	}
 	return nil
 }

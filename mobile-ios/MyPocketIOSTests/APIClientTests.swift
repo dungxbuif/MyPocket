@@ -875,7 +875,14 @@ final class APIClientTests: XCTestCase {
                 unitPrice: 72_000,
                 fee: 1_000,
                 occurredAt: "2026-10-07T05:00:00Z",
-                note: "DCA"
+                note: "DCA",
+                settlement: PortfolioTradeSettlementInputModel(
+                    walletID: "wallet-1",
+                    principalCategoryID: "category-investment",
+                    principalIncludedInReports: false,
+                    feeCategoryID: "category-fee",
+                    feeIncludedInReports: false
+                )
             ),
             idempotencyKey: "portfolio-trade-stable-key"
         )
@@ -893,6 +900,11 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(json["fee"] as? Int, 1_000)
         XCTAssertEqual(json["occurred_at"] as? String, "2026-10-07T05:00:00Z")
         XCTAssertEqual(json["note"] as? String, "DCA")
+        let settlement = try XCTUnwrap(json["settlement"] as? [String: Any])
+        XCTAssertEqual(settlement["wallet_id"] as? String, "wallet-1")
+        XCTAssertEqual(settlement["principal_category_id"] as? String, "category-investment")
+        XCTAssertEqual(settlement["principal_included_in_reports"] as? Bool, false)
+        XCTAssertEqual(settlement["fee_category_id"] as? String, "category-fee")
     }
 
     func testPortfolioAssetRenameUsesAuthenticatedMetadataPatch() async throws {

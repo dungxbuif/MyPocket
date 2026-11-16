@@ -16,6 +16,16 @@ shared_fields:
 updated: 2026-11-12
 ---
 
+## Portfolio trade ↔ wallet settlement — 2026-11-17
+
+| Check | Result |
+| --- | --- |
+| Migration and OpenAPI contract | PASS: migration history checks current version 57; `go generate ./cmd/api` emits `portfolioTradeSettlementInput` and nullable trade settlement projection. |
+| Atomic create and idempotent replay | PASS: `TestPortfolioTradeSettlementIsAtomicAndIdempotent` against disposable PostgreSQL 17; one trade, one link and exactly two wallet rows after replay. |
+| Correction and void synchronization | PASS: `TestPortfolioTradeSettlementFollowsCorrectionAndVoid`; replacement updates principal/fee amounts atomically and void removes both linked rows and the link. |
+| Native request and editor contract | PASS: `APIClientTests.testPortfolioTradeUsesOwnerPathSnakeCaseBodyAndIdempotency`; iOS simulator APIClient target compiles with settlement payload and the portfolio editor exposes opt-in wallet/category/report controls. |
+| Production/UAT | OPEN: migration 000057 backup/version proof, release-pipeline promotion and physical-device portfolio settlement UAT remain required. |
+
 ## Travel event wallet scope — 2026-11-17
 
 | Check | Result |

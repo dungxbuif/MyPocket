@@ -72,12 +72,21 @@ func (input *portfolioPriceInput) UnmarshalJSON(data []byte) error {
 }
 
 type portfolioTradeInput struct {
-	Side       string  `json:"side"`
-	Quantity   string  `json:"quantity"`
-	UnitPrice  *int64  `json:"unit_price"`
-	Fee        *int64  `json:"fee"`
-	OccurredAt string  `json:"occurred_at"`
-	Note       *string `json:"note"`
+	Side       string                         `json:"side"`
+	Quantity   string                         `json:"quantity"`
+	UnitPrice  *int64                         `json:"unit_price"`
+	Fee        *int64                         `json:"fee"`
+	OccurredAt string                         `json:"occurred_at"`
+	Note       *string                        `json:"note"`
+	Settlement *portfolioTradeSettlementInput `json:"settlement,omitempty"`
+}
+
+type portfolioTradeSettlementInput struct {
+	WalletID                   string  `json:"wallet_id"`
+	PrincipalCategoryID        string  `json:"principal_category_id"`
+	PrincipalIncludedInReports bool    `json:"principal_included_in_reports"`
+	FeeCategoryID              *string `json:"fee_category_id,omitempty"`
+	FeeIncludedInReports       bool    `json:"fee_included_in_reports"`
 }
 
 type portfolioTradeCorrectionInput struct {
@@ -466,6 +475,16 @@ func (h *PortfolioHandler) CreateTrade(c *gin.Context) {
 	}
 	assetID := strings.TrimSpace(c.Param("id"))
 	request := portfoliorepo.PortfolioTradeInput{Side: strings.TrimSpace(input.Side), QuantityScaled: quantity, UnitPrice: *input.UnitPrice, Fee: fee, OccurredAt: occurredAt, Note: normalizeOptional(input.Note)}
+	if input.Settlement != nil {
+		feeCategoryID := normalizeOptional(input.Settlement.FeeCategoryID)
+		request.Settlement = &portfoliorepo.PortfolioTradeSettlementInput{
+			WalletID:                   strings.TrimSpace(input.Settlement.WalletID),
+			PrincipalCategoryID:        strings.TrimSpace(input.Settlement.PrincipalCategoryID),
+			PrincipalIncludedInReports: input.Settlement.PrincipalIncludedInReports,
+			FeeCategoryID:              feeCategoryID,
+			FeeIncludedInReports:       input.Settlement.FeeIncludedInReports,
+		}
+	}
 	key, keyOK := optionalPortfolioIdempotencyKey(c)
 	if !keyOK {
 		return
@@ -670,6 +689,10 @@ func portfolioMapError(c *gin.Context, err error) {
 		portfolioBadRequest(c, "Nguồn giá tài sản không hợp lệ.")
 	case errors.Is(err, portfoliorepo.ErrPortfolioAssetInvalid), errors.Is(err, portfoliorepo.ErrPortfolioTradeInvalid):
 		portfolioBadRequest(c, "Dữ liệu danh mục chưa hợp lệ.")
+	case errors.Is(err, portfoliorepo.ErrPortfolioSettlementInvalid), errors.Is(err, portfoliorepo.ErrPortfolioSettlementCategory):
+		portfolioBadRequest(c, "Thông tin giao dịch ví liên kết chưa hợp lệ.")
+	case errors.Is(err, portfoliorepo.ErrPortfolioSettlementWallet):
+		Fail(c, http.StatusNotFound, Problem{Code: "PORTFOLIO_SETTLEMENT_WALLET_NOT_FOUND", Title: problemTitleNotFound, Detail: "Không tìm thấy ví VND hợp lệ để liên kết giao dịch đầu tư."})
 	default:
 		portfolioFailure(c)
 	}

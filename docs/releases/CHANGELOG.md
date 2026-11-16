@@ -10,6 +10,17 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased — Portfolio wallet settlement, 2026-11-17
+
+- Add migration `000057_portfolio_trade_wallet_settlement` and generated
+  OpenAPI schemas for optional `settlement` on new portfolio trades.
+- Create principal and fee wallet rows atomically with an opt-in trade and
+  expose the generated transaction link in portfolio responses.
+- Guard ordinary edits/deletes of linked rows and keep portfolio replace/void
+  corrections synchronized with the linked cash rows.
+- Add native wallet/category selectors and independent report-inclusion toggles;
+  historical trades remain portfolio-only.
+
 ## Unreleased — Travel event wallet scope, 2026-11-17
 
 - Restore multiple active Travel Mode events with all-wallet or single-wallet
