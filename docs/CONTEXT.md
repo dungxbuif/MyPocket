@@ -83,6 +83,11 @@ network; production release and live E2E remain pending. See the [detail design]
 [plan](superpowers/plans/2026-11-11-assistant-runtime-reliability.md), and
 [runbook](operations/FINANCE_ASSISTANT_SERVICE.md).
 
+Workspace restore now has an explicit `python -m finance_assistant.reconcile_workspaces`
+command that enumerates owners from PostgreSQL and atomically regenerates
+`USER.md`, `MEMORY.md` and `DREAMS.md`; an isolated migrated PostgreSQL smoke
+reported `projected_owner_workspaces=0` for an empty database.
+
 ## External Finance Assistant and Telegram adapters — implementation verified locally, release blocked, 2026-11-10
 
 The approved service split is implemented on the isolated feature worktree:

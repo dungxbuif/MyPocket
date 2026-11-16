@@ -42,6 +42,7 @@ class MemoryRecord:
 
 
 class Persistence(Protocol):
+    async def list_owner_ids(self) -> list[str]: ...
     async def accept_event(self, owner_id: str, channel_id: str, platform_message_id: str) -> bool: ...
     async def release_event(self, owner_id: str, channel_id: str, platform_message_id: str) -> None: ...
     async def append_message(self, record: MessageRecord) -> None: ...
@@ -77,6 +78,13 @@ class InMemoryPersistence:
                 return False
             self.events.add(key)
             return True
+
+    async def list_owner_ids(self) -> list[str]:
+        owners = {row.owner_id for row in self.messages}
+        owners.update(row.owner_id for row in self.memories)
+        owners.update(self.dream_candidates)
+        owners.update(owner_id for owner_id, _ in self.runs)
+        return sorted(owners)
 
     async def release_event(self, owner_id: str, channel_id: str, platform_message_id: str) -> None:
         async with self._lock:
@@ -228,6 +236,19 @@ class PostgresPersistence:
 
     async def open(self) -> None:
         await self.pool.open()
+
+    async def list_owner_ids(self) -> list[str]:
+        async with self.pool.connection() as conn:
+            result = await conn.execute(
+                "SELECT owner_id FROM ("
+                "SELECT owner_id FROM conversation_messages "
+                "UNION SELECT owner_id FROM agent_runs "
+                "UNION SELECT owner_id FROM memories "
+                "UNION SELECT owner_id FROM dream_candidates"
+                ") owners ORDER BY owner_id"
+            )
+            rows = await result.fetchall()
+        return [str(row["owner_id"]) for row in rows]
 
     async def close(self) -> None:
         await self.pool.close()

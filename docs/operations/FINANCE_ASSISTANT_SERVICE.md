@@ -119,6 +119,12 @@ treat PostgreSQL as authoritative if they differ.
 Restore PostgreSQL first, restore the workspace archive to the named volume,
 then run migrations/checkpointer setup with the release digest. Reconcile or
 regenerate Markdown projections from PostgreSQL when archive timestamps differ.
+Use the release image with `python -m finance_assistant.reconcile_workspaces`
+after setting the same `FINANCE_ASSISTANT_DATABASE_URL` (or secret file),
+`FINANCE_ASSISTANT_DATABASE_SCHEMA` and `FINANCE_ASSISTANT_DATA_ROOT` used by
+the service. The command enumerates owners from PostgreSQL, rewrites only their
+opaque `USER.md`/`MEMORY.md`/`DREAMS.md` projections atomically, and reports the
+owner count; it never imports Markdown content into the database.
 Verify owner A
 cannot read owner B, one explicit memory survives, app/Telegram histories remain
 separate and a revoked adapter cannot process a webhook. Markdown-only restore

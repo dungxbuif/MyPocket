@@ -59,6 +59,13 @@ class MemoryService:
         async with self._owner_locks[owner_id]:
             await self._project_unlocked(owner_id, dreams)
 
+    async def project_all(self) -> int:
+        """Rebuild every owner projection from authoritative persistence rows."""
+        owner_ids = await self.persistence.list_owner_ids()
+        for owner_id in owner_ids:
+            await self.project(owner_id)
+        return len(owner_ids)
+
     async def _project_unlocked(self, owner_id: str, dreams: list[str] | None = None) -> None:
         rows = await self.persistence.list_memories(owner_id, limit=500)
         if dreams is None:
