@@ -1,7 +1,7 @@
 ---
 artifact_type: ticket
 id: TICKET-08-02
-status: draft
+status: implemented_local_in_review
 owner: human
 parent: TICKET-08
 trace:
@@ -19,6 +19,8 @@ Ghi/cập nhật giá, xem thị giá, giá vốn và lãi/lỗ đã/chưa thự
 
 ## Tiêu chí nghiệm thu
 
-- [ ] Phân biệt giá hiện tại, giá cũ, thiếu giá và thấy nguồn/thời điểm.
-- [ ] Đổi giá thị trường không tự thay số dư ví hoặc thu/chi.
-- [ ] Bán hết thì giá vốn còn lại về 0; tổng danh mục truy về từng tài sản được.
+- [x] Phân biệt giá hiện tại, giá cũ, thiếu giá và thấy nguồn/thời điểm.
+- [x] Đổi giá thị trường không tự thay số dư ví hoặc thu/chi.
+- [x] Bán hết thì giá vốn còn lại về 0; tổng danh mục truy về từng tài sản được.
+
+Automated entity/repository/API/native presentation proof pass; owner visual/device UAT và production release còn mở.

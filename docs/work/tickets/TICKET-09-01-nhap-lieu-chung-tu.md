@@ -21,7 +21,10 @@ Gửi nội dung/ảnh, nhận đề xuất, sửa rồi xác nhận hoặc từ
 
 ## Tiêu chí nghiệm thu
 
-- [ ] Thông tin thiếu được hỏi lại; hỗ trợ nhiều đề xuất từ nội dung phù hợp.
-- [ ] Đề xuất xem/sửa được, chưa tác động số dư trước xác nhận.
-- [ ] Xác nhận lại không tạo trùng; OCR lỗi không tự tạo giao dịch.
-- [ ] Chỉ đọc được chứng từ thuộc tài khoản đang sử dụng.
+- [x] Thông tin thiếu được hỏi lại; hỗ trợ nhiều đề xuất từ nội dung phù hợp.
+- [x] Đề xuất xem/sửa được, chưa tác động số dư trước xác nhận.
+- [x] Xác nhận lại không tạo trùng; OCR lỗi không tự tạo giao dịch.
+- [x] Chỉ đọc được chứng từ thuộc tài khoản đang sử dụng.
+
+Local strict-schema, owner-scope, idempotency and private attachment tests pass;
+live provider quality, browser attachment download and owner UAT remain open.

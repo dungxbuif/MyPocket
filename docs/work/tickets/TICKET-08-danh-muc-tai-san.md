@@ -1,7 +1,7 @@
 ---
 artifact_type: ticket
 id: TICKET-08
-status: draft
+status: in_review
 owner: human
 kind: parent
 requirements: [REQ-14]
@@ -28,3 +28,8 @@ Biết đang giữ bao nhiêu tài sản, giá vốn và lãi/lỗ.
 - Số liệu và thao tác giữa các ticket con thống nhất với [đặc tả nghiệp vụ](../../requirements/BUSINESS_RULES.md).
 
 Nguồn: [REQ-14](../../requirements/REQUIREMENTS.md). Quy ước trạng thái và liên kết chung: [Danh sách ticket](README.md).
+
+Implementation local hiện đã cover portfolio asset/trade/price/history và
+weighted-average P/L. Wallet settlement là lát cắt mới, opt-in và chỉ áp dụng
+cho trade tạo mới; trade cũ không backfill. Owner visual/device UAT và
+production migration/release vẫn là gate riêng.
