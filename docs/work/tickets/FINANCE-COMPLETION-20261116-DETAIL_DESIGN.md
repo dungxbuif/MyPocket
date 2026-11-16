@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: FINANCE-COMPLETION-20261116
-status: approved
+status: implemented_local_in_review
 owner: shared
 links:
   spec: /Users/dungxbuif/Documents/ChatGPT/Homelab/docs/superpowers/plans/2026-11-16-mypocket-completion-spec.md
@@ -64,4 +64,15 @@ part of this implementation slice.
 After implementation update `docs/CONTEXT.md`, `docs/work/BACKLOG.md`,
 `docs/work/VALIDATION_MATRIX.md`, and the public API/MCP reference only if the
 shipped contract changes. Travel scope, investment-wallet settlement, and
-Shortcuts remain follow-up slices until their platform/API seams are verified.
+Shortcuts are implemented locally but remain in review until their
+platform/API seams are verified.
+
+## Local implementation reconciliation — 2026-11-17
+
+The approved first slice is implemented locally across the native transaction
+card, Travel Mode, portfolio-wallet settlement, and the review-first
+Shortcuts bridge. The report contract now also exposes factual
+`travel_contexts` in month, Insider and monthly AI facts. Backend and native
+simulator suites pass; physical device/Shortcuts, live OCR/S3, owner UAT and
+production release remain explicit gates. Apple Pay ingestion, old-trade
+backfill, and interest splitting remain out of scope.
