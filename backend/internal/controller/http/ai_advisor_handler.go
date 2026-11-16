@@ -59,19 +59,25 @@ type advisorAsyncSubmitResponse struct {
 // advisorRunEnvelope documents the public, credential-free run view returned
 // by both lookup routes. The handler intentionally builds a map so lifecycle
 // fields remain additive, while this DTO keeps generated agent docs typed.
+// Python assistant deployments may populate run_id, last_event_seq and
+// updated_at; Go deployments may populate owner/delegation-safe lifecycle
+// fields such as deadline_at and retry_after_ms.
 type advisorRunEnvelope struct {
 	Data advisorRunView `json:"data"`
 }
 
 type advisorRunView struct {
 	ID              string     `json:"id"`
+	RunID           string     `json:"run_id,omitempty"`
 	OwnerID         string     `json:"owner_id"`
 	ConversationID  string     `json:"conversation_id"`
 	Generation      int64      `json:"generation"`
 	ClientRequestID string     `json:"client_request_id"`
 	Status          string     `json:"status"`
+	LastEventSeq    int        `json:"last_event_seq,omitempty"`
 	ErrorCode       string     `json:"error_code,omitempty"`
 	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       *time.Time `json:"updated_at,omitempty"`
 	FinishedAt      *time.Time `json:"finished_at,omitempty"`
 	ServerTime      time.Time  `json:"server_time"`
 	DeadlineAt      *time.Time `json:"deadline_at,omitempty"`

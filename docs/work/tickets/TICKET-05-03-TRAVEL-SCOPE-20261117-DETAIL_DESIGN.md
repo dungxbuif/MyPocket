@@ -59,11 +59,15 @@ with `auto_link_travel=false`; outbox replay preserves that choice. The
 repository serializes Travel mutations and auto-link resolution on the owner
 row, then locks the selected travel event while creating/linking a transaction
 so eligibility cannot change mid-write. Backend full suite
-(`go test ./... -count=1`, all packages green; 918 package tests in the
-current source tree) and native `MyPocketIOSTests` (484 tests) are green.
+(`go test ./... -count=1`, all packages green; 920 package tests in the
+current source tree) and native `MyPocketIOSTests` (485 tests) are green.
 The disposable PostgreSQL verification also ran the full backend suite with
 `TEST_DATABASE_URL`; migration `version: 56 dirty: false` was confirmed after
 the run. Production release/UAT remains pending.
+
+The native editor keeps its draft open on a failed save and clears the form
+only after a successful response. Travel snapshot updates merge inside the
+encrypted cache actor so a travel refresh cannot overwrite newer ledger data.
 
 ## Release contract reconciliation — 2026-11-17
 

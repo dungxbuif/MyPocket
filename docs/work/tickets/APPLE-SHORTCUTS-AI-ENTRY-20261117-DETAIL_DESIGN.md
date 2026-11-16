@@ -3,6 +3,10 @@ artifact_type: detail_design
 id: APPLE-SHORTCUTS-AI-ENTRY-20261117
 status: approved
 owner: shared
+trace:
+  implementation: ../../../mobile-ios/MyPocketIOS/App/AppShortcuts.swift
+  validation: ../VALIDATION_MATRIX.md
+  api_route: ../../architecture/API.md
 ---
 
 # Apple Shortcuts entry point for AI transaction capture

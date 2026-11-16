@@ -21,7 +21,15 @@ class MemoryService:
         self.projector = projector
         self._owner_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
-    async def remember_explicit(self, owner_id: str, text: str, source_id: str, *, source_type: str = "owner_message") -> MemoryRecord | None:
+    async def remember_explicit(
+        self,
+        owner_id: str,
+        text: str,
+        source_id: str,
+        *,
+        source_type: str = "owner_message",
+        created_at: datetime | None = None,
+    ) -> MemoryRecord | None:
         if source_type not in TRUSTED_SOURCES:
             return None
         normalized = text.strip()
@@ -33,7 +41,7 @@ class MemoryService:
         if not content:
             return None
         kind = "preference" if re.search(r"(?:tôi|mình|i)\s+(?:thích|muốn|prefer|want)", content, re.IGNORECASE) else "decision"
-        record = MemoryRecord(str(uuid.uuid4()), owner_id, kind, content, source_type, source_id, 1.0, None, datetime.now(UTC))
+        record = MemoryRecord(str(uuid.uuid4()), owner_id, kind, content, source_type, source_id, 1.0, None, created_at or datetime.now(UTC))
         async with self._owner_locks[owner_id]:
             await self.persistence.put_memory(
                 record,

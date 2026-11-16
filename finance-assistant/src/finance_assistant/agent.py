@@ -259,6 +259,7 @@ class AgentRuntime:
 
     async def run_turn(self, owner_id: str, request: TurnRequest, *, delegated_credential: str | None = None, run_id: str | None = None) -> TurnResponse:
         scope = ConversationScope(owner_id, request.channel_id, request.conversation_id)
+        intake_at = datetime.now(UTC)
         accepted = await self.persistence.accept_event(owner_id, request.channel_id, request.platform_message_id)
         if not accepted:
             previous = await self.persistence.event_response(owner_id, request.channel_id, request.platform_message_id)
@@ -294,7 +295,7 @@ class AgentRuntime:
             owner_id, request.channel_id, request.conversation_id, "user", request.text, now,
             platform_message_id=request.platform_message_id,
         ))
-        await self.memory.remember_explicit(owner_id, request.text, request.platform_message_id)
+        await self.memory.remember_explicit(owner_id, request.text, request.platform_message_id, created_at=intake_at)
         text = str(result["messages"][-1].content)
         raw_parts = result["messages"][-1].additional_kwargs.get("response_parts", [])
         parts = [ResponsePart.model_validate(part) for part in raw_parts]

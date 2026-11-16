@@ -1917,11 +1917,7 @@ struct TravelView: View {
     }
     private func persistTravelEvents(_ events: [TravelEventModel]) async {
         guard let ownerID, let snapshotCache else { return }
-        let existing = try? await snapshotCache.load(ownerID: ownerID)
-        let base = existing ?? FinancialSnapshot(ownerID: ownerID, fetchedAt: Date(), transactions: [], wallets: [], categories: [], timezone: accountTimezone)
-        try? await snapshotCache.save(FinancialSnapshot(ownerID: base.ownerID, fetchedAt: Date(), transactions: base.transactions,
-            wallets: base.wallets, categories: base.categories, timezone: base.timezone, monthSummary: base.monthSummary,
-            insider: base.insider, jarSummary: base.jarSummary, travelEvents: events))
+        try? await snapshotCache.mergeTravelEvents(ownerID: ownerID, events: events, timezone: accountTimezone)
     }
     private func toggle(_ event: TravelEventModel) async { do { _ = try await api.setTravelEventActive(id: event.id, active: !event.active); await load() } catch { self.error = "Không thể cập nhật chế độ du lịch." } }
     private func resetEditor() { name = ""; context = ""; startsOn = ""; endsOn = ""; walletScopeID = TravelWalletScope.all }
@@ -1941,7 +1937,39 @@ struct TravelView: View {
         default: return "Không giới hạn ngày"
         }
     }
-    private func save() async { guard !saving else { return }; guard TravelEventDraftValidator.isValid(name: name, startsOn: startsOn, endsOn: endsOn) else { self.error = "Tên chuyến và khoảng ngày không hợp lệ."; return }; let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines); let trimmedContext = context.trimmingCharacters(in: .whitespacesAndNewlines); let input = TravelEventInputModel(name: trimmedName, context: trimmedContext.isEmpty ? nil : trimmedContext, startsOn: startsOn.isEmpty ? nil : startsOn, endsOn: endsOn.isEmpty ? nil : endsOn, walletID: walletScopeID == TravelWalletScope.all ? nil : walletScopeID, active: editTarget?.active ?? false); let targetID = editTarget?.id, api = api; resetEditor(); editTarget = nil; adding = false; writes.submit(failure: "Không thể lưu chuyến đi.", request: { if let targetID { _ = try await api.updateTravelEvent(id: targetID, input: input) } else { _ = try await api.createTravelEvent(input) } }, onSuccess: { Task { await load() } }) }
+    private func save() async {
+        guard !saving else { return }
+        guard TravelEventDraftValidator.isValid(name: name, startsOn: startsOn, endsOn: endsOn) else {
+            error = "Tên chuyến và khoảng ngày không hợp lệ."
+            return
+        }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedContext = context.trimmingCharacters(in: .whitespacesAndNewlines)
+        let input = TravelEventInputModel(
+            name: trimmedName,
+            context: trimmedContext.isEmpty ? nil : trimmedContext,
+            startsOn: startsOn.isEmpty ? nil : startsOn,
+            endsOn: endsOn.isEmpty ? nil : endsOn,
+            walletID: walletScopeID == TravelWalletScope.all ? nil : walletScopeID,
+            active: editTarget?.active ?? false
+        )
+        let targetID = editTarget?.id
+        saving = true
+        defer { saving = false }
+        do {
+            if let targetID {
+                _ = try await api.updateTravelEvent(id: targetID, input: input)
+            } else {
+                _ = try await api.createTravelEvent(input)
+            }
+            resetEditor()
+            editTarget = nil
+            adding = false
+            await load()
+        } catch {
+            self.error = "Không thể lưu chuyến đi."
+        }
+    }
     private func remove(_ event: TravelEventModel) async { do { try await api.deleteTravelEvent(id: event.id); await load() } catch { self.error = "Không thể xóa chuyến đi." } }
 }
 
@@ -1971,9 +1999,12 @@ enum ObligationRepaymentPolicy {
     }
 
     static func candidates(for obligation: ObligationModel, transactions: [TransactionModel]) -> [TransactionModel] {
-        transactions
+        guard obligation.remainingAmount > 0 else { return [] }
+        return transactions
             .filter {
                 $0.type == expectedTransactionType(for: obligation)
+                    && $0.amount > 0
+                    && $0.amount <= obligation.remainingAmount
                     && $0.transferID == nil
                     && $0.creditKind == nil
                     && $0.adjustmentDirection == nil

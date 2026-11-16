@@ -424,6 +424,8 @@ func TestMCPCatalogEncodeRejectsOwnerSelectorsAndMalformedArguments(t *testing.T
 		{"body key", "wallets.create", map[string]any{"idempotency_key": "wrong"}, map[string]any{"idempotency_key": "right"}},
 		{"invalid metadata", "wallets.create", nil, map[string]any{"headers": map[string]any{"Authorization": "other"}}},
 		{"invalid key", "wallets.create", nil, map[string]any{"idempotency_key": "line\nbreak"}},
+		{"opaque dot request id", "advisor.messages_async", map[string]any{"client_request_id": ".", "text": "balance"}, nil},
+		{"opaque control request id", "advisor.messages_async", map[string]any{"client_request_id": "phase\t1", "text": "balance"}, nil},
 		{"fractional integer", "transactions.create", map[string]any{"amount": 1.5}, nil},
 		{"confirmation payload", "advisor.action.confirm", map[string]any{"action_id": "action", "conversation_id": "conv", "generation": float64(1), "amount": 100}, nil},
 	} {

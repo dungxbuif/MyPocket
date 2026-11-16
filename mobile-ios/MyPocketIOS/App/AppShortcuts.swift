@@ -12,8 +12,18 @@ struct OpenAITransactionEntryIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        await UIApplication.shared.open(URL(string: "mypocket://app/ai-entry")!)
+        guard let url = URL(string: "mypocket://app/ai-entry"), await UIApplication.shared.open(url) else {
+            throw OpenAITransactionEntryIntentError.cannotOpenApp
+        }
         return .result()
+    }
+}
+
+private enum OpenAITransactionEntryIntentError: LocalizedError {
+    case cannotOpenApp
+
+    var errorDescription: String? {
+        "Không thể mở màn hình ghi giao dịch bằng AI. Hãy mở MyPocket rồi thử lại."
     }
 }
 

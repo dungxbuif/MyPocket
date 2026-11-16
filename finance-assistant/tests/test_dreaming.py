@@ -160,3 +160,19 @@ async def test_correction_does_not_match_generic_format_token(tmp_path) -> None:
         "tôi muốn CSV exports",
         "I want CSV imports",
     ]
+
+
+@pytest.mark.asyncio
+async def test_correction_matches_email_cadence_and_does_not_let_older_intake_win(tmp_path) -> None:
+    persistence = InMemoryPersistence()
+    memory = MemoryService(persistence, WorkspaceProjector(tmp_path))
+    first = datetime(2026, 11, 17, 1, 0, tzinfo=UTC)
+    second = datetime(2026, 11, 17, 1, 1, tzinfo=UTC)
+
+    await memory.remember_explicit("owner-a", "Nhớ rằng tôi muốn daily email", "m1", created_at=first)
+    await memory.remember_explicit("owner-a", "Từ giờ tôi muốn weekly email", "m2", created_at=second)
+
+    assert [row.content for row in await persistence.list_memories("owner-a")] == ["tôi muốn weekly email"]
+
+    await memory.remember_explicit("owner-a", "Từ giờ tôi muốn daily email", "m3", created_at=first)
+    assert [row.content for row in await persistence.list_memories("owner-a")] == ["tôi muốn weekly email"]

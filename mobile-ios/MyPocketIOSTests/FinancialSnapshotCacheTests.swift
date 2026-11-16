@@ -161,6 +161,22 @@ final class FinancialSnapshotCacheTests: XCTestCase {
         XCTAssertEqual(loaded?.fetchedAt, ledgerRefresh.fetchedAt)
     }
 
+    func testTravelMergePreservesLedgerFreshnessAndOtherSnapshotFields() async throws {
+        let cache = try FinancialSnapshotCache(directory: root(), serverURL: server, keys: SnapshotFixtureKeys())
+        let wallet = WalletModel(id: "wallet-fresh", name: "Ví mới", type: "basic", currency: "VND", openingBalance: 0, currentBalance: 1, availableCredit: nil, isInTotal: true, description: nil, targetAmount: nil, targetDate: nil, creditLimit: nil, lastStatementBalance: nil, statementDay: nil, paymentDueDay: nil)
+        let ledger = FinancialSnapshot(ownerID: "owner-private", fetchedAt: Date(timeIntervalSince1970: 1790000400), transactions: snapshot().transactions, wallets: [wallet], categories: [], timezone: "Asia/Ho_Chi_Minh")
+        try await cache.save(ledger)
+        let event = TravelEventModel(id: "trip-fresh", name: "Đà Nẵng", context: nil, startsOn: nil, endsOn: nil, walletID: nil, active: true, createdAt: "2026-11-17T00:00:00Z", updatedAt: "2026-11-17T00:00:00Z")
+
+        try await cache.mergeTravelEvents(ownerID: ledger.ownerID, events: [event], timezone: "UTC")
+
+        let merged = try await cache.load(ownerID: ledger.ownerID)
+        XCTAssertEqual(merged?.fetchedAt, ledger.fetchedAt)
+        XCTAssertEqual(merged?.wallets.first?.id, "wallet-fresh")
+        XCTAssertEqual(merged?.transactions.first?.id, "tx-private")
+        XCTAssertEqual(merged?.travelEvents?.map(\.id), ["trip-fresh"])
+    }
+
     @MainActor
     func testOverviewRestoresOwnerScopedReportSnapshotOnTransientFailure() async throws {
         let cache = try FinancialSnapshotCache(directory: root(), serverURL: server, keys: SnapshotFixtureKeys())

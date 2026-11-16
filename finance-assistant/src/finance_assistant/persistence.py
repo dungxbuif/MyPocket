@@ -143,17 +143,21 @@ class InMemoryPersistence:
                 elif supersede_id:
                     raise ValueError("memory_supersession_conflict")
             if supersede_kind and supersede_text:
+                candidates = [
+                    row
+                    for row in self.memories
+                    if row.owner_id == record.owner_id
+                    and row.superseded_by is None
+                    and row.id != record.id
+                ]
                 target_id = best_topic_id(
-                    (
-                        row
-                        for row in self.memories
-                        if row.owner_id == record.owner_id
-                        and row.superseded_by is None
-                        and row.id != record.id
-                    ),
+                    candidates,
                     supersede_text,
                     supersede_kind,
+                    before=record.created_at,
                 )
+                if target_id is None and best_topic_id(candidates, supersede_text, supersede_kind) is not None:
+                    return
                 if target_id and target_id != record.id:
                     for index, row in enumerate(self.memories):
                         if row.owner_id == record.owner_id and row.id == target_id and row.superseded_by is None:
@@ -307,11 +311,14 @@ class PostgresPersistence:
                         raise ValueError("memory_supersession_conflict")
                 if supersede_kind and supersede_text:
                     rows_result = await conn.execute(
-                        "SELECT id,kind,content FROM memories WHERE owner_id=%s AND kind=%s AND superseded_by IS NULL AND id<>%s ORDER BY created_at ASC, id ASC FOR UPDATE",
+                        "SELECT id,kind,content,created_at FROM memories WHERE owner_id=%s AND kind=%s AND superseded_by IS NULL AND id<>%s ORDER BY created_at ASC, id ASC FOR UPDATE",
                         (record.owner_id, supersede_kind, record.id),
                     )
                     rows = await rows_result.fetchall()
-                    target_id = best_topic_id(rows, supersede_text, supersede_kind)
+                    target_id = best_topic_id(rows, supersede_text, supersede_kind, before=record.created_at)
+                    if target_id is None and best_topic_id(rows, supersede_text, supersede_kind) is not None:
+                        await conn.execute("DELETE FROM memories WHERE owner_id=%s AND id=%s", (record.owner_id, record.id))
+                        return
                     if target_id is not None:
                         await conn.execute(
                             "UPDATE memories SET superseded_by=%s WHERE owner_id=%s AND id=%s AND superseded_by IS NULL",

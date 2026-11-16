@@ -21,9 +21,9 @@ updated: 2026-11-12
 | Check | Result |
 | --- | --- |
 | Migration and OpenAPI wallet scope | PASS: `go test ./migrations` checks migration 000056 clauses (wallet scope, `SET NULL`, rollback guard); generated Swagger exposes `wallet_id` |
-| Multiple active events and exactly-one auto-link | PASS: targeted repository/controller tests plus full `go test ./... -count=1` (918 package tests in the current source tree); zero or multiple eligible events remain unlinked |
+| Multiple active events and exactly-one auto-link | PASS: targeted repository/controller tests plus full `go test ./... -count=1` (920 package tests in the current source tree); zero or multiple eligible events remain unlinked |
 | Explicit wallet mismatch rejection and race guard | PASS: disposable PostgreSQL 17 migrated to version 56, then `TEST_DATABASE_URL=<loopback disposable DSN> go test ./... -count=1` completed with every package green; controller/repository coverage includes scoped mismatch and owner/event locking |
-| Native active/ended grouping, wallet scope, and local-first outbox policy | PASS: `rtk xcodebuild -project MyPocketIOS.xcodeproj -scheme MyPocketIOS -destination 'platform=iOS Simulator,name=iPhone 16' -only-testing:MyPocketIOSTests test` (484 tests); `testTravelEventSelectionPolicyGroupsStateAndMatchesWalletScope` and outbox replay/policy tests green |
+| Native active/ended grouping, wallet scope, and local-first outbox policy | PASS: `rtk xcodebuild -project MyPocketIOS.xcodeproj -scheme MyPocketIOS -destination 'platform=iOS Simulator,name=iPhone 16' -only-testing:MyPocketIOSTests test` (485 tests); `testTravelEventSelectionPolicyGroupsStateAndMatchesWalletScope` and outbox replay/policy tests green |
 
 The PostgreSQL rows above are guarded by `TEST_DATABASE_URL`; the recorded
 run used an isolated disposable PostgreSQL 17 container on loopback and
@@ -55,6 +55,7 @@ against the release database before release.
 | Event-driven wake-up and recovery loop | `finance-assistant/tests/test_runtime_reliability.py`, worker startup test | PASS locally; PostgreSQL listener integration pending container routing |
 | Native tool result pairing and repeated-read guard | `rtk .venv/bin/pytest -q` | PASS: 65 passed |
 | Context compaction and summary retention | runtime reliability regression tests | PASS locally; real provider summary quality remains E2E gate |
+| Memory correction ordering and topic identity | `finance-assistant/tests/test_dreaming.py` | PASS: owner-intake timestamps prevent an older completed turn from superseding a newer correction; cadence corrections such as daily email → weekly email replace the prior preference |
 | Telegram typing cleanup | mocked Bot API cancellation regression | PASS locally |
 | Telegram owner delegation propagation | `finance-assistant/tests/test_telegram_adapter.py` | PASS: paired turns load the owner's encrypted delegated credential; missing/revoked delegation stops before agent invocation |
 | Concurrent owner memory correction | `TEST_FINANCE_ASSISTANT_DATABASE_URL=postgresql://... /tmp/mypocket-finance-assistant-venv/bin/pytest -q tests/test_postgres_integration.py::test_postgres_correction_lock_and_dream_generation_are_owner_scoped` in an isolated PostgreSQL 17 schema | PASS: two concurrent owner-A corrections persist as one active replacement, owner B remains isolated, and lease-generation retry preserves newer scheduling |
@@ -65,8 +66,8 @@ against the release database before release.
 | Check | Result |
 | --- | --- |
 | Backend auth/proxy/delegation | PASS: controller HTTP package 316 tests |
-| Python suite without PostgreSQL | PASS: 76, with two PostgreSQL-only integration cases skipped |
-| PostgreSQL 17 migration + full Python suite | PASS: 78 on disposable PostgreSQL 17; both integration cases create/drop unique migrated schemas, covering restart durability, owner isolation, encrypted durable app/Telegram intake, concurrent owner memory correction, monotonic dream lease generation and official LangGraph checkpoint/store |
+| Python suite without PostgreSQL | PASS: 79, with two PostgreSQL-only integration cases skipped |
+| PostgreSQL 17 migration + full Python suite | PASS: 79 local tests plus 2 PostgreSQL integration tests on disposable PostgreSQL 17; both integration cases create/drop unique migrated schemas, covering restart durability, owner isolation, encrypted durable app/Telegram intake, concurrent owner memory correction, monotonic dream lease generation and official LangGraph checkpoint/store |
 | Model-selected finance tools | PASS: exact read-only catalog (`home`, `wallets`, `transactions`, `budgets`, `jars`), owner/delegation injection, invalid/write rejection, rich-part ordering and three-round cap |
 | OpenAI-compatible request contract | PASS: selected endpoint/model, bearer header and `max_completion_tokens=4096`; no live provider call |
 | Assistant runtime image | PASS: Python 3.13 image built with pinned direct dependencies |

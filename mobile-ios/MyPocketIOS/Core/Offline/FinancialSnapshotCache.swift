@@ -63,6 +63,33 @@ actor FinancialSnapshotCache {
         try sealed.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
+    /// Merge travel data while holding the cache actor's write serialization.
+    /// This prevents a travel refresh from copying a stale ledger snapshot over
+    /// a newer transaction or wallet refresh.
+    func mergeTravelEvents(ownerID: String, events: [TravelEventModel], timezone fallbackTimezone: String) throws {
+        let current = try load(ownerID: ownerID)
+        let base = current ?? FinancialSnapshot(
+            ownerID: ownerID,
+            fetchedAt: Date(),
+            transactions: [],
+            wallets: [],
+            categories: [],
+            timezone: fallbackTimezone
+        )
+        try save(FinancialSnapshot(
+            ownerID: base.ownerID,
+            fetchedAt: base.fetchedAt,
+            transactions: base.transactions,
+            wallets: base.wallets,
+            categories: base.categories,
+            timezone: base.timezone,
+            monthSummary: base.monthSummary,
+            insider: base.insider,
+            jarSummary: base.jarSummary,
+            travelEvents: events
+        ))
+    }
+
     func load(ownerID: String) throws -> FinancialSnapshot? {
         let namespace = try namespace(ownerID)
         let file = location(namespace)

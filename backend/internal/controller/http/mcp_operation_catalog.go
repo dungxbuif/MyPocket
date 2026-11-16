@@ -333,6 +333,9 @@ func (op ExternalOperation) Encode(arguments map[string]any, meta map[string]any
 	if err := validateExternalValue(normalized, op.InputSchema, 0); err != nil {
 		return nil, err
 	}
+	if err := validateOpaqueAdvisorRequestID(op, normalized); err != nil {
+		return nil, err
+	}
 	key := ""
 	for name, value := range meta {
 		if name != "idempotency_key" {
@@ -440,6 +443,25 @@ func validExternalPathArgument(op ExternalOperation, name, value string) bool {
 		return true
 	}
 	return len(value) <= 256 && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "/\\%?#\x00\r\n")
+}
+
+func validateOpaqueAdvisorRequestID(op ExternalOperation, arguments map[string]any) error {
+	if op.Name != "advisor.messages" && op.Name != "advisor.messages_async" {
+		return nil
+	}
+	value, ok := arguments["client_request_id"].(string)
+	if !ok {
+		return nil
+	}
+	if value == "." || value == ".." {
+		return fmt.Errorf("invalid client request id")
+	}
+	for _, r := range value {
+		if r < 0x20 || r == '\x00' || r == '\r' || r == '\n' {
+			return fmt.Errorf("invalid client request id")
+		}
+	}
+	return nil
 }
 
 func externalOwnerSelector(name string) bool {

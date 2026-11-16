@@ -197,7 +197,7 @@ func reservePortfolioCorrectionMutation(tx *gorm.DB, owner, assetID string, inpu
 	if lookupErr := tx.Where("owner_id = ? AND operation = ? AND idempotency_key = ?", owner, "portfolio.trade_correction", key).First(&persisted).Error; lookupErr != nil {
 		return entity.TransactionMutation{}, false, err
 	}
-	if persisted.Status != "completed" || persisted.RequestHash != portfoliorepo.PortfolioCorrectionHash(input) {
+	if persisted.Status != "completed" {
 		return entity.TransactionMutation{}, false, err
 	}
 	var receipt portfoliorepo.PortfolioTradeCorrectionResult
@@ -206,6 +206,17 @@ func reservePortfolioCorrectionMutation(tx *gorm.DB, owner, assetID string, inpu
 	}
 	var revision entity.PortfolioTradeRevision
 	if lookupErr := tx.Where("id = ? AND owner_id = ? AND asset_id = ?", receipt.RevisionID, owner, assetID).First(&revision).Error; lookupErr != nil {
+		return entity.TransactionMutation{}, false, err
+	}
+	legacyHash := portfoliorepo.PortfolioCorrectionHash(input)
+	if input.Replacement != nil {
+		legacyInput := input
+		replacement := *input.Replacement
+		replacement.OccurredAt = revision.OccurredAt
+		legacyInput.Replacement = &replacement
+		legacyHash = portfoliorepo.PortfolioCorrectionHash(legacyInput)
+	}
+	if persisted.RequestHash != legacyHash {
 		return entity.TransactionMutation{}, false, err
 	}
 	return persisted, false, nil
