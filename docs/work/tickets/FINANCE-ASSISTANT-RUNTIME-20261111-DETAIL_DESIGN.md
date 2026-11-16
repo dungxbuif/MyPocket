@@ -44,6 +44,8 @@ read-only tool authorization and financial confirmation boundaries remain.
 5. Telegram typing is best effort after binding validation, repeated during
    processing and cancelled on all exits. It must never retry the business turn.
 6. Record redacted timings for queue/turn/model/tool/delivery and compaction.
+   Each timing event is stage/status/duration only; it must not contain an
+   owner, conversation, prompt, credential or ledger value.
 
 ## Alternatives and reference mechanisms
 

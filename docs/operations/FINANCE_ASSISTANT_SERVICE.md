@@ -76,6 +76,13 @@ answer from already fetched data when the execution budget is exhausted.
 Telegram sends best-effort `typing` actions during model execution; action
 failure never retries or changes the durable business job.
 
+The service emits redacted structured timing events for `queue`, `turn`,
+`model`, `tool`, `compaction` and `delivery`. Each event contains only the
+bounded stage, elapsed milliseconds and `ok`/`error`/`timeout`/`cancelled`
+status; owner IDs, prompts, credentials and ledger values are never logged.
+Use these events to distinguish queue delay from provider/tool latency without
+turning application logs into a financial-data store.
+
 Memory corrections use an owner-scoped PostgreSQL advisory lock and a
 process-local owner lock. The new memory is inserted and only the matching
 active topic memory is superseded in the same transaction. If a

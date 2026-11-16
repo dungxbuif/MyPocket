@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from .models import TurnRequest, TurnResponse
+from .observability import timing
 from .persistence import Persistence
 
 
@@ -182,32 +183,33 @@ class PostgresAssistantRunQueue:
         run_id = str(uuid.uuid4())
         payload = _queued_payload(run_id, request.conversation_id)
         encrypted = self._fernet.encrypt(delegated_credential.encode())
-        async with self.pool.connection() as conn:
-            async with conn.transaction():
-                await conn.execute(
-                    "INSERT INTO agent_runs(id,owner_id,payload) VALUES (%s,%s,%s)",
-                    (run_id, owner_id, Jsonb(payload)),
-                )
-                result = await conn.execute(
-                    "INSERT INTO assistant_run_jobs(run_id,owner_id,client_request_id,request_hash,request,encrypted_delegation) "
-                    "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(owner_id,client_request_id) DO NOTHING RETURNING run_id",
-                    (run_id, owner_id, request.platform_message_id, request_hash, Jsonb(request.model_dump(mode="json")), encrypted),
-                )
-                inserted = await result.fetchone()
-                if inserted:
-                    from .wakeup import notify_jobs
-                    await notify_jobs(conn)
-                    return payload
-                await conn.execute("DELETE FROM agent_runs WHERE id=%s AND owner_id=%s", (run_id, owner_id))
-                existing_result = await conn.execute(
-                    "SELECT j.run_id,j.request_hash,r.payload FROM assistant_run_jobs j JOIN agent_runs r ON r.id=j.run_id "
-                    "WHERE j.owner_id=%s AND j.client_request_id=%s",
-                    (owner_id, request.platform_message_id),
-                )
-                existing = await existing_result.fetchone()
-                if existing is None or str(existing["request_hash"]) != request_hash:
-                    raise ValueError("client_request_id conflict")
-                return dict(existing["payload"])
+        with timing("queue"):
+            async with self.pool.connection() as conn:
+                async with conn.transaction():
+                    await conn.execute(
+                        "INSERT INTO agent_runs(id,owner_id,payload) VALUES (%s,%s,%s)",
+                        (run_id, owner_id, Jsonb(payload)),
+                    )
+                    result = await conn.execute(
+                        "INSERT INTO assistant_run_jobs(run_id,owner_id,client_request_id,request_hash,request,encrypted_delegation) "
+                        "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(owner_id,client_request_id) DO NOTHING RETURNING run_id",
+                        (run_id, owner_id, request.platform_message_id, request_hash, Jsonb(request.model_dump(mode="json")), encrypted),
+                    )
+                    inserted = await result.fetchone()
+                    if inserted:
+                        from .wakeup import notify_jobs
+                        await notify_jobs(conn)
+                        return payload
+                    await conn.execute("DELETE FROM agent_runs WHERE id=%s AND owner_id=%s", (run_id, owner_id))
+                    existing_result = await conn.execute(
+                        "SELECT j.run_id,j.request_hash,r.payload FROM assistant_run_jobs j JOIN agent_runs r ON r.id=j.run_id "
+                        "WHERE j.owner_id=%s AND j.client_request_id=%s",
+                        (owner_id, request.platform_message_id),
+                    )
+                    existing = await existing_result.fetchone()
+                    if existing is None or str(existing["request_hash"]) != request_hash:
+                        raise ValueError("client_request_id conflict")
+                    return dict(existing["payload"])
 
     async def get(self, owner_id: str, run_id: str) -> dict[str, Any] | None:
         async with self.pool.connection() as conn:

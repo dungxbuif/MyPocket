@@ -10,6 +10,7 @@ import httpx
 
 from .agent import AgentRuntime
 from .models import TurnRequest, TurnResponse
+from .observability import timing
 from .pairing import PairingError, PairingRegistry
 
 
@@ -104,7 +105,8 @@ class TelegramAdapter:
                 response = await self.runtime.run_turn(binding.owner_id, request)
             else:
                 response = await self.runtime.run_turn(binding.owner_id, request, delegated_credential=delegated_credential)
-        await self.send(bot_token, chat["id"], self.render(response))
+        with timing("delivery"):
+            await self.send(bot_token, chat["id"], self.render(response))
         return response
 
     async def send(self, bot_token: str, chat_id: int, text: str) -> None:

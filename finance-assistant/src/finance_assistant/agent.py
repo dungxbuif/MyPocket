@@ -14,6 +14,7 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from .memory import MemoryService
 from .mypocket import FINANCE_READ_TOOLS, FinanceContextResult, FinanceToolCall, MyPocketError
 from .models import AgentResult, ResponsePart, TurnRequest, TurnResponse
+from .observability import timing
 from .persistence import MessageRecord, Persistence
 from .scope import ConversationScope
 
@@ -157,7 +158,8 @@ class AgentRuntime:
             cut = len(messages) - 1
         if not cut:
             return {}
-        summary = await summarizer(messages[:cut], state.get("summary", ""))
+        with timing("compaction"):
+            summary = await summarizer(messages[:cut], state.get("summary", ""))
         if not summary or len(summary.encode("utf-8")) > 24000:
             raise ValueError("invalid_context_summary")
         return {"summary": summary, "messages": [RemoveMessage(id=m.id) for m in messages[:cut]]}
@@ -177,7 +179,8 @@ class AgentRuntime:
         for tool_round in range(self.max_tool_rounds + 1):
             finalizer = getattr(self.model, "finalize", None)
             model_call = finalizer if finalizer and (tool_round == self.max_tool_rounds or executed_calls >= MAX_TOOL_CALLS_PER_TURN) else self.model.reply
-            raw_reply = await model_call(context_messages, memories, finance.prompt_lines)
+            with timing("model"):
+                raw_reply = await model_call(context_messages, memories, finance.prompt_lines)
             reply = raw_reply if isinstance(raw_reply, ModelReply) else ModelReply(text=str(raw_reply))
             if not reply.tool_calls:
                 text = reply.text or "Mình chưa thể tạo câu trả lời an toàn từ dữ liệu hiện có."
@@ -205,7 +208,8 @@ class AgentRuntime:
                 executed = FinanceContextResult(["tool: unavailable (finance tools disabled)"])
             else:
                 try:
-                    executed = await self.finance_context.execute(owner_id, calls, delegated_credential)
+                    with timing("tool"):
+                        executed = await self.finance_context.execute(owner_id, calls, delegated_credential)
                 except MyPocketError as exc:
                     executed = FinanceContextResult([f"tool: unavailable ({exc})"])
             executed_calls += len(calls)
@@ -260,7 +264,8 @@ class AgentRuntime:
     async def run_turn(self, owner_id: str, request: TurnRequest, *, delegated_credential: str | None = None, run_id: str | None = None) -> TurnResponse:
         scope = ConversationScope(owner_id, request.channel_id, request.conversation_id)
         intake_at = datetime.now(UTC)
-        accepted = await self.persistence.accept_event(owner_id, request.channel_id, request.platform_message_id)
+        with timing("queue"):
+            accepted = await self.persistence.accept_event(owner_id, request.channel_id, request.platform_message_id)
         if not accepted:
             previous = await self.persistence.event_response(owner_id, request.channel_id, request.platform_message_id)
             if previous is not None:
@@ -278,10 +283,11 @@ class AgentRuntime:
 
         try:
             async with asyncio.timeout(self.run_timeout_seconds):
-                result = await self.graph.ainvoke(
-                    {"messages": [HumanMessage(content=request.text)]},
-                    config={"configurable": {"thread_id": scope.thread_id, "owner_id": owner_id, "channel_id": request.channel_id, "delegated_credential": delegated_credential}},
-                )
+                with timing("turn"):
+                    result = await self.graph.ainvoke(
+                        {"messages": [HumanMessage(content=request.text)]},
+                        config={"configurable": {"thread_id": scope.thread_id, "owner_id": owner_id, "channel_id": request.channel_id, "delegated_credential": delegated_credential}},
+                    )
         except TimeoutError:
             result = {"messages": [AIMessage(content="Đã hết thời gian xử lý an toàn cho lượt này. Vui lòng thử lại với yêu cầu ngắn hơn.")]}
         except asyncio.CancelledError:

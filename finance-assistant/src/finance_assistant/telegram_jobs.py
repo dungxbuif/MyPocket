@@ -6,6 +6,7 @@ from typing import Any, Protocol
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 from .wakeup import notify_jobs
+from .observability import timing
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,16 +30,17 @@ class PostgresTelegramJobQueue:
         update_id = str(payload.get("update_id", "")).strip()
         if not adapter_id or not owner_id or not update_id:
             raise ValueError("invalid Telegram update")
-        async with self.pool.connection() as conn:
-            result = await conn.execute(
-                "INSERT INTO telegram_inbound_jobs(adapter_id,owner_id,update_id,payload) "
-                "VALUES (%s,%s,%s,%s) ON CONFLICT(adapter_id,update_id) DO NOTHING RETURNING id",
-                (adapter_id, owner_id, update_id, Jsonb(payload)),
-            )
-            inserted = await result.fetchone() is not None
-            if inserted:
-                await notify_jobs(conn)
-            return inserted
+        with timing("queue"):
+            async with self.pool.connection() as conn:
+                result = await conn.execute(
+                    "INSERT INTO telegram_inbound_jobs(adapter_id,owner_id,update_id,payload) "
+                    "VALUES (%s,%s,%s,%s) ON CONFLICT(adapter_id,update_id) DO NOTHING RETURNING id",
+                    (adapter_id, owner_id, update_id, Jsonb(payload)),
+                )
+                inserted = await result.fetchone() is not None
+                if inserted:
+                    await notify_jobs(conn)
+                return inserted
 
     async def lease(self, worker_id: str, limit: int = 10) -> list[TelegramJob]:
         async with self.pool.connection() as conn:

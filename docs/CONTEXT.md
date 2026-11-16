@@ -73,8 +73,10 @@ continuations preserve call/result IDs and suppress repeated read calls within
 a turn. LangGraph checkpoint state compacts older history into a summary under
 `FINANCE_ASSISTANT_CONTEXT_BUDGET_TOKENS` while PostgreSQL retains the complete
 transcript and LangMem remains separate. Telegram sends best-effort typing
-actions during model work. Local Python suite: 65 passed, 1 PostgreSQL test
-skipped because the disposable container was not host-routable; production
+actions during model work. The runtime now emits redacted stage/status/duration
+timings for queue, turn, model, tool, compaction and delivery without owner or
+ledger data. Local containerized Python suite: 82 passed, 2 PostgreSQL-only
+tests skipped because the disposable container was not host-routable; production
 release and live E2E remain pending. See the [detail design](work/tickets/FINANCE-ASSISTANT-RUNTIME-20261111-DETAIL_DESIGN.md),
 [plan](superpowers/plans/2026-11-11-assistant-runtime-reliability.md), and
 [runbook](operations/FINANCE_ASSISTANT_SERVICE.md).
