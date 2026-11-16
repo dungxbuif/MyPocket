@@ -34,4 +34,4 @@ migrate:production:
       docker run --rm --entrypoint /app/migrate --network "${MYPOCKET_MIGRATION_NETWORK}" -e DATABASE_URL -e MIGRATIONS_PATH=/app/migrations "${image_ref}" up
       after="$(docker run --rm --entrypoint /app/migrate --network "${MYPOCKET_MIGRATION_NETWORK}" -e DATABASE_URL -e MIGRATIONS_PATH=/app/migrations "${image_ref}" version)"
       printf '%s\n' "${after}"
-      printf '%s\n' "${after}" | grep -Fq "version: ${MYPOCKET_EXPECTED_MIGRATION_VERSION:-53} dirty: false"
+      printf '%s\n' "${after}" | grep -Fq "version: ${MYPOCKET_EXPECTED_MIGRATION_VERSION:-56} dirty: false"

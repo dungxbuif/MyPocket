@@ -62,3 +62,10 @@ so eligibility cannot change mid-write. Backend full suite
 (910 tests) and native
 `MyPocketIOSTests` (484 tests) are green. Production release/UAT remains
 pending.
+
+## Release contract reconciliation — 2026-11-17
+
+The additive `000056_travel_wallet_scope` migration is now the current schema
+boundary. The app CI promotion manifest, read-only rollout preflight, and their
+contract tests must all require version `56`; historical `1.3.24` evidence
+remains correctly pinned to obligations migration `000055`.

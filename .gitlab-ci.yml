@@ -196,7 +196,7 @@ promote:homelab-ops:
       data["assistant_image"] = assistant_image_ref
       data["migration"]["image"] = image_ref
       data["assistant_migration"]["image"] = assistant_image_ref
-      data["migration"]["expected_version"] = 55
+      data["migration"]["expected_version"] = 56
       path.write_text(json.dumps(data, indent=2) + "\n")
       PY
       cd "$ops_dir"

@@ -20,6 +20,9 @@ shared_fields: [status]
   reject explicit wallet mismatches and preserve existing links on toggles.
 - Group native events into `ĐANG ÁP DỤNG` and `ĐÃ KẾT THÚC` sections with wallet
   scope selection.
+- Release preflight and the protected promotion manifest now target migration
+  `000056`; the historical `1.3.24` obligations release remains pinned to
+  `000055`.
 
 ## Unreleased — Native debt card, 2026-11-16
 

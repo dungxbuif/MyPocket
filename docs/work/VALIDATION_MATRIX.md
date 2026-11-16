@@ -70,7 +70,7 @@ run the same suite with the migrated database before release.
 | Model-selected finance tools | PASS: exact read-only catalog (`home`, `wallets`, `transactions`, `budgets`, `jars`), owner/delegation injection, invalid/write rejection, rich-part ordering and three-round cap |
 | OpenAI-compatible request contract | PASS: selected endpoint/model, bearer header and `max_completion_tokens=4096`; no live provider call |
 | Assistant runtime image | PASS: Python 3.13 image built with pinned direct dependencies |
-| Promotion and migration preflight contracts | PASS; production preflight warns that backup evidence is absent |
+| Promotion and migration preflight contracts | PASS: promotion manifest and read-only rollout preflight now require migration `000056`; production preflight still warns when backup evidence is absent |
 | Native generic simulator build and focused model/run tests | PASS: project/base/icon guards and focused `AIModelsTests` on iPhone 16 Simulator; no new physical-device UAT |
 | Apple Shortcuts AI transaction entry | PASS: `MyPocketAppShortcuts` exposes `Ghi giao dịch bằng AI` and opens the authenticated `mypocket://app/ai-entry` review flow; device Shortcuts gallery/UAT remains pending |
 | Production release and webhook/provider probe | `prod-1.3.21` app pipeline `#888` and ops pipeline `#890` PASS; deploy and production verify jobs PASS; Telegram selected the jars read path, recalled an explicit preference and truthfully acknowledged a new durable remember request |
