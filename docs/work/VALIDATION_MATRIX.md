@@ -101,7 +101,7 @@ compile, and the shared state/error paths rather than tapping the full flow.
 | Behavior | Proof | Result |
 |---|---|---|
 | Event-driven wake-up and recovery loop | `finance-assistant/tests/test_runtime_reliability.py`, worker startup test | PASS locally; PostgreSQL listener integration pending container routing |
-| Native tool result pairing and repeated-read guard | containerized `pytest -q` | PASS: 83 passed, 2 PostgreSQL-only tests skipped |
+| Native tool result pairing and repeated-read guard | containerized `pytest -q` | PASS: 83 passed without PostgreSQL; 85 passed including both PostgreSQL integration cases on isolated PostgreSQL 17 |
 | Context compaction and summary retention | runtime reliability regression tests | PASS locally; real provider summary quality remains E2E gate |
 | Redacted runtime timing | `tests/test_observability.py` and full containerized suite | PASS: queue/turn/model/tool/compaction/delivery events expose only stage, duration and status |
 | Telegram webhook compensation | `tests/test_channel_adapters.py::test_failed_adapter_persistence_removes_registered_webhook` | PASS: a failed durable adapter insert removes the already-registered webhook and preserves the original storage error |
@@ -116,8 +116,8 @@ compile, and the shared state/error paths rather than tapping the full flow.
 | Check | Result |
 | --- | --- |
 | Backend auth/proxy/delegation | PASS: controller HTTP package 316 tests |
-| Python suite without PostgreSQL | PASS: 83, with two PostgreSQL-only integration cases skipped |
-| PostgreSQL 17 migration + full Python suite | PASS: 83 local tests plus 2 PostgreSQL integration tests on disposable PostgreSQL 17; both integration cases create/drop unique migrated schemas, covering restart durability, owner isolation, encrypted durable app/Telegram intake, concurrent owner memory correction, monotonic dream lease generation and official LangGraph checkpoint/store |
+| Python suite without PostgreSQL | PASS: 83; the same suite reaches 85 when the two PostgreSQL-only integration cases are enabled |
+| PostgreSQL 17 migration + full Python suite | PASS: 85 total: 83 local tests plus 2 PostgreSQL integration tests on a disposable PostgreSQL 17 network; both integration cases create/drop unique migrated schemas, covering restart durability, owner isolation, encrypted durable app/Telegram intake, concurrent owner memory correction, monotonic dream lease generation and official LangGraph checkpoint/store |
 | Model-selected finance tools | PASS: exact read-only catalog (`home`, `wallets`, `transactions`, `budgets`, `jars`), owner/delegation injection, invalid/write rejection, rich-part ordering and three-round cap |
 | OpenAI-compatible request contract | PASS: selected endpoint/model, bearer header and `max_completion_tokens=4096`; no live provider call |
 | Assistant runtime image | PASS: Python 3.13 image built with pinned direct dependencies |
