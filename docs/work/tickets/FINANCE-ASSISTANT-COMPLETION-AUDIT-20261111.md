@@ -56,8 +56,10 @@ mutation is exposed.
   explicit remember request received a truthful durable-memory acknowledgement.
   Implementation and release gates are complete; rotating the disclosed bot
   token remains an owner-only credential action.
-- Full Python suite passes 53 tests without PostgreSQL and 54 with the isolated
-  PostgreSQL 17 integration database.
+- The earlier release checkpoint passed 53 tests without PostgreSQL and 54 with
+  an isolated PostgreSQL 17 integration database; the current suite is
+  76/78 respectively, with both PostgreSQL integration cases now creating and
+  dropping unique schemas instead of truncating shared tables.
 - Backend controller HTTP package passes 316 tests. Focused native model tests
   pass on iPhone 16 Simulator; project, base-component and icon-catalog guards
   pass.
@@ -70,8 +72,9 @@ mutation is exposed.
   active-row filtering and lease-generation protection for dream retries.
 - A disposable PostgreSQL 17 run now passes 78 tests, including the restart
   durability case plus concurrent correction locking and lease-generation
-  preservation. The container was isolated and removed after verification;
-  production migration/DR remains a separate gate.
+  preservation. Each integration case uses its own migrated schema; the
+  container was isolated and removed after verification. Production
+  migration/DR remains a separate gate.
 
 ## Affected contracts
 

@@ -6,9 +6,11 @@ from importlib.resources import files
 
 import psycopg
 import pytest
+import pytest_asyncio
 from cryptography.fernet import Fernet
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.store.postgres.aio import AsyncPostgresStore
+from psycopg.conninfo import make_conninfo
 from psycopg import sql
 
 from finance_assistant.channel_adapters import ChannelAdapter, PostgresAdapterRepository
@@ -23,13 +25,27 @@ DATABASE_URL = os.getenv("TEST_FINANCE_ASSISTANT_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_FINANCE_ASSISTANT_DATABASE_URL is not set")
 
 
-@pytest.mark.asyncio
-async def test_postgres_survives_restart_and_isolates_owners() -> None:
+@pytest_asyncio.fixture
+async def isolated_postgres_database() -> tuple[str, str]:
     assert DATABASE_URL
+    schema = f"test_{uuid.uuid4().hex}"
     async with await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True) as conn:
-        await conn.execute("TRUNCATE assistant_run_jobs,telegram_inbound_jobs,telegram_bindings,telegram_pairing_intents,channel_adapters,dream_candidates,memories,agent_runs,conversation_messages,inbound_events CASCADE")
+        await conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+        await conn.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(schema)))
+        await conn.execute(files("finance_assistant").joinpath("sql/0001_initial.sql").read_text(encoding="utf-8"))
+    schema_dsn = make_conninfo(DATABASE_URL, options=f"-csearch_path={schema}")
+    try:
+        yield schema_dsn, schema
+    finally:
+        async with await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True) as conn:
+            await conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
 
-    persistence = PostgresPersistence(DATABASE_URL)
+
+@pytest.mark.asyncio
+async def test_postgres_survives_restart_and_isolates_owners(isolated_postgres_database: tuple[str, str]) -> None:
+    database_url, schema = isolated_postgres_database
+
+    persistence = PostgresPersistence(database_url, schema)
     await persistence.open()
     now = datetime.now(UTC)
     await persistence.append_message(MessageRecord("owner-a", "app", "main", "user", "hello", now))
@@ -70,7 +86,7 @@ async def test_postgres_survives_restart_and_isolates_owners() -> None:
     assert encrypted["encrypted_delegation"] is None
     await persistence.close()
 
-    restarted = PostgresPersistence(DATABASE_URL)
+    restarted = PostgresPersistence(database_url, schema)
     await restarted.open()
     assert [row.text for row in await restarted.list_messages("owner-a", "app", "main")] == ["hello"]
     assert await restarted.list_messages("owner-b", "app", "main") == []
@@ -81,9 +97,9 @@ async def test_postgres_survives_restart_and_isolates_owners() -> None:
     assert (await PostgresPairingRegistry(restarted.pool).resolve(42, adapter.id)).owner_id == "owner-a"
     await restarted.close()
 
-    async with AsyncPostgresSaver.from_conn_string(DATABASE_URL) as checkpointer:
+    async with AsyncPostgresSaver.from_conn_string(database_url) as checkpointer:
         await checkpointer.setup()
-    async with AsyncPostgresStore.from_conn_string(DATABASE_URL) as store:
+    async with AsyncPostgresStore.from_conn_string(database_url) as store:
         await store.setup()
         await store.aput(("memory", "owner-a"), "m1", {"content": "concise"})
         assert (await store.aget(("memory", "owner-a"), "m1")).value["content"] == "concise"
