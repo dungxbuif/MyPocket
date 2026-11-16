@@ -1,7 +1,7 @@
 ---
 artifact_type: ticket
 id: TICKET-06
-status: draft
+status: in_review
 owner: human
 kind: parent
 requirements: [REQ-09, REQ-10, REQ-11]
@@ -30,3 +30,11 @@ Biết tiến độ để dành và các khoản còn phải trả hoặc phải
 - Số liệu và thao tác giữa các ticket con thống nhất với [đặc tả nghiệp vụ](../../requirements/BUSINESS_RULES.md).
 
 Nguồn: [REQ-09, REQ-10, REQ-11](../../requirements/REQUIREMENTS.md). Quy ước trạng thái và liên kết chung: [Danh sách ticket](README.md).
+
+## Implementation note — 2026-11-17
+
+Savings, credit and obligation slices now have local API/native/web
+implementations and automated evidence. TICKET-06-02 keeps source attribution
+for refund/fee/interest open, and TICKET-06-03 keeps statement allocation edge
+rules open; therefore the parent remains `in_review` pending owner decisions,
+visual/device UAT and production rollout.
