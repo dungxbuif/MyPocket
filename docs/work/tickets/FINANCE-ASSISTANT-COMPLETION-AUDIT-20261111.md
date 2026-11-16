@@ -58,7 +58,7 @@ mutation is exposed.
   token remains an owner-only credential action.
 - The earlier release checkpoint passed 53 tests without PostgreSQL and 54 with
   an isolated PostgreSQL 17 integration database; the current suite is
-  76/78 respectively, with both PostgreSQL integration cases now creating and
+  79/81 respectively, with both PostgreSQL integration cases now creating and
   dropping unique schemas instead of truncating shared tables.
 - Backend controller HTTP package passes 316 tests. Focused native model tests
   pass on iPhone 16 Simulator; project, base-component and icon-catalog guards
@@ -66,11 +66,11 @@ mutation is exposed.
 - Disposable backup/restore passes checksum verification, retains one trusted
   memory, separate app/Telegram histories, owner isolation and mode-0600
   Markdown projections. Production DR remains a distinct operations exercise.
-- The current non-PostgreSQL suite passes 76 tests with two PostgreSQL-only cases
+- The current non-PostgreSQL suite passes 79 tests with two PostgreSQL-only cases
   skipped in this workspace. Memory correction target selection is now
   owner-scoped and transaction-bound in PostgreSQL, with shared topic policy,
   active-row filtering and lease-generation protection for dream retries.
-- A disposable PostgreSQL 17 run now passes 78 tests, including the restart
+- A disposable PostgreSQL 17 run now passes 81 tests, including the restart
   durability case plus concurrent correction locking and lease-generation
   preservation. Each integration case uses its own migrated schema; the
   container was isolated and removed after verification. Production
