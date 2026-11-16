@@ -22,7 +22,10 @@ Nhập tiền, ví, ngày, danh mục, note và chứng từ; chi thường có 
 ## Tiêu chí nghiệm thu
 
 - [x] Giao dịch hợp lệ cập nhật số dư đúng chiều thu/chi.
-- [ ] Chỉ chi thường được gắn tối đa một hũ; chưa gắn hũ vẫn lưu được.
-- [ ] Xem lại được ghi chú và chứng từ cùng giao dịch.
+- [x] Chỉ chi thường được gắn tối đa một hũ; chưa gắn hũ vẫn lưu được.
+- [x] Xem lại được ghi chú và chứng từ cùng giao dịch.
 
-Ledger thu/chi cơ bản và ghi chú đã được [verification](TICKET-02-01-VERIFICATION.md). Hũ và chứng từ/OCR vẫn là acceptance còn mở của ticket BA; không bị mô phỏng trong slice này.
+Ledger thu/chi cơ bản, hũ tùy chọn và chứng từ riêng tư đã có backend/native
+proof trong [verification](TICKET-02-01-VERIFICATION.md) và AI-ENTRY-02.
+Provider/browser/owner UAT và production release là gate riêng; không tự động
+ghi giao dịch khi OCR hoặc proposal chưa được xác nhận.
