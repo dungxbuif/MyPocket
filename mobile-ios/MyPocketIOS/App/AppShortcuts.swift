@@ -1,4 +1,5 @@
 import AppIntents
+import CryptoKit
 import Foundation
 import UIKit
 
@@ -24,6 +25,21 @@ private enum OpenAITransactionEntryIntentError: LocalizedError {
     }
 }
 
+enum BankNotificationImportIdentity {
+    /// A notification retry must reuse the same request/idempotency identity.
+    /// The server still owns canonical parsing and duplicate classification;
+    /// this only prevents a lost response from becoming a new request.
+    static func requestID(sourceApplication: String, accountIdentifier: String?, notificationText: String) -> String {
+        let canonical = [
+            sourceApplication.trimmingCharacters(in: .whitespacesAndNewlines),
+            (accountIdentifier ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+            notificationText.trimmingCharacters(in: .whitespacesAndNewlines),
+        ].joined(separator: "\u{0}")
+        let digest = SHA256.hash(data: Data(canonical.utf8))
+        return "shortcut-" + digest.map { String(format: "%02x", $0) }.joined()
+    }
+}
+
 /// Review-first Apple Shortcut action for bank notification payloads.
 /// Credentials remain in the signed-in app session, never in the shortcut.
 struct ImportBankNotificationIntent: AppIntent {
@@ -37,7 +53,7 @@ struct ImportBankNotificationIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let requestID = UUID().uuidString
+        let requestID = BankNotificationImportIdentity.requestID(sourceApplication: sourceApplication, accountIdentifier: accountIdentifier, notificationText: notificationText)
         let input = BankNotificationImportInputModel(requestID: requestID, sourceApplication: sourceApplication, accountIdentifier: accountIdentifier, notificationText: notificationText)
         do {
             let result = try await FinanceAPI().submitBankNotificationImport(input, idempotencyKey: requestID)

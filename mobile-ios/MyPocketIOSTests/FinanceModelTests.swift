@@ -48,6 +48,15 @@ final class FinanceModelTests: XCTestCase {
         XCTAssertEqual(archiveJSON["expected_version"] as? Int, 3)
     }
 
+    func testBankNotificationShortcutIdentityIsStableAcrossRetries() {
+        let first = BankNotificationImportIdentity.requestID(sourceApplication: "VCB", accountIdentifier: "12345678", notificationText: "- 65.000 đ Thanh toán")
+        let retry = BankNotificationImportIdentity.requestID(sourceApplication: "VCB", accountIdentifier: "12345678", notificationText: "- 65.000 đ Thanh toán")
+        let different = BankNotificationImportIdentity.requestID(sourceApplication: "VCB", accountIdentifier: "12345678", notificationText: "- 66.000 đ Thanh toán")
+        XCTAssertEqual(first, retry)
+        XCTAssertNotEqual(first, different)
+        XCTAssertLessThanOrEqual(first.count, 128)
+    }
+
     func testObligationRepaymentCandidatesMatchDirectionAndExcludeSpecialRows() {
         let borrowed = ObligationModel(id: "borrowed", ownerID: "owner", direction: "borrowed", principalAmount: 1_000, counterparty: "A", dueOn: "2026-12-31", note: nil, version: 1, archivedAt: nil, repaidAmount: 0, remainingAmount: 1_000)
         let lent = ObligationModel(id: "lent", ownerID: "owner", direction: "lent", principalAmount: 1_000, counterparty: "B", dueOn: "2026-12-31", note: nil, version: 1, archivedAt: nil, repaidAmount: 0, remainingAmount: 1_000)

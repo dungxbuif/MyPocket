@@ -36,6 +36,9 @@ credential.
 - `POST /{id}/approve` creates the ordinary transaction through the existing
   idempotent transaction writer. Reject only changes the inbox state.
 - Mapping rows are unique per owner + source application + account identifier.
+- The native App Intent derives `request_id` and `Idempotency-Key` from the
+  normalized source application, account identifier and notification text, so
+  retrying after a lost response reuses the original import identity.
 
 ## Security and retention
 

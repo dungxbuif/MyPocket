@@ -77,6 +77,7 @@ against the release database before release.
 | Edit validation and stale-version handling | PASS by implementation seam: editor reuses `DebtDraftPolicy` and `MPDateField`; correctable errors keep fields editable, while a 409 version conflict disables `Lưu` until cancel-and-reload |
 | Archive confirmation and history preservation | PASS by implementation seam: explicit confirmation calls `POST /obligations/{id}/archive`; no repayment or transaction delete path is invoked |
 | Superseded refresh protection | PASS by implementation seam: each list load is generation-gated, so a pre-mutation refresh cannot overwrite a newer mutation reload |
+| Shortcut retry identity | PASS: `testBankNotificationShortcutIdentityIsStableAcrossRetries` proves identical payloads reuse the same bounded request/idempotency identity while changed text produces a different identity |
 | Native test target | PASS: full `MyPocketIOSTests` target passed on iPhone 16 simulator (`xcodebuild -project mobile-ios/MyPocketIOS.xcodeproj -scheme MyPocketIOS -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 16' -only-testing:MyPocketIOSTests test`); only pre-existing `MPBackgroundWrite` warning remains |
 | Interest split | OPEN: no native or backend contract exists yet; this slice intentionally does not invent one |
 
