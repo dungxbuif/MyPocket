@@ -32,20 +32,22 @@ rows. Ordinary transaction auto-linking requires exactly one eligible event,
 and explicit wallet mismatches are rejected before writes. New native entries
 remain local-first and do not perform a blocking lookup before offline
 queueing; they use the last owner-scoped cache and freeze the result with
-`auto_link_travel=false`, while replay preserves that choice. Backend 910 tests
-and native 484 tests pass;
+`auto_link_travel=false`, while replay preserves that choice. Backend 929 tests
+and the full native test target pass;
 production release/UAT remains pending.
 
-## Native debt entry and Shortcuts bridge — implemented locally, 2026-11-16
+## Native debt entry and bank-notification Shortcuts bridge — implemented locally, 2026-11-17
 
 The native transaction card now exposes the restored three-way choice
 `Khoản chi` / `Khoản thu` / `Vay/nợ`. Debt mode collects borrowed/lent
 direction, principal, counterparty, due date and note, then calls the existing
 owner-scoped obligations API without creating or changing a wallet transaction.
-Bank-notification Shortcuts/App Intent work is intentionally deferred until its
-device/import contract is approved. Focused native model/policy tests pass on
-the iPhone 16 simulator. Travel wallet scope, investment settlement links, and
-locked-device notification feasibility remain open follow-up slices.
+The bank-notification App Intent now sends review-first payloads with a
+deterministic retry identity; it carries no credential and Apple Pay remains
+out of scope. Full backend and native simulator suites pass. Physical
+notification delivery, locked-device support, revocation/account-switch UAT,
+and automatic-mode rollout remain open gates. Travel wallet scope and
+investment settlement links are implemented locally and tracked separately.
 
 The Account tab now also exposes `Sổ nợ`: it reads active obligations and lets
 the owner attach a matching ordinary expense/income transaction as principal

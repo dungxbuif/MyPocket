@@ -40,8 +40,9 @@ shared_fields: [status]
 - Restore the legacy three-way transaction card with a wallet-neutral Vay/Nợ
   form for borrowed/lent principal, counterparty, due date and note.
 - Add owner-scoped obligation API models and the native create client call.
-- Bank-notification Shortcuts/App Intent and Apple Pay ingestion remain out of
-  this release slice pending a separate platform feasibility ticket.
+- Add the review-first bank-notification App Intent with deterministic retry
+  identity; Apple Pay ingestion remains out of scope and physical-device
+  delivery/locked-device UAT remains a release gate.
 - Add the Account `Sổ nợ` screen with active obligation readback and a guarded
   principal-repayment link picker for existing ordinary transactions.
 

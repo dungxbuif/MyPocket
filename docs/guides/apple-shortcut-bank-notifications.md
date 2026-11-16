@@ -15,9 +15,9 @@ bot token; nó chạy bằng phiên đăng nhập đã lưu trong MyPocket.
 4. Tắt hỏi trước khi chạy nếu bạn đã kiểm tra bộ lọc ứng dụng và muốn nhận tự
    động. Apple Pay không nằm trong luồng này.
 
-Mỗi lần chạy dùng một `request_id` và `Idempotency-Key` riêng. Nếu mạng mất sau
-khi server đã ghi, server vẫn nhận diện nội dung gửi lại bằng source hash và
-không tạo thêm ledger row. Nội dung không đọc được chắc chắn sẽ vào trạng thái
+Mỗi payload chuẩn hóa tạo một `request_id` và `Idempotency-Key` ổn định. Nếu
+mạng mất sau khi server đã ghi, lần retry dùng lại đúng identity; server vẫn
+nhận diện replay theo owner và source hash, không tạo thêm ledger row. Nội dung không đọc được chắc chắn sẽ vào trạng thái
 `pending_review`, không tự ghi.
 
 ## Duyệt trong MyPocket
