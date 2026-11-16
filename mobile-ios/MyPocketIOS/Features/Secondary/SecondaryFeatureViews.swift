@@ -1765,6 +1765,8 @@ private enum TravelWalletScope {
 struct TravelView: View {
     @Environment(\.mpBackgroundWrites) private var writes
     let api: FinanceAPI
+    let ownerID: String?
+    let snapshotCache: FinancialSnapshotCache?
     let onBack: () -> Void
     @Environment(\.mpFinancialValuesMasked) private var masked
     @State private var events: [TravelEventModel] = []
@@ -1900,14 +1902,26 @@ struct TravelView: View {
 
     private func load() async {
         do {
-            async let eventList = api.travelEvents()
+            async let eventList = api.travelEvents(ownerID: ownerID)
             async let walletList = api.wallets()
             async let profile = api.profile()
             events = try await eventList
             wallets = (try? await walletList) ?? []
             if let owner = try? await profile { accountTimezone = owner.timezone }
+            if let ownerID {
+                await TravelEventContextCache.shared.store(ownerID: ownerID, events: events)
+                await persistTravelEvents(events)
+            }
             self.error = nil
         } catch { self.error = "Không thể tải sự kiện du lịch." }
+    }
+    private func persistTravelEvents(_ events: [TravelEventModel]) async {
+        guard let ownerID, let snapshotCache else { return }
+        let existing = try? await snapshotCache.load(ownerID: ownerID)
+        let base = existing ?? FinancialSnapshot(ownerID: ownerID, fetchedAt: Date(), transactions: [], wallets: [], categories: [], timezone: accountTimezone)
+        try? await snapshotCache.save(FinancialSnapshot(ownerID: base.ownerID, fetchedAt: Date(), transactions: base.transactions,
+            wallets: base.wallets, categories: base.categories, timezone: base.timezone, monthSummary: base.monthSummary,
+            insider: base.insider, jarSummary: base.jarSummary, travelEvents: events))
     }
     private func toggle(_ event: TravelEventModel) async { do { _ = try await api.setTravelEventActive(id: event.id, active: !event.active); await load() } catch { self.error = "Không thể cập nhật chế độ du lịch." } }
     private func resetEditor() { name = ""; context = ""; startsOn = ""; endsOn = ""; walletScopeID = TravelWalletScope.all }

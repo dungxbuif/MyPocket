@@ -47,12 +47,18 @@ state; creating/editing an event keeps the wallet scope visible.
 1. Migration contract test checks the additive column/index, all-wallet null
    default semantics, `SET NULL` wallet deletion and guarded rollback.
 2. Repository/controller tests cover multiple active events, wallet matching,
-   explicit mismatch rejection and exactly-one auto-link behavior.
+   explicit mismatch rejection, the transaction-level wallet-scope guard and
+   exactly-one auto-link behavior.
 3. Native model/policy tests cover active/ended grouping and wallet options.
 4. Run backend targeted/full tests and native `MyPocketIOSTests`.
 
-Implementation evidence: new native transaction drafts resolve and freeze the
-sole eligible event before entering the offline queue; a failed Travel lookup
-blocks the write instead of silently changing context. Backend full suite
-(910 tests) and native `MyPocketIOSTests` (484 tests) are green. Production
-release/UAT remains pending.
+Implementation evidence: native transaction drafts remain local-first and do
+not issue a blocking Travel lookup before enqueueing. They use the last
+persisted owner-scoped cache fetched with `expectedOwnerID` when available and freeze the exactly-one/no-trip result
+with `auto_link_travel=false`; outbox replay preserves that choice. The
+repository serializes Travel mutations and auto-link resolution on the owner
+row, then locks the selected travel event while creating/linking a transaction
+so eligibility cannot change mid-write. Backend full suite
+(910 tests) and native
+`MyPocketIOSTests` (484 tests) are green. Production release/UAT remains
+pending.

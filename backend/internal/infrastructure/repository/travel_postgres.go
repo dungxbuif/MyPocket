@@ -66,6 +66,9 @@ func (r *TravelPostgresRepository) Create(ownerID string, event *entity.TravelEv
 		event.ID = uuid.NewString()
 	}
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockTravelOwner(tx, ownerID); err != nil {
+			return err
+		}
 		if err := validateWalletScope(tx, ownerID, event.WalletID); err != nil {
 			return err
 		}
@@ -79,6 +82,9 @@ func (r *TravelPostgresRepository) Update(ownerID, id string, updates travelrepo
 	}
 	var result entity.TravelEvent
 	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockTravelOwner(tx, ownerID); err != nil {
+			return err
+		}
 		var current entity.TravelEvent
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("owner_id = ? AND id = ?", ownerID, id).First(&current).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -120,8 +126,16 @@ func validateWalletScope(tx *gorm.DB, ownerID string, walletID *string) error {
 	return nil
 }
 
+func lockTravelOwner(tx *gorm.DB, ownerID string) error {
+	var owner entity.User
+	return tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", ownerID).First(&owner).Error
+}
+
 func (r *TravelPostgresRepository) Delete(ownerID, id string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockTravelOwner(tx, ownerID); err != nil {
+			return err
+		}
 		var event entity.TravelEvent
 		if err := tx.Where("owner_id = ? AND id = ?", ownerID, id).First(&event).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -139,6 +153,9 @@ func (r *TravelPostgresRepository) Delete(ownerID, id string) error {
 func (r *TravelPostgresRepository) SetActive(ownerID, id string, active bool) (*entity.TravelEvent, error) {
 	var result entity.TravelEvent
 	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockTravelOwner(tx, ownerID); err != nil {
+			return err
+		}
 		var event entity.TravelEvent
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("owner_id = ? AND id = ?", ownerID, id).First(&event).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -160,6 +177,9 @@ func (r *TravelPostgresRepository) SetActive(ownerID, id string, active bool) (*
 func (r *TravelPostgresRepository) LinkTransaction(ownerID, transactionID string, eventID *string) (*entity.Transaction, error) {
 	var result entity.Transaction
 	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockTravelOwner(tx, ownerID); err != nil {
+			return err
+		}
 		var row entity.Transaction
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("owner_id = ? AND id = ?", ownerID, transactionID).First(&row).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -172,8 +192,11 @@ func (r *TravelPostgresRepository) LinkTransaction(ownerID, transactionID string
 		}
 		if eventID != nil {
 			var event entity.TravelEvent
-			if err := tx.Where("owner_id = ? AND id = ?", ownerID, strings.TrimSpace(*eventID)).First(&event).Error; err != nil {
-				return travelrepo.ErrTravelNotFound
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("owner_id = ? AND id = ?", ownerID, strings.TrimSpace(*eventID)).First(&event).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return travelrepo.ErrTravelNotFound
+				}
+				return err
 			}
 			if event.WalletID != nil && *event.WalletID != row.WalletID {
 				return travelrepo.ErrTravelTransaction

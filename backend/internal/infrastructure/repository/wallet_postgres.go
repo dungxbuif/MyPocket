@@ -162,12 +162,17 @@ func (r *WalletPostgresRepository) Update(ownerID, id string, updates map[string
 }
 
 func (r *WalletPostgresRepository) Delete(ownerID, id string) error {
-	result := r.db.Where("id = ? AND owner_id = ?", id, ownerID).Delete(&entity.Wallet{})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return errors.New("wallet not found")
-	}
-	return nil
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockTravelOwner(tx, ownerID); err != nil {
+			return err
+		}
+		result := tx.Where("id = ? AND owner_id = ?", id, ownerID).Delete(&entity.Wallet{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return errors.New("wallet not found")
+		}
+		return nil
+	})
 }

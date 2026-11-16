@@ -591,6 +591,19 @@ struct TravelEventModel: Codable, Identifiable, Sendable {
     var updatedAt: String
 }
 
+actor TravelEventContextCache {
+    static let shared = TravelEventContextCache()
+    private var values: [String: [TravelEventModel]] = [:]
+
+    func store(ownerID: String, events: [TravelEventModel]) {
+        values[ownerID] = events
+    }
+
+    func events(ownerID: String) -> [TravelEventModel] {
+        values[ownerID] ?? []
+    }
+}
+
 enum TravelEventSelectionPolicy {
     static func active(_ events: [TravelEventModel]) -> [TravelEventModel] {
         events.filter(\.active)

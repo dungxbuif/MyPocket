@@ -64,10 +64,10 @@ thủ công theo thời điểm duyệt.
 
 ## Delayed transaction context — 2026-10-14
 
-New local create contract accepts auto_link_travel=false to retain explicit
-selected trip or no trip rather than attaching the trip active at delayed send.
-Ordinary online input keeps its current omitted-field auto-link behavior. Explicit
-trip is owner-validated; deletion rejects new writes, while completed receipt
-replay returns its original result without resurrecting links. Native outbox
-freezes false and supplied trip/time before persistence, but current screen/cache/
-sync integration is not enabled. [Contract/proof](../../../work/tickets/OFFLINE-FROZEN-TRAVEL-20261014.md).
+New local create contract accepts `auto_link_travel=false` to retain an explicit
+selected trip or no trip. Ordinary native creates remain local-first and use
+the persisted owner-scoped Travel snapshot fetched with `expectedOwnerID` when available; the selected/no-trip
+result is frozen before queueing and replay never re-evaluates a later active
+event. Explicit trips remain owner- and wallet-validated, while completed
+receipt replay returns the original result without resurrecting links.
+[Contract/proof](../../../work/tickets/OFFLINE-FROZEN-TRAVEL-20261014.md).

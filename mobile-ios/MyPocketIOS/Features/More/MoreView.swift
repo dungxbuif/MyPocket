@@ -252,7 +252,7 @@ struct SecondaryScreen: View {
             case .jars: JarsView(api: api, onBack: onBack, masked: masked)
             case .months: MonthsView(api: api, onBack: onBack, onOpenJars: onOpenJars, masked: masked)
             case .recurring: RecurringView(api: api, onBack: onBack)
-            case .travel: TravelView(api: api, onBack: onBack)
+            case .travel: TravelView(api: api, ownerID: assistantOwnerID, snapshotCache: auth.financialCache, onBack: onBack)
             case .obligations: ObligationsView(api: api, onBack: onBack)
             case .portfolio: PortfolioView(api: api, onBack: onBack)
             case .credit: CreditView(api: api, onBack: onBack)

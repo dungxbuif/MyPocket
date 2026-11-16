@@ -129,7 +129,8 @@ enum OutboxAcknowledgement {
             guard input.autoLinkTravel == false, resources.count == 1, let row = resources.first,
                   row.walletID == input.walletID, row.type == input.type, row.amount == input.amount,
                   row.categoryID == input.categoryID, row.jarID == input.jarID,
-                  row.travelEventID == input.travelEventID, row.includedInReports == input.includedInReports,
+                  row.travelEventID == input.travelEventID,
+                  row.includedInReports == input.includedInReports,
                   row.transferID == nil, sameInstant(row.occurredAt, input.occurredAt) else {
                 throw OutboxAcknowledgementError.invalidResource
             }

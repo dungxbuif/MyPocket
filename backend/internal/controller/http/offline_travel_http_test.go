@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -117,6 +118,29 @@ func TestOfflineCreateTravelPolicyConflictAndDeletedTripReplay(t *testing.T) {
 	f.db.Model(&entity.TransactionMutation{}).Where("owner_id=?", f.owner).Count(&receipts)
 	if rows != 1 || receipts != 1 {
 		t.Fatal("rejected/replayed requests created additional financial writes")
+	}
+}
+
+func TestTransactionRepositoryRejectsWalletScopedTravelMismatch(t *testing.T) {
+	f := newOfflineHTTPFixture(t)
+	travel := postgresrepo.NewTravelPostgresRepository(f.db)
+	event := &entity.TravelEvent{ID: uuid.NewString(), OwnerID: f.owner, Name: "Scoped trip", WalletID: &f.destination}
+	if err := travel.Create(f.owner, event); err != nil {
+		t.Fatal(err)
+	}
+	row := &entity.Transaction{
+		ID: uuid.NewString(), OwnerID: f.owner, WalletID: f.wallet, CategoryID: &f.category,
+		Type: entity.TransactionTypeExpense, Amount: 100, OccurredAt: time.Now().UTC(), TravelEventID: &event.ID,
+	}
+	if err := postgresrepo.NewTransactionPostgresRepository(f.db).Create(row); !errors.Is(err, transactionrepo.ErrTravelTransaction) {
+		t.Fatalf("wallet-scoped travel mismatch should be rejected in the ledger transaction, got %v", err)
+	}
+	var count int64
+	if err := f.db.Model(&entity.Transaction{}).Where("id = ?", row.ID).Count(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("mismatched travel write created a ledger row: %d", count)
 	}
 }
 

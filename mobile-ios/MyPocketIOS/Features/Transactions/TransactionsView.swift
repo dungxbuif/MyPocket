@@ -325,6 +325,7 @@ final class TransactionsViewModel: ObservableObject {
     }
 
     var jarOptions: [MPSelectionOption] { JarLedgerFilter.options(summary: jarSummary, transactions: transactions) }
+    var accountOwnerID: String? { ownerID }
 
     /// Month of the viewed range (week start, or custom start) in the account timezone.
     var viewedMonth: String {
@@ -515,11 +516,16 @@ final class TransactionsViewModel: ObservableObject {
             if SyncPolicy.isAuthFailure(error) { await recoverLoad(error, message: "Cần đăng nhập lại để tải dữ liệu."); return }
             referencesComplete = false
         }
+        var latestTravelEvents: [TravelEventModel]?
+        if let ownerID, let events = try? await api.travelEvents(ownerID: ownerID) {
+            latestTravelEvents = events
+            await TravelEventContextCache.shared.store(ownerID: ownerID, events: events)
+        }
         cachedAt = nil
         if referencesComplete, let snapshotCache, let ownerID {
             do {
                 try await snapshotCache.save(FinancialSnapshot(ownerID: ownerID, fetchedAt: Date(), transactions: transactions,
-                    wallets: wallets, categories: categories, timezone: accountTimezone))
+                    wallets: wallets, categories: categories, timezone: accountTimezone, travelEvents: latestTravelEvents))
             } catch { cacheWarning = "Đã tải dữ liệu, nhưng chưa lưu được bản xem khi mất mạng." }
         }
         resolveInitialWeek()
@@ -533,6 +539,7 @@ final class TransactionsViewModel: ObservableObject {
             wallets = snapshot.wallets
             categories = snapshot.categories
             accountTimezone = snapshot.timezone
+            if let events = snapshot.travelEvents { await TravelEventContextCache.shared.store(ownerID: ownerID, events: events) }
             cachedAt = snapshot.fetchedAt
             resolveInitialWeek()
         } catch {
@@ -546,6 +553,7 @@ final class TransactionsViewModel: ObservableObject {
                 if let snapshot = try await snapshotCache.load(ownerID: ownerID) {
                     transactions = snapshot.transactions; wallets = snapshot.wallets; categories = snapshot.categories
                     accountTimezone = snapshot.timezone; cachedAt = snapshot.fetchedAt
+                    if let events = snapshot.travelEvents { await TravelEventContextCache.shared.store(ownerID: ownerID, events: events) }
                     errorMessage = nil
                     resolveInitialWeek()
                     return
@@ -723,6 +731,7 @@ struct TransactionsView: View {
                     api: modelAPI,
                     wallet: selectedWallet,
                     embedded: true,
+                    ownerID: model.accountOwnerID,
                     onAIEntry: onAIEntry,
                     onOpenReports: onOpenReports,
                     onSelectWallet: { model.walletSelection = $0 ?? "__all__" },
@@ -944,14 +953,14 @@ struct TransactionsView: View {
             if let queuedEditTarget {
                 switch queuedEditTarget.payload {
                 case .transaction:
-                    TransactionEditorView(api: modelAPI, wallets: model.wallets, categories: model.categories, timezone: model.accountTimezone, queuedMutation: queuedEditTarget,
+                    TransactionEditorView(api: modelAPI, wallets: model.wallets, categories: model.categories, timezone: model.accountTimezone, ownerID: queuedEditTarget.accountID, queuedMutation: queuedEditTarget,
                         onSaved: closeQueuedEditor, onCancel: closeQueuedEditor)
                 case .transfer:
                     TransferEditorView(api: modelAPI, wallets: model.wallets, timezone: model.accountTimezone, queuedMutation: queuedEditTarget,
                         onSaved: closeQueuedEditor, onCancel: closeQueuedEditor)
                 }
             } else {
-            TransactionEditorView(api: modelAPI, wallets: model.wallets, categories: model.categories, timezone: model.accountTimezone, transaction: editTarget, onSaved: {
+            TransactionEditorView(api: modelAPI, wallets: model.wallets, categories: model.categories, timezone: model.accountTimezone, ownerID: model.accountOwnerID, transaction: editTarget, onSaved: {
                 editorPresented = false
                 editTarget = nil
                 Task { await model.load() }
@@ -1184,6 +1193,7 @@ struct TransactionEditorView: View {
     @Environment(\.mpFinancialQueue) private var financialQueue
     @State private var intentKey = UUID()
     let api: FinanceAPI
+    let ownerID: String?
     let wallets: [WalletModel]
     let categories: [CategoryModel]
     let timezone: String
@@ -1210,6 +1220,9 @@ struct TransactionEditorView: View {
     @State private var jarSummary: JarMonthSummaryModel?
     @State private var jarsLoading = false
     @State private var jarLoadError: String?
+    @State private var travelEvents: [TravelEventModel] = []
+    @State private var travelEventID = ""
+    @State private var travelEventsLoaded = false
 
     @State private var isSaving = false
     @State private var errorMessage: String?
@@ -1231,13 +1244,14 @@ struct TransactionEditorView: View {
         let walletID: String
         let categoryID: String
         let jarID: String
+        let travelEventID: String
         let includedInReports: Bool
         let date: Date
     }
 
     private var draftSnapshot: DraftSnapshot {
         DraftSnapshot(mode: mode, type: type, amount: amount, note: note, debtDirection: debtDirection, debtCounterparty: debtCounterparty, debtDueOn: debtDueOn, walletID: walletID,
-                      categoryID: categoryID, jarID: jarID,
+                      categoryID: categoryID, jarID: jarID, travelEventID: travelEventID,
                       includedInReports: includedInReports, date: date)
     }
 
@@ -1258,9 +1272,10 @@ struct TransactionEditorView: View {
         else { onCancel() }
     }
 
-    init(api: FinanceAPI, wallets: [WalletModel], categories: [CategoryModel], timezone: String = TimeZone.current.identifier, transaction: TransactionModel? = nil, queuedMutation: OutboxMutation? = nil, onSaved: @escaping () -> Void, onCancel: @escaping () -> Void, onAIEntry: (() -> Void)? = nil, onSubmitUpdate: ((String, TransactionInputModel) -> Void)? = nil) {
+    init(api: FinanceAPI, wallets: [WalletModel], categories: [CategoryModel], timezone: String = TimeZone.current.identifier, ownerID: String? = nil, transaction: TransactionModel? = nil, queuedMutation: OutboxMutation? = nil, onSaved: @escaping () -> Void, onCancel: @escaping () -> Void, onAIEntry: (() -> Void)? = nil, onSubmitUpdate: ((String, TransactionInputModel) -> Void)? = nil) {
         self.onSubmitUpdate = onSubmitUpdate
         self.api = api
+        self.ownerID = ownerID
         self.wallets = wallets
         self.categories = categories
         self.timezone = timezone
@@ -1281,6 +1296,7 @@ struct TransactionEditorView: View {
         _walletID = State(initialValue: initialWalletID)
         _categoryID = State(initialValue: TransactionEditorPolicy.requiredCategoryID(type: draft?.type ?? transaction?.type ?? "expense", walletID: initialWalletID, walletType: initialWalletType, categories: categories, currentID: draft?.categoryID ?? transaction?.categoryID ?? ""))
         _jarID = State(initialValue: draft?.jarID ?? transaction?.jarID ?? "")
+        _travelEventID = State(initialValue: draft?.travelEventID ?? transaction?.travelEventID ?? "")
         _includedInReports = State(initialValue: draft?.includedInReports ?? transaction?.includedInReports ?? true)
         _showDetails = State(initialValue: transaction != nil || queuedMutation != nil)
         if let raw = draft?.occurredAt ?? transaction?.occurredAt, let date = MPFormat.parseInstant(raw) { _date = State(initialValue: date) }
@@ -1364,6 +1380,14 @@ struct TransactionEditorView: View {
             clearInvalidCategory()
             if initialDraft == nil { initialDraft = draftSnapshot }
             await loadJarSummary()
+            if queuedMutation != nil {
+                do {
+                    travelEvents = try await api.travelEvents(ownerID: ownerID)
+                    travelEventsLoaded = true
+                } catch {
+                    /* keep the frozen value; retry remains local-first */
+                }
+            }
         }
         .onChange(of: type) { _, _ in
             clearInvalidCategory()
@@ -1438,6 +1462,19 @@ struct TransactionEditorView: View {
                 if let jarLoadError { MPGroupedRow { MPStatusMessage(text: jarLoadError, tone: .danger) } }
                 if let hint = jarHint { MPGroupedRow { MPText(hint.text, style: hint.exceeds ? .danger : .secondary).accessibilityIdentifier("transaction-jar-hint") } }
             }
+            if queuedMutation != nil {
+                MPInsetDivider()
+                MPGroupedRow {
+                    MPOptionSelector(
+                        title: "Chuyến đi",
+                        options: travelEventOptions,
+                        selectionID: $travelEventID,
+                        emptyLabel: "Không gắn chuyến",
+                        iconName: "airplane",
+                        accessibilityIdentifier: "transaction-travel-row"
+                    )
+                }
+            }
         }
     }
 
@@ -1504,21 +1541,38 @@ struct TransactionEditorView: View {
                 return
             }
         }
+        if queuedMutation != nil, travelEventsLoaded, !travelEventID.isEmpty,
+           !travelEvents.contains(where: { $0.id == travelEventID && TravelEventSelectionPolicy.applies($0, walletID: wallet.id) }) {
+            errorMessage = "Chuyến đã chọn không áp dụng cho ví này. Hãy chọn chuyến khác hoặc gỡ liên kết."
+            return
+        }
         isSaving = true
         errorMessage = nil
         defer { isSaving = false }
         do {
-            var travelEventID = queuedTransactionInput?.travelEventID ?? transaction?.travelEventID
-            var autoLinkTravel: Bool?
+            // Keep ordinary saves local-first: do not perform a blocking Travel Mode
+            // lookup before enqueueing. Resolve from the last owner-scoped cache,
+            // freeze the selected/no-trip result, and replay with
+            // auto_link_travel=false so a later active event cannot change intent.
+            var selectedTravelEventID: String? = queuedMutation != nil
+                ? (travelEventID.isEmpty ? nil : travelEventID)
+                : transaction?.travelEventID
+            var autoLinkTravel: Bool? = queuedTransactionInput?.autoLinkTravel
             if transaction == nil && queuedMutation == nil {
-                let activeEvents = (try await api.travelEvents()).filter { $0.active && TravelEventSelectionPolicy.applies($0, walletID: wallet.id) }
-                travelEventID = activeEvents.count == 1 ? activeEvents[0].id : nil
-                // Freeze the resolved choice before the local queue; replay must not
-                // attach a different event after the owner changes Travel Mode.
+                let cachedEvents: [TravelEventModel]
+                if let ownerID { cachedEvents = await TravelEventContextCache.shared.events(ownerID: ownerID) }
+                else { cachedEvents = [] }
+                let matches = cachedEvents.filter { $0.active && TravelEventSelectionPolicy.applies($0, walletID: wallet.id) }
+                selectedTravelEventID = matches.count == 1 ? matches[0].id : nil
                 autoLinkTravel = false
             }
+            let originalTravelEventID = queuedTransactionInput?.travelEventID
+            let travelSelectionChanged = queuedMutation != nil && selectedTravelEventID != originalTravelEventID
+            autoLinkTravel = travelSelectionChanged
+                ? false
+                : autoLinkTravel
             let occurredAt = queuedTransactionInput.flatMap { MPFormat.parseInstant($0.occurredAt) == date ? $0.occurredAt : nil } ?? Self.timestamp(from: date, timezone: timezone)
-            let input = TransactionInputModel(walletID: wallet.id, categoryID: selectedCategory.id, jarID: jarID.isEmpty ? nil : jarID, type: type, amount: parsed, occurredAt: occurredAt, note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.trimmingCharacters(in: .whitespacesAndNewlines), includedInReports: includedInReports, travelEventID: travelEventID, autoLinkTravel: autoLinkTravel)
+            let input = TransactionInputModel(walletID: wallet.id, categoryID: selectedCategory.id, jarID: jarID.isEmpty ? nil : jarID, type: type, amount: parsed, occurredAt: occurredAt, note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.trimmingCharacters(in: .whitespacesAndNewlines), includedInReports: includedInReports, travelEventID: selectedTravelEventID, autoLinkTravel: autoLinkTravel)
             if let transaction {
                 var versioned = input
                 versioned.expectedVersion = transaction.version
@@ -1586,6 +1640,15 @@ struct TransactionEditorView: View {
     }
 
     private var walletOptions: [MPSelectionOption] { TransactionsViewModel.ordinaryTransactionWallets(wallets).map { MPSelectionOption(id: $0.id, label: $0.name) } }
+    private var travelEventOptions: [MPSelectionOption] {
+        let applicable = travelEvents.filter { TravelEventSelectionPolicy.applies($0, walletID: walletID) }
+        var options = [MPSelectionOption(id: "", label: "Không gắn chuyến")] + applicable.map { MPSelectionOption(id: $0.id, label: $0.name) }
+        if !travelEventID.isEmpty && !options.contains(where: { $0.id == travelEventID }) {
+            let label = travelEventsLoaded ? "Chuyến không áp dụng — hãy gỡ hoặc chọn lại" : "Chuyến hiện tại (đang kiểm tra)"
+            options.append(MPSelectionOption(id: travelEventID, label: label))
+        }
+        return options
+    }
     private var selectedCategoryGlyph: String {
         guard !categoryID.isEmpty else { return "circle.fill" }
         let category = categories.first(where: { $0.id == categoryID })
@@ -1612,6 +1675,7 @@ struct TransactionEditorView: View {
 struct TransactionDetailView: View {
     let api: FinanceAPI
     let transaction: TransactionModel
+    let ownerID: String?
     let categoryName: String?
     let walletName: String?
     let includesContextRows: Bool
@@ -1630,6 +1694,7 @@ struct TransactionDetailView: View {
     init(
         api: FinanceAPI,
         transaction: TransactionModel,
+        ownerID: String? = nil,
         categoryName: String?,
         walletName: String?,
         includesContextRows: Bool = true,
@@ -1642,6 +1707,7 @@ struct TransactionDetailView: View {
     ) {
         self.api = api
         self.transaction = transaction
+        self.ownerID = ownerID
         self.categoryName = categoryName
         self.walletName = walletName
         self.includesContextRows = includesContextRows
@@ -1657,6 +1723,7 @@ struct TransactionDetailView: View {
         api: FinanceAPI,
         transaction: TransactionModel,
         allTransactions: [TransactionModel],
+        ownerID: String? = nil,
         isCreditWallet: Bool,
         onEdit: @escaping () -> Void,
         onEditTransfer: @escaping () -> Void,
@@ -1667,6 +1734,7 @@ struct TransactionDetailView: View {
         self.init(
             api: api,
             transaction: transaction,
+            ownerID: ownerID,
             categoryName: nil,
             walletName: nil,
             includesContextRows: false,
@@ -1763,7 +1831,7 @@ struct TransactionDetailView: View {
         .task {
             guard TransactionDetailPolicy.canLinkTravel(transaction, isCreditWallet: isCreditWallet) else { return }
             do {
-                travelEvents = try await api.travelEvents()
+                travelEvents = try await api.travelEvents(ownerID: ownerID)
                 travelEventID = transaction.travelEventID ?? ""
             } catch { travelError = "Không thể tải chế độ du lịch." }
         }

@@ -32,10 +32,12 @@ loading and error states remain explicit.
 
 ### Travel mode
 
-The route has one compact status summary followed by one grouped list of
-events. Each event row shows name, date range, active state and an overflow
-menu. The existing explicit toggle identifier remains available for
-accessibility and UI tests; no transaction is moved by this presentation.
+The route has one compact status summary followed by grouped active and ended
+event lists. Each event row shows name, date range, active state, wallet scope
+and an overflow menu. Multiple active events are allowed; the transaction
+editor only auto-links when exactly one event applies to the selected wallet.
+The existing explicit toggle identifier remains available for accessibility
+and UI tests; no transaction is moved by this presentation.
 
 ### Portfolio
 

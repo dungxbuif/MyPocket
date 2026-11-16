@@ -21,7 +21,7 @@ type travelEventInput struct {
 	Context     *string `json:"context"`
 	StartsOn    *string `json:"starts_on"`
 	EndsOn      *string `json:"ends_on"`
-	WalletID    *string `json:"wallet_id"`
+	WalletID    *string `json:"wallet_id" extensions:"x-nullable"`
 	Active      *bool   `json:"active"`
 	walletIDSet bool
 }

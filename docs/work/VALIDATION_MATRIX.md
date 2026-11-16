@@ -21,9 +21,14 @@ updated: 2026-11-12
 | Check | Result |
 | --- | --- |
 | Migration and OpenAPI wallet scope | PASS: `go test ./migrations` checks migration 000056 clauses (wallet scope, `SET NULL`, rollback guard); generated Swagger exposes `wallet_id` |
-| Multiple active events and exactly-one auto-link | PASS: `go test ./internal/controller/http ./internal/infrastructure/repository` plus full `go test ./...` (909 passed); zero or multiple eligible events remain unlinked |
-| Explicit wallet mismatch rejection | PASS: transaction create test rejects before repository write; manual link repository guard added |
-| Native active/ended grouping and wallet scope policy | PASS: `xcodebuild ... -only-testing:MyPocketIOSTests test` (full native unit target green) and `testTravelEventSelectionPolicyGroupsStateAndMatchesWalletScope` |
+| Multiple active events and exactly-one auto-link | PASS: targeted repository/controller tests plus full `go test ./...` (910 passed); zero or multiple eligible events remain unlinked |
+| Explicit wallet mismatch rejection and race guard | PARTIAL locally: controller/unit coverage passed and the PostgreSQL repository test is present for the scoped-event mismatch; live DB race/lock behavior is pending a run with `TEST_DATABASE_URL`. Travel mutations and auto-link resolution now use owner-first locking with event-row locking for the final link |
+| Native active/ended grouping, wallet scope, and local-first outbox policy | PASS: `rtk xcodebuild -project MyPocketIOS.xcodeproj -scheme MyPocketIOS -destination 'platform=iOS Simulator,name=iPhone 16' -only-testing:MyPocketIOSTests test` (484 tests); `testTravelEventSelectionPolicyGroupsStateAndMatchesWalletScope` and outbox replay/policy tests green |
+
+The PostgreSQL rows above are guarded by `TEST_DATABASE_URL`; the local
+verification run without that disposable fixture executes the controller and
+unit coverage but skips live-database integration cases. Production/UAT must
+run the same suite with the migrated database before release.
 
 ## Native debt card — 2026-11-16
 

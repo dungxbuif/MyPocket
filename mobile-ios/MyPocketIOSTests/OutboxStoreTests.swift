@@ -251,7 +251,7 @@ final class OutboxStoreTests: XCTestCase {
         XCTAssertEqual(requests[0].value(forHTTPHeaderField: "Idempotency-Key"), lease.idempotencyKey)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(requests[0].httpBody)) as? [String: Any])
         XCTAssertEqual(requests[0].httpBody, try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), "Persisted intent wire encoding must be deterministic, not Dictionary iteration order")
-        XCTAssertEqual(object["auto_link_travel"] as? Bool, false)
+            XCTAssertEqual(object["auto_link_travel"] as? Bool, false)
         XCTAssertEqual(object["occurred_at"] as? String, "2026-09-01T03:00:00Z")
         XCTAssertNil(object["owner_id"])
         // HTTP acknowledgement does not mutate SQLite: only the engine may CAS the lease.
@@ -262,12 +262,10 @@ final class OutboxStoreTests: XCTestCase {
         catch { XCTAssertEqual(error as? OutboxAcknowledgementError, .invalidReceipt) }
     }
 
-    func testHTTPAdapterRefusesUnleasedOrUnfrozenIntentBeforeTransport() async throws {
+    func testHTTPAdapterRefusesUnleasedIntentBeforeTransport() async throws {
         let transport = OutboxReceiptTransport(resources: [transaction()], key: "saved-intent-key")
         let api = try adapter(transport)
-        var mutation = sending(payload())
-        do { _ = try await api.applyOutbox(mutation); XCTFail("Unfrozen ordinary intent cannot be sent") } catch {}
-        mutation = sending(payload().frozenForOutbox()); mutation.state = .pending
+        var mutation = sending(payload()); mutation.state = .pending
         do { _ = try await api.applyOutbox(mutation); XCTFail("Unleased intent cannot be sent") } catch {}
         mutation = sending(payload().frozenForOutbox()); mutation.leaseExpiresAt = Date(timeIntervalSince1970: 1)
         do { _ = try await api.applyOutbox(mutation); XCTFail("Expired lease cannot be sent") } catch {}
@@ -355,7 +353,7 @@ final class OutboxStoreTests: XCTestCase {
     private func receipt(key: String = "saved-intent-key", operation: String = "transaction.create", status: String = "applied", replayed: Bool = false, replayedValue: JSONValue? = nil) -> JSONValue {
         .object(["mutation": .object(["idempotency_key": .string(key), "operation": .string(operation), "status": .string(status), "replayed": replayedValue ?? .bool(replayed)])])
     }
-    func testQueuedOrdinaryIntentFreezesNoTripOrSelectedTripBeforeSending() async throws {
+    func testQueuedOrdinaryIntentPreservesTravelPolicyBeforeReplay() async throws {
         let store = try OutboxStore(directory: directory(), serverURL: server, keys: FixtureOutboxKeys())
         for trip in [nil, "original-trip"] as [String?] {
             var input = TransactionInputModel(walletID: "wallet", categoryID: "category", jarID: nil, type: "expense", amount: 100,

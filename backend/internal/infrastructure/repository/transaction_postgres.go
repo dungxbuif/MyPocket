@@ -79,16 +79,23 @@ func (r *TransactionPostgresRepository) Create(transaction *entity.Transaction) 
 		transaction.Version = 1
 	}
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockTravelOwner(tx, transaction.OwnerID); err != nil {
+			return err
+		}
+		var wallet entity.Wallet
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND owner_id = ?", transaction.WalletID, transaction.OwnerID).First(&wallet).Error; err != nil {
+			return err
+		}
+		if err := resolveAutoLinkedTravel(tx, transaction); err != nil {
+			return err
+		}
 		if transaction.CategoryID != nil {
 			if err := validateActiveCategoryAssignment(tx, transaction.OwnerID, *transaction.CategoryID, transaction.Type); err != nil {
 				return err
 			}
 		}
-		if transaction != nil && transaction.TravelEventID != nil {
-			var event entity.TravelEvent
-			if err := tx.Where("id = ? AND owner_id = ?", *transaction.TravelEventID, transaction.OwnerID).First(&event).Error; err != nil {
-				return transactionrepo.ErrTravelNotFound
-			}
+		if err := validateTravelLink(tx, transaction.OwnerID, transaction.WalletID, transaction.TravelEventID); err != nil {
+			return err
 		}
 		if err := validateJarAssignment(tx, transaction.OwnerID, transaction.JarID, transaction.OccurredAt, nil); err != nil {
 			return err
@@ -107,6 +114,41 @@ func (r *TransactionPostgresRepository) Create(transaction *entity.Transaction) 
 		transaction.IncludedInReports = includedInReports
 		return nil
 	})
+}
+
+func resolveAutoLinkedTravel(tx *gorm.DB, transaction *entity.Transaction) error {
+	if transaction.AutoLinkTravel == nil || !*transaction.AutoLinkTravel || !transaction.TravelEventAutoSelected && transaction.TravelEventID != nil {
+		return nil
+	}
+	var events []entity.TravelEvent
+	query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("owner_id = ? AND active = true", transaction.OwnerID)
+	query = query.Where("wallet_id IS NULL OR wallet_id = ?", transaction.WalletID)
+	if err := query.Order("starts_on NULLS LAST, created_at DESC").Find(&events).Error; err != nil {
+		return err
+	}
+	transaction.TravelEventID = nil
+	transaction.TravelEventAutoSelected = false
+	if len(events) == 1 {
+		transaction.TravelEventID = &events[0].ID
+	}
+	return nil
+}
+
+func validateTravelLink(tx *gorm.DB, ownerID, walletID string, eventID *string) error {
+	if eventID == nil {
+		return nil
+	}
+	var event entity.TravelEvent
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND owner_id = ?", *eventID, ownerID).First(&event).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return transactionrepo.ErrTravelNotFound
+		}
+		return err
+	}
+	if event.WalletID != nil && *event.WalletID != walletID {
+		return transactionrepo.ErrTravelTransaction
+	}
+	return nil
 }
 
 func (r *TransactionPostgresRepository) CreateAdjustment(transaction *entity.Transaction) error {
@@ -717,6 +759,9 @@ func (r *TransactionPostgresRepository) UpdateWithVersion(ownerID, id string, ex
 			return transactionrepo.ErrTransactionVersionConflict
 		}
 		next := existing
+		if value, ok := updates["wallet_id"].(string); ok {
+			next.WalletID = value
+		}
 		if value, ok := updates["type"].(string); ok {
 			next.Type = value
 		}
@@ -725,6 +770,11 @@ func (r *TransactionPostgresRepository) UpdateWithVersion(ownerID, id string, ex
 		}
 		if err := validateLinkedObligationMutation(tx, ownerID, id, next.Type, next.Amount); err != nil {
 			return err
+		}
+		if next.WalletID != existing.WalletID {
+			if err := validateTravelLink(tx, ownerID, next.WalletID, next.TravelEventID); err != nil {
+				return err
+			}
 		}
 		if categoryID, ok := updates["category_id"].(*string); ok && categoryID != nil && (existing.CategoryID == nil || *existing.CategoryID != *categoryID) {
 			kind := existing.Type

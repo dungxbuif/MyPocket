@@ -63,6 +63,8 @@ final class WalletsViewModel: ObservableObject {
         self.snapshotCache = snapshotCache ?? (try? FinancialSnapshotCache.makeDefault())
     }
 
+    var accountOwnerID: String? { ownerID }
+
     func load() async {
         guard !isLoading else { return }
         isLoading = true
@@ -88,6 +90,7 @@ final class WalletsViewModel: ObservableObject {
             guard let snapshot = try await snapshotCache.load(ownerID: ownerID) else { return }
             wallets = snapshot.wallets
             accountTimezone = snapshot.timezone
+            if let events = snapshot.travelEvents { await TravelEventContextCache.shared.store(ownerID: ownerID, events: events) }
             cachedAt = snapshot.fetchedAt
         } catch {
             // The server remains authoritative; a corrupt cache is ignored
@@ -110,6 +113,7 @@ final class WalletsViewModel: ObservableObject {
             }
             wallets = snapshot.wallets
             accountTimezone = snapshot.timezone
+            if let events = snapshot.travelEvents { await TravelEventContextCache.shared.store(ownerID: ownerID, events: events) }
             cachedAt = snapshot.fetchedAt
             errorMessage = nil
         } catch {
@@ -194,6 +198,7 @@ struct WalletsView: View {
                     WalletDetailView(
                         api: model.apiForChild,
                         wallet: selectedWallet,
+                        ownerID: model.accountOwnerID,
                         onAIEntry: onAIEntry,
                         onSelectWallet: { selection in
                             self.selectedWalletID = WalletSelectionPolicy.goalWalletID(
@@ -347,6 +352,7 @@ struct WalletDetailView: View {
     let onOpenReports: (() -> Void)?
     let onSelectWallet: ((String?) -> Void)?
     let embedded: Bool
+    let ownerID: String?
     @State private var wallet: WalletModel
     @State private var wallets: [WalletModel] = []
     @State private var transactions: [TransactionModel] = []
@@ -367,13 +373,14 @@ struct WalletDetailView: View {
     @Environment(\.timeZone) private var timeZone
     @Environment(\.mpFinancialValuesMasked) private var masked
 
-    init(api: FinanceAPI, wallet: WalletModel, embedded: Bool = false, onAIEntry: (() -> Void)? = nil, onOpenReports: (() -> Void)? = nil, onSelectWallet: ((String?) -> Void)? = nil, onBack: @escaping () -> Void) {
+    init(api: FinanceAPI, wallet: WalletModel, embedded: Bool = false, ownerID: String? = nil, onAIEntry: (() -> Void)? = nil, onOpenReports: (() -> Void)? = nil, onSelectWallet: ((String?) -> Void)? = nil, onBack: @escaping () -> Void) {
         self.api = api
         self.onBack = onBack
         self.onAIEntry = onAIEntry
         self.onOpenReports = onOpenReports
         self.onSelectWallet = onSelectWallet
         self.embedded = embedded
+        self.ownerID = ownerID
         _wallet = State(initialValue: wallet)
     }
 
@@ -399,6 +406,7 @@ struct WalletDetailView: View {
                     api: api,
                     transaction: selectedTransaction,
                     allTransactions: transactions,
+                    ownerID: ownerID,
                     isCreditWallet: false,
                     onEdit: {
                         editTarget = selectedTransaction
@@ -443,6 +451,7 @@ struct WalletDetailView: View {
                 wallets: queuedEditTarget == nil ? [wallet] : (wallets.isEmpty ? [wallet] : wallets),
                 categories: categories,
                 timezone: timeZone.identifier,
+                ownerID: ownerID,
                 transaction: editTarget,
                 queuedMutation: queuedEditTarget,
                 onSaved: editorSaved,

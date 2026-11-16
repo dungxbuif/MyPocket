@@ -30,8 +30,10 @@ rows are grouped by active/ended state and the editor shows wallet scope.
 Migration `000056_travel_wallet_scope` preserves existing events as all-wallet
 rows. Ordinary transaction auto-linking requires exactly one eligible event,
 and explicit wallet mismatches are rejected before writes. New native entries
-resolve and freeze the sole eligible event before offline queueing, while lookup
-failure blocks the write. Backend 910 tests and native 484 tests pass;
+remain local-first and do not perform a blocking lookup before offline
+queueing; they use the last owner-scoped cache and freeze the result with
+`auto_link_travel=false`, while replay preserves that choice. Backend 910 tests
+and native 484 tests pass;
 production release/UAT remains pending.
 
 ## Native debt entry and Shortcuts bridge — implemented locally, 2026-11-16
@@ -1417,13 +1419,11 @@ SE screenshot has Feedback covering helper; known design block, not visual UAT.
 No APIrestart/prod/install/release. Next updatedlocalAPI/accountmutationUI proof,
 then sync/cache/UI and entire remaining goal. No transactions:write question.
 
-FrozenTravel gate locally verified: optional create-only auto_link_travel=false
-prevents delayed active-trip fallback; omitted/null/true online unchanged. Old
-canonical receipt hash preserved, changed policy409, explicit inactive owner trip
-accepted/deleted or foreign new intent404; completed replay before lookup retains
-original date/trip without resurrection. Cap explicit_travel_v1 mandatory for
-iOS ordinary offline writes; outbox freezes false before persisting. Native
-211/2110skip59173; fullGoRace51567/vet0 after regeneratedSwagger. [Ticket](work/tickets/OFFLINE-FROZEN-TRAVEL-20261014.md).
+FrozenTravel gate locally verified: optional create-only `auto_link_travel=false`
+prevents delayed active-trip fallback; omitted/null/true keeps the exactly-one
+server policy. The 2026-11-17 local-first outbox contract now uses the last
+owner-scoped cache without a pre-queue network lookup and persists explicit
+false before replay. [Ticket](work/tickets/OFFLINE-FROZEN-TRAVEL-20261014.md).
 No production/install/release/API-key change. Next implement owner's full-key
 decision, then sync actor/cache/UI/session and remaining all-gap objective.
 

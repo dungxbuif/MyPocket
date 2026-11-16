@@ -14,6 +14,7 @@ struct FinancialSnapshot: Codable, Sendable {
     var monthSummary: MonthSummaryModel? = nil
     var insider: InsiderSummaryModel? = nil
     var jarSummary: JarMonthSummaryModel? = nil
+    var travelEvents: [TravelEventModel]? = nil
 }
 
 actor FinancialSnapshotCache {
@@ -53,6 +54,7 @@ actor FinancialSnapshotCache {
             // merely because they did not request reports themselves.
             snapshotToSave.monthSummary = snapshot.monthSummary ?? existing.monthSummary
             snapshotToSave.insider = snapshot.insider ?? existing.insider
+            snapshotToSave.travelEvents = snapshot.travelEvents ?? existing.travelEvents
         }
         let secret = try key(namespace, create: !exists)
         let plaintext = try JSONEncoder().encode(snapshotToSave)

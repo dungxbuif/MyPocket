@@ -417,8 +417,8 @@ final class FinanceAPI: @unchecked Sendable {
         try await client.send(APIRequest(path: "/recurring/run-due", method: .post, idempotencyKey: UUID().uuidString))
     }
 
-    func travelEvents() async throws -> [TravelEventModel] {
-        try await client.send(APIRequest(path: "/travel/events"))
+    func travelEvents(ownerID: String? = nil) async throws -> [TravelEventModel] {
+        try await client.send(APIRequest(path: "/travel/events", expectedOwnerID: ownerID))
     }
 
     func createTravelEvent(_ input: TravelEventInputModel) async throws -> TravelEventModel {

@@ -5287,7 +5287,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "auto_link_travel=false disables active-trip fallback; explicit travel_event_id remains owner-validated. Omitted/null/true preserves online auto-link behavior. Offline clients must freeze date/trip and send false.\nSupply a stable Idempotency-Key for durable replay. Missing key is legacy online-only behavior, not safe automatic retry. Replay keeps the original data object and adds meta.mutation.\nAccepts JWT/session or a full-owner user API key. Legacy scope metadata does not restrict access; owner/domain validation still applies.",
+                "description": "auto_link_travel=false disables active-trip fallback; explicit travel_event_id remains owner-validated. Omitted/null/true resolves exactly-one active-trip behavior when the server accepts the write. Clients that need a frozen delayed intent may send false.\nSupply a stable Idempotency-Key for durable replay. Missing key is legacy online-only behavior, not safe automatic retry. Replay keeps the original data object and adds meta.mutation.\nAccepts JWT/session or a full-owner user API key. Legacy scope metadata does not restrict access; owner/domain validation still applies.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9453,7 +9453,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "wallet_id": {
-                    "type": "string"
+                    "type": "string",
+                    "x-nullable": true
                 }
             }
         },

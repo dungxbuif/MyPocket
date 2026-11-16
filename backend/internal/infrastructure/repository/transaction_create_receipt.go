@@ -67,6 +67,9 @@ func (r *TransactionPostgresRepository) CreateIdempotent(item *entity.Transactio
 			replayed = true
 			return nil
 		}
+		if err := lockTravelOwner(tx, item.OwnerID); err != nil {
+			return err
+		}
 		var wallet entity.Wallet
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND owner_id = ?", item.WalletID, item.OwnerID).First(&wallet).Error; err != nil {
 			return err

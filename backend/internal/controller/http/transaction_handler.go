@@ -15,6 +15,7 @@ import (
 	categoryrepo "github.com/mypocket/backend/internal/repository"
 	transactionrepo "github.com/mypocket/backend/internal/repository"
 	walletrepo "github.com/mypocket/backend/internal/repository"
+	"gorm.io/gorm"
 )
 
 const (
@@ -409,7 +410,7 @@ func filterTransactionsByJar(transactions []entity.Transaction, jarFilter string
 
 // CreateTransaction godoc
 // @Summary Create an income or expense transaction
-// @Description auto_link_travel=false disables active-trip fallback; explicit travel_event_id remains owner-validated. Omitted/null/true preserves online auto-link behavior. Offline clients must freeze date/trip and send false.
+// @Description auto_link_travel=false disables active-trip fallback; explicit travel_event_id remains owner-validated. Omitted/null/true resolves exactly-one active-trip behavior when the server accepts the write. Clients that need a frozen delayed intent may send false.
 // @Description Supply a stable Idempotency-Key for durable replay. Missing key is legacy online-only behavior, not safe automatic retry. Replay keeps the original data object and adds meta.mutation.
 // @Description Accepts JWT/session or a full-owner user API key. Legacy scope metadata does not restrict access; owner/domain validation still applies.
 // @Tags Transactions
@@ -450,6 +451,8 @@ func (h *TransactionHandler) CreateTransaction(c *gin.Context) {
 		included = *input.IncludedInReports
 	}
 	travelEventID := input.TravelEventID
+	autoLinkTravel := rawInput.AutoLinkTravel == nil || *rawInput.AutoLinkTravel
+	autoSelectedTravel := false
 	if travelEventID == nil && h.Travel != nil && (rawInput.AutoLinkTravel == nil || *rawInput.AutoLinkTravel) {
 		active, activeErr := h.Travel.EligibleActive(owner, input.WalletID)
 		if activeErr != nil {
@@ -458,9 +461,10 @@ func (h *TransactionHandler) CreateTransaction(c *gin.Context) {
 		}
 		if len(active) == 1 {
 			travelEventID = &active[0].ID
+			autoSelectedTravel = true
 		}
 	}
-	transaction := &entity.Transaction{ID: uuid.NewString(), OwnerID: owner, WalletID: input.WalletID, CategoryID: input.CategoryID, JarID: input.JarID, Type: input.Type, Amount: input.Amount, OccurredAt: occurredAt, Note: normalizeOptional(input.Note), IncludedInReports: included, TravelEventID: travelEventID}
+	transaction := &entity.Transaction{ID: uuid.NewString(), OwnerID: owner, WalletID: input.WalletID, CategoryID: input.CategoryID, JarID: input.JarID, Type: input.Type, Amount: input.Amount, OccurredAt: occurredAt, Note: normalizeOptional(input.Note), IncludedInReports: included, TravelEventID: travelEventID, AutoLinkTravel: &autoLinkTravel, TravelEventAutoSelected: autoSelectedTravel}
 	var replayed bool
 	var createErr error
 	if receipt != nil {
@@ -478,6 +482,14 @@ func (h *TransactionHandler) CreateTransaction(c *gin.Context) {
 		}
 		if errors.Is(err, transactionrepo.ErrTransactionCategoryRequired) {
 			transactionBadRequest(c, transactionCategoryRequiredMessage)
+			return
+		}
+		if errors.Is(err, transactionrepo.ErrTravelNotFound) {
+			Fail(c, http.StatusNotFound, Problem{Code: problemCodeTransactionNotFound, Title: problemTitleNotFound, Detail: "Chuyến không tồn tại hoặc không thuộc tài khoản."})
+			return
+		}
+		if errors.Is(err, transactionrepo.ErrTravelTransaction) {
+			transactionBadRequest(c, "Chuyến không áp dụng cho ví đã chọn.")
 			return
 		}
 		Fail(c, http.StatusInternalServerError, Problem{Code: problemCodeTransactionSaveFailed, Title: problemTitleInternalServer, Detail: transactionSaveMessage})
@@ -682,7 +694,19 @@ func (h *TransactionHandler) UpdateTransaction(c *gin.Context) {
 			Fail(c, http.StatusConflict, Problem{Code: "obligation_repayment_conflict", Title: problemTitleBadRequest, Detail: "Giao dịch đang là một lần trả gốc; thay đổi này sẽ làm khoản vay không còn hợp lệ."})
 			return
 		}
-		Fail(c, http.StatusNotFound, Problem{Code: problemCodeTransactionNotFound, Title: problemTitleNotFound, Detail: transactionNotFoundMessage})
+		if errors.Is(err, transactionrepo.ErrTravelNotFound) {
+			Fail(c, http.StatusNotFound, Problem{Code: problemCodeTransactionNotFound, Title: problemTitleNotFound, Detail: "Chuyến không tồn tại hoặc không thuộc tài khoản."})
+			return
+		}
+		if errors.Is(err, transactionrepo.ErrTravelTransaction) {
+			transactionBadRequest(c, "Chuyến không áp dụng cho ví đã chọn.")
+			return
+		}
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			Fail(c, http.StatusNotFound, Problem{Code: problemCodeTransactionNotFound, Title: problemTitleNotFound, Detail: transactionNotFoundMessage})
+			return
+		}
+		Fail(c, http.StatusInternalServerError, Problem{Code: problemCodeTransactionSaveFailed, Title: problemTitleInternalServer, Detail: transactionSaveMessage})
 		return
 	}
 	OK(c, transaction)
@@ -856,11 +880,34 @@ func (h *TransactionHandler) validateTransactionInput(c *gin.Context, owner stri
 		}
 		travelEvent, travelErr := h.Travel.Find(owner, *input.TravelEventID)
 		if travelErr != nil {
-			Fail(c, http.StatusNotFound, Problem{Code: problemCodeTransactionNotFound, Title: problemTitleNotFound, Detail: "Chuyến không tồn tại hoặc không thuộc tài khoản."})
+			if errors.Is(travelErr, gorm.ErrRecordNotFound) || errors.Is(travelErr, transactionrepo.ErrTravelNotFound) {
+				Fail(c, http.StatusNotFound, Problem{Code: problemCodeTransactionNotFound, Title: problemTitleNotFound, Detail: "Chuyến không tồn tại hoặc không thuộc tài khoản."})
+			} else {
+				travelFailure(c)
+			}
 			return transactionInput{}, time.Time{}, false
 		}
 		if travelEvent.WalletID != nil && *travelEvent.WalletID != input.WalletID {
 			transactionBadRequest(c, "Chuyến không áp dụng cho ví đã chọn.")
+			return transactionInput{}, time.Time{}, false
+		}
+	}
+	if existing != nil && existing.TravelEventID != nil && input.WalletID != existing.WalletID {
+		if h.Travel == nil {
+			transactionBadRequest(c, "Hãy gỡ chuyến trước khi đổi ví.")
+			return transactionInput{}, time.Time{}, false
+		}
+		travelEvent, travelErr := h.Travel.Find(owner, *existing.TravelEventID)
+		if travelErr != nil {
+			if errors.Is(travelErr, gorm.ErrRecordNotFound) || errors.Is(travelErr, transactionrepo.ErrTravelNotFound) {
+				Fail(c, http.StatusNotFound, Problem{Code: problemCodeTransactionNotFound, Title: problemTitleNotFound, Detail: "Chuyến không tồn tại hoặc không thuộc tài khoản."})
+			} else {
+				travelFailure(c)
+			}
+			return transactionInput{}, time.Time{}, false
+		}
+		if travelEvent.WalletID != nil && *travelEvent.WalletID != input.WalletID {
+			transactionBadRequest(c, "Hãy gỡ hoặc đổi chuyến trước khi đổi ví.")
 			return transactionInput{}, time.Time{}, false
 		}
 	}
