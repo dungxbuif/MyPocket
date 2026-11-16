@@ -89,6 +89,19 @@ func PortfolioCorrectionHash(input PortfolioTradeCorrectionInput) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// PortfolioCorrectionRequestHash binds an idempotency receipt to the asset
+// being corrected as well as to the correction body. A client may reuse a
+// transport-level key for different assets, but that must never replay a
+// receipt from another ledger.
+func PortfolioCorrectionRequestHash(assetID string, input PortfolioTradeCorrectionInput) string {
+	data, _ := json.Marshal(struct {
+		AssetID string                        `json:"asset_id"`
+		Input   PortfolioTradeCorrectionInput `json:"input"`
+	}{AssetID: assetID, Input: input})
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
 func PortfolioMutationHash(input any) string {
 	data, _ := json.Marshal(input)
 	sum := sha256.Sum256(data)

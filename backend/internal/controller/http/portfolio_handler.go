@@ -587,7 +587,8 @@ func (h *PortfolioHandler) CorrectTrade(c *gin.Context) {
 		portfolioBadRequest(c, err.Error())
 		return
 	}
-	result, replayed, err := h.Portfolio.CorrectTrade(owner, strings.TrimSpace(c.Param("id")), input, key, postgresPortfolioCorrectionHash(input))
+	assetID := strings.TrimSpace(c.Param("id"))
+	result, replayed, err := h.Portfolio.CorrectTrade(owner, assetID, input, key, postgresPortfolioCorrectionHash(assetID, input))
 	if err != nil {
 		portfolioMapError(c, err)
 		return
@@ -630,8 +631,8 @@ func decodePortfolioCorrection(c *gin.Context) (portfoliorepo.PortfolioTradeCorr
 	return input, nil
 }
 
-func postgresPortfolioCorrectionHash(input portfoliorepo.PortfolioTradeCorrectionInput) string {
-	return portfoliorepo.PortfolioCorrectionHash(input)
+func postgresPortfolioCorrectionHash(assetID string, input portfoliorepo.PortfolioTradeCorrectionInput) string {
+	return portfoliorepo.PortfolioCorrectionRequestHash(assetID, input)
 }
 
 func portfolioMapError(c *gin.Context, err error) {

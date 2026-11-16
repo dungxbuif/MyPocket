@@ -58,3 +58,10 @@ semantics for compensating trades, and it does not change the append-only
 revision model. The regression is covered by a repository-level version guard
 test; PostgreSQL-backed mutation proof still requires a migrated disposable
 database and is not claimed here.
+
+## Audit follow-up — 2026-11-17
+
+Correction idempotency is scoped to the owned asset as well as the request
+body. The request hash now includes `asset_id`, so reusing an
+`Idempotency-Key` for another asset cannot replay the first asset's receipt or
+silently bind a correction to the wrong ledger.
