@@ -31,7 +31,7 @@ func (r *PortfolioPostgresRepository) CorrectTrade(ownerID, assetID string, inpu
 	var result portfoliorepo.PortfolioTradeCorrectionResult
 	replayed := false
 	err := r.db.Transaction(func(tx *gorm.DB) error {
-		mutation, created, err := reservePortfolioMutation(tx, ownerID, "portfolio.trade_correction", idempotencyKey, requestHash)
+		mutation, created, err := reservePortfolioCorrectionMutation(tx, ownerID, assetID, input, idempotencyKey, requestHash)
 		if err != nil {
 			return err
 		}
@@ -180,6 +180,33 @@ func reservePortfolioMutation(tx *gorm.DB, owner, operation, key, requestHash st
 	}
 	if persisted.RequestHash != requestHash {
 		return entity.TransactionMutation{}, false, portfoliorepo.ErrPortfolioCorrectionConflict
+	}
+	return persisted, false, nil
+}
+
+// reservePortfolioCorrectionMutation preserves replay compatibility for
+// receipts written before correction hashes were asset-scoped. A legacy body
+// hash is accepted only when its persisted revision belongs to this asset;
+// changed bodies and cross-asset keys remain conflicts.
+func reservePortfolioCorrectionMutation(tx *gorm.DB, owner, assetID string, input portfoliorepo.PortfolioTradeCorrectionInput, key, requestHash string) (entity.TransactionMutation, bool, error) {
+	mutation, created, err := reservePortfolioMutation(tx, owner, "portfolio.trade_correction", key, requestHash)
+	if err == nil || !errors.Is(err, portfoliorepo.ErrPortfolioCorrectionConflict) {
+		return mutation, created, err
+	}
+	var persisted entity.TransactionMutation
+	if lookupErr := tx.Where("owner_id = ? AND operation = ? AND idempotency_key = ?", owner, "portfolio.trade_correction", key).First(&persisted).Error; lookupErr != nil {
+		return entity.TransactionMutation{}, false, err
+	}
+	if persisted.Status != "completed" || persisted.RequestHash != portfoliorepo.PortfolioCorrectionHash(input) {
+		return entity.TransactionMutation{}, false, err
+	}
+	var receipt portfoliorepo.PortfolioTradeCorrectionResult
+	if unmarshalErr := json.Unmarshal([]byte(persisted.ResponseJSON), &receipt); unmarshalErr != nil || receipt.RevisionID == "" {
+		return entity.TransactionMutation{}, false, err
+	}
+	var revision entity.PortfolioTradeRevision
+	if lookupErr := tx.Where("id = ? AND owner_id = ? AND asset_id = ?", receipt.RevisionID, owner, assetID).First(&revision).Error; lookupErr != nil {
+		return entity.TransactionMutation{}, false, err
 	}
 	return persisted, false, nil
 }

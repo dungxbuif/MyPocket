@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -13,6 +14,21 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
+
+func TestDecodePortfolioCorrectionKeepsOmittedTimestampDeterministic(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	context, _ := gin.CreateTestContext(httptest.NewRecorder())
+	context.Request = httptest.NewRequest("POST", "/assets/asset-1/trade-corrections", strings.NewReader(`{"source_trade_id":"trade-1","expected_asset_version":2,"operation":"replace","reason":"corrected receipt","replacement":{"side":"buy","quantity":"1","unit_price":100}}`))
+	context.Request.Header.Set("Content-Type", "application/json")
+
+	input, err := decodePortfolioCorrection(context)
+	if err != nil {
+		t.Fatalf("decodePortfolioCorrection() error = %v", err)
+	}
+	if input.Replacement == nil || !input.Replacement.OccurredAt.IsZero() {
+		t.Fatalf("omitted replacement timestamp = %#v, want zero for deterministic retries", input.Replacement)
+	}
+}
 
 func TestPortfolioPriceRequiresExplicitFieldAndPreservesNullClearing(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")

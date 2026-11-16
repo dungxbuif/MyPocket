@@ -64,4 +64,8 @@ database and is not claimed here.
 Correction idempotency is scoped to the owned asset as well as the request
 body. The request hash now includes `asset_id`, so reusing an
 `Idempotency-Key` for another asset cannot replay the first asset's receipt or
-silently bind a correction to the wrong ledger.
+silently bind a correction to the wrong ledger. Receipts created before this
+hash change remain replayable only after the stored revision is verified to
+belong to the requested asset. An omitted replacement timestamp keeps the
+source trade's timestamp, making retries deterministic rather than hashing a
+fresh `now` value.

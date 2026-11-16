@@ -615,13 +615,16 @@ func decodePortfolioCorrection(c *gin.Context) (portfoliorepo.PortfolioTradeCorr
 	if raw.Replacement.UnitPrice == nil || *raw.Replacement.UnitPrice < 0 || (raw.Replacement.Fee != nil && *raw.Replacement.Fee < 0) {
 		return input, errors.New("giá và phí thay thế không hợp lệ")
 	}
-	occurredAt := time.Now().UTC()
+	var occurredAt time.Time
 	if strings.TrimSpace(raw.Replacement.OccurredAt) != "" {
 		parsed, parseErr := time.Parse(time.RFC3339, raw.Replacement.OccurredAt)
 		if parseErr != nil {
 			return input, errors.New("thời điểm thay thế không hợp lệ")
 		}
 		occurredAt = parsed.UTC()
+		if _, marshalErr := occurredAt.MarshalJSON(); marshalErr != nil {
+			return input, errors.New("thời điểm thay thế không hợp lệ")
+		}
 	}
 	fee := int64(0)
 	if raw.Replacement.Fee != nil {

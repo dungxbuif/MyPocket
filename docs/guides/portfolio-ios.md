@@ -66,7 +66,9 @@ client can make the impact visible. Fees, realized P&L and cost basis are not
 inferred: replacement fields must be explicit and all values are recomputed by
 the weighted-average ledger. The idempotency receipt is scoped to the asset in
 the URL as well as the request body, so reusing a key on another asset cannot
-replay this correction. No wallet cash entry is created.
+replay this correction. Omitting `replacement.occurred_at` keeps the original
+trade timestamp, which also keeps retries deterministic. No wallet cash entry
+is created.
 
 The native client exposes the same preview/commit API adapter. `PortfolioView`
 keeps preview as a draft, renders before/after position deltas and requires

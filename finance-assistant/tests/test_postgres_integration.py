@@ -29,16 +29,19 @@ pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_FINANCE_ASSISTANT
 async def isolated_postgres_database() -> tuple[str, str]:
     assert DATABASE_URL
     schema = f"test_{uuid.uuid4().hex}"
-    async with await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True) as conn:
-        await conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
-        await conn.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(schema)))
-        await conn.execute(files("finance_assistant").joinpath("sql/0001_initial.sql").read_text(encoding="utf-8"))
-    schema_dsn = make_conninfo(DATABASE_URL, options=f"-csearch_path={schema}")
+    created = False
     try:
+        async with await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True) as conn:
+            await conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+            created = True
+            await conn.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(schema)))
+            await conn.execute(files("finance_assistant").joinpath("sql/0001_initial.sql").read_text(encoding="utf-8"))
+        schema_dsn = make_conninfo(DATABASE_URL, options=f"-csearch_path={schema}")
         yield schema_dsn, schema
     finally:
-        async with await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True) as conn:
-            await conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
+        if created:
+            async with await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True) as conn:
+                await conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
 
 
 @pytest.mark.asyncio
@@ -106,19 +109,13 @@ async def test_postgres_survives_restart_and_isolates_owners(isolated_postgres_d
 
 
 @pytest.mark.asyncio
-async def test_postgres_correction_lock_and_dream_generation_are_owner_scoped() -> None:
-    assert DATABASE_URL
-    schema = f"test_{uuid.uuid4().hex}"
-    async with await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True) as conn:
-        await conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
-        await conn.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(schema)))
-        await conn.execute(files("finance_assistant").joinpath("sql/0001_initial.sql").read_text(encoding="utf-8"))
-
-    first = PostgresPersistence(DATABASE_URL, schema)
-    second = PostgresPersistence(DATABASE_URL, schema)
-    await first.open()
-    await second.open()
+async def test_postgres_correction_lock_and_dream_generation_are_owner_scoped(isolated_postgres_database: tuple[str, str]) -> None:
+    database_url, schema = isolated_postgres_database
+    first = PostgresPersistence(database_url, schema)
+    second = PostgresPersistence(database_url, schema)
     try:
+        await first.open()
+        await second.open()
         now = datetime.now(UTC)
         base_id = str(uuid.uuid4())
         await first.put_memory(MemoryRecord(base_id, "owner-a", "preference", "tôi thích báo cáo ngắn", "owner_message", base_id, 1.0, None, now))
@@ -169,5 +166,3 @@ async def test_postgres_correction_lock_and_dream_generation_are_owner_scoped() 
     finally:
         await first.close()
         await second.close()
-        async with await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True) as conn:
-            await conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
