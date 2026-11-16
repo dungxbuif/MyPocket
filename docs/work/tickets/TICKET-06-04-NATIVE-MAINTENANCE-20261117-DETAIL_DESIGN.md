@@ -33,8 +33,10 @@ does not invent an interest transaction or alter report inclusion.
 - List state shows the existing active rows, with `Sửa` and `Lưu trữ` actions;
   archive always goes through the shared confirmation dialog.
 - Edit state uses the shared `MPEditorScaffold`, `MPOptionSelector`, amount,
-  text and date bases. A failed save keeps the draft open and exposes a
-  cancel-and-reload action so a stale version cannot be retried accidentally.
+  text and `MPDateField` bases. A failed save keeps the draft open. Correctable
+  validation/transport errors remain editable; a 409 version conflict disables
+  `Lưu` and exposes a cancel-and-reload action so the stale version cannot be
+  retried accidentally.
 - Successful mutations close/reload the list; failed list refreshes remain
   visible through the shared status message when rows are already present.
 

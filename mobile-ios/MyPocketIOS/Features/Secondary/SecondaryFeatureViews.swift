@@ -2030,8 +2030,10 @@ struct ObligationsView: View {
     @State private var direction = "borrowed"
     @State private var principalAmount = ""
     @State private var counterparty = ""
-    @State private var dueOn = ""
+    @State private var dueDate = Date()
     @State private var note = ""
+    @State private var accountTimezone = TimeZone.current.identifier
+    @State private var saveBlockedByConflict = false
     @State private var loadGeneration = 0
 
     var body: some View {
@@ -2114,20 +2116,20 @@ struct ObligationsView: View {
             MPOptionSelector(title: "Chiều khoản vay", options: [MPSelectionOption(id: "borrowed", label: "Tôi vay"), MPSelectionOption(id: "lent", label: "Tôi cho vay")], selectionID: $direction, accessibilityIdentifier: "obligation-edit-direction")
             MPAmountField(title: "Tiền gốc", text: $principalAmount, presentation: .transaction)
             MPTextField(title: "Đối tác", text: $counterparty, accessibilityIdentifier: "obligation-edit-counterparty")
-            MPTextField(title: "Ngày đến hạn", text: $dueOn, placeholder: "YYYY-MM-DD", accessibilityIdentifier: "obligation-edit-due-on")
+            MPDateField(title: "Ngày đến hạn", date: $dueDate, timeZone: accountTimezone)
+                .accessibilityIdentifier("obligation-edit-due-on")
             MPTextEditor(title: "Ghi chú", text: $note, placeholder: "Không bắt buộc")
             MPText("Thay đổi được kiểm tra bằng phiên bản hiện tại; nếu dữ liệu đã đổi ở nơi khác, hãy hủy bản nháp, tải lại rồi mở lại khoản này.", style: .secondary)
             if let error {
                 MPStatusMessage(text: error, tone: .danger)
-                MPButton("Hủy và tải lại", style: .secondary, isDisabled: saving) {
-                    showEditor = false
-                    editorTarget = nil
-                    self.error = nil
-                    Task { await load() }
+                if saveBlockedByConflict {
+                    MPButton("Hủy và tải lại", style: .secondary, isDisabled: saving) {
+                        reloadAfterConflict()
+                    }
                 }
             }
         } footer: {
-            MPButton("Lưu", isLoading: saving) { Task { await saveEdit() } }
+            MPButton("Lưu", isLoading: saving, isDisabled: saveBlockedByConflict) { Task { await saveEdit() } }
         }
     }
 
@@ -2183,14 +2185,16 @@ struct ObligationsView: View {
         direction = obligation.direction
         principalAmount = String(obligation.principalAmount)
         counterparty = obligation.counterparty
-        dueOn = obligation.dueOn
+        dueDate = MPFormat.parseCalendarDate(obligation.dueOn, timeZone: accountZone) ?? Date()
         note = obligation.note ?? ""
         error = nil
+        saveBlockedByConflict = false
         showEditor = true
     }
 
     private func saveEdit() async {
-        guard let editorTarget, !saving else { return }
+        guard let editorTarget, !saving, !saveBlockedByConflict else { return }
+        let dueOn = MPFormat.calendarDateString(dueDate, timeZone: accountZone)
         guard DebtDraftPolicy.isValid(direction: direction, amount: principalAmount, counterparty: counterparty, dueOn: dueOn),
               let parsed = MPFormat.parsePositiveInteger(principalAmount) else {
             error = "Nhập chiều vay, tiền gốc, đối tác và ngày đến hạn hợp lệ."
@@ -2212,9 +2216,37 @@ struct ObligationsView: View {
             )
             showEditor = false
             self.editorTarget = nil
+            saveBlockedByConflict = false
             await load()
         } catch {
-            self.error = "Không thể sửa khoản vay/nợ. Dữ liệu có thể đã thay đổi; hãy hủy bản nháp và mở lại để dùng phiên bản mới."
+            if isConflict(error) {
+                saveBlockedByConflict = true
+                self.error = "Khoản vay đã được thay đổi ở nơi khác. Hãy tải lại phiên bản mới trước khi sửa tiếp."
+            } else if let apiError = error as? APIError {
+                self.error = apiError.userMessage
+            } else {
+                self.error = "Không thể sửa khoản vay/nợ. Bạn có thể kiểm tra lại và lưu lại."
+            }
+        }
+    }
+
+    private func reloadAfterConflict() {
+        showEditor = false
+        editorTarget = nil
+        error = nil
+        saveBlockedByConflict = false
+        Task { await load() }
+    }
+
+    private var accountZone: TimeZone {
+        TimeZone(identifier: accountTimezone) ?? .current
+    }
+
+    private func isConflict(_ error: Error) -> Bool {
+        switch error {
+        case APIError.http(let status): return status == 409
+        case APIError.problem(let problem): return problem.status == 409 || problem.code == "obligation_conflict" || problem.code == "obligation_repayment_conflict"
+        default: return false
         }
     }
 
@@ -2242,9 +2274,13 @@ struct ObligationsView: View {
             async let transactionRows = api.transactions()
             let fetchedObligations = try await obligationRows
             let fetchedTransactions = (try? await transactionRows) ?? []
+            let fetchedProfile = try? await api.profile()
             guard generation == loadGeneration else { return }
             obligations = fetchedObligations
             transactions = fetchedTransactions
+            if let fetchedProfile {
+                accountTimezone = fetchedProfile.timezone
+            }
             error = nil
         } catch {
             guard generation == loadGeneration else { return }
