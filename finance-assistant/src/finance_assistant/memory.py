@@ -13,7 +13,10 @@ from .workspace import WorkspaceProjector
 
 
 TRUSTED_SOURCES = {"owner_message", "owner_correction", "confirmed_action"}
-_MEMORY_STOPWORDS = {"a", "an", "and", "i", "là", "mình", "rằng", "the", "that", "tôi"}
+_MEMORY_STOPWORDS = {
+    "a", "an", "and", "dùng", "i", "là", "mình", "muốn", "prefer", "rằng",
+    "thích", "the", "that", "tôi", "use", "want",
+}
 
 
 def _tokens(value: str) -> set[str]:
@@ -56,7 +59,7 @@ class MemoryService:
                 relevant = max(matches, default=(0, -1, None))
                 if relevant[0] > 0:
                     supersede_id = relevant[2]
-            await self.persistence.put_memory(record, supersede_id=supersede_id)
+            await self.persistence.put_memory(record, supersede_id=supersede_id, supersede_kind=kind if correction else None)
             await self._project_unlocked(owner_id)
         return record
 
