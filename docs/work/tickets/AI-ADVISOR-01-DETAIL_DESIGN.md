@@ -1,11 +1,11 @@
 ---
 artifact_type: detail_design
 id: AI-ADVISOR-01
-status: in_review
+status: implemented_local_in_review
 owner: shared
-updated: 2026-09-22
-approval: pending_owner_review
-implementation: local_slice_in_progress
+updated: 2026-11-17
+approval: approved_implement
+implementation: runtime_and_api_slice_implemented
 source: FB-004
 ---
 
@@ -20,11 +20,11 @@ Hai luồng độc lập:
 - **Nhập nhanh:** giữ hold Add → text/ảnh/PDF → OCR bên thứ ba → proposal → user sửa/duyệt. Không thêm history/chat tài chính vào flow này.
 - **Trợ lý tài chính `/assistant`:** một hội thoại bền vững/account, dashboard thu gọn, hỏi đáp nhiều lượt và card tương tác. V1 chỉ đọc; V2 mới đề xuất thay đổi. Không tích hợp ngân hàng/thanh toán.
 
-Thiết kế này cập nhật phần advisor của [DESIGN-09-AI](TICKET-09-DETAIL_DESIGN.md); không ghi đè contract nhập nhanh đã triển khai. Request đã chuyển sang **Implement**; local slice đã có query layer, migrations, tool loop, JWT/API-key JSON routes và tab UI.
+Thiết kế này cập nhật phần advisor của [DESIGN-09-AI](TICKET-09-DETAIL_DESIGN.md); không ghi đè contract nhập nhanh đã triển khai. Request đã chuyển sang **Implement**; query layer, migrations, bounded tool loop, JWT/API-key routes, typed proposal confirmation, async recovery, replay-only SSE, history retention/reset và audit outbox đều đã có trong code hiện tại.
 
 Trace: [intake FB-004](../FEEDBACK_LOG.md), [ticket hỏi đáp](TICKET-09-02-hoi-dap-tai-chinh.md), [backlog](../BACKLOG.md), [implementation plan V1](../../superpowers/plans/2026-09-22-finance-assistant-v1.md), [validation](../VALIDATION_MATRIX.md), [release notes](../../releases/CHANGELOG.md). Không có active phase. ADR sẽ được tạo khi chốt kiến trúc triển khai, không coi đề xuất này là ADR đã duyệt.
 
-Owner follow-up “Writing plan chi tiết và chỉ dẫn kỹ thuật” được đáp ứng bằng [Technical Implementation Guide](../../superpowers/plans/2026-09-22-finance-assistant-technical-guide.md). Các contract SSE/recovery/Redis-audit vẫn là release gate; runtime hiện tại deliberately dùng synchronous JSON để khóa vertical slice trước. API-key contract đã được implement locally, nhưng chưa có public deployment claim.
+Owner follow-up “Writing plan chi tiết và chỉ dẫn kỹ thuật” được đáp ứng bằng [Technical Implementation Guide](../../superpowers/plans/2026-09-22-finance-assistant-technical-guide.md). SSE/recovery và Redis-audit đã được implement và có regression/integration proof; provider/browser/device acceptance và protected production release vẫn là gate riêng. API-key contract đã được implement locally và không được diễn giải thành public third-party availability.
 
 Local V2 action checkpoint: the typed confirmation dispatcher now covers wallet
 creation, spending-jar creation/monthly update and budget creation.
@@ -34,25 +34,25 @@ the existing owner-scoped domain routes with replay protection. Transaction and
 delete proposals remain separate typed slices and are not implied by this
 checkpoint.
 
-### Implementation checkpoint — 2026-09-22
+### Implementation checkpoint — 2026-11-17
 
-- **Đã chạy local:** semantic finance query layer (owner scope, report semantics, keyset search, category subtree, zero baseline, wallet/goal/budget/jar read views), migrations `000018_advisor_conversations` and `000019_user_api_keys`, durable conversation/run repository, tám read-only tools, OpenAI-compatible provider adapter, bounded orchestration loop, JWT/API-key JSON routes và `/assistant` tab.
-- **Đã kiểm chứng:** `TEST_DATABASE_URL=... go test -race ./... -count=1`, `go generate ./cmd/api`, `npm run typecheck`, `npm run check:design`, `npm run build`; PostgreSQL fixture cũng kiểm tra `get_transaction` owner isolation.
-- **Chưa release-ready:** SSE/reconnect, clear/purge/lease recovery đầy đủ, server-built typed card parts, overview/drilldown endpoints, durable Redis audit delivery/alerting, configured-provider browser E2E và deploy. Không gọi đây là public third-party API.
+- **Đã chạy local:** semantic finance query layer, durable conversation/run repository, bounded orchestration loop, typed confirmation dispatcher, JWT/API-key JSON routes, async run recovery, replay-only SSE, reset/retention worker, audit outbox và `/assistant` tab.
+- **Đã kiểm chứng:** advisor HTTP/usecase focused suite (`27 + 103` tests), backend race/integration evidence trong [validation matrix](../VALIDATION_MATRIX.md), owner-scoped by-request recovery, SSE replay, cancellation, lease fencing, API-key revocation và audit-outbox delivery.
+- **Còn gate:** fact-bundle transaction drilldown endpoint chưa mount; configured-provider browser E2E, physical-device UAT, protected production release và live provider/storage probes chưa được claim. Không gọi đây là public third-party API.
 
 ## 2. Hiện trạng đã đối chiếu code
 
 | Năng lực | Hiện tại | Việc cần làm |
 | --- | --- | --- |
-| Frontend | React 19, Vite 7, Tailwind 4, TanStack Router; đã có thin Finance Assistant shell dùng bases | Typed parts/cards, SSE state machine và browser state proof còn lại |
+| Frontend | React 19, Vite 7, Tailwind 4, TanStack Router; Finance Assistant shell và typed card/lifecycle state đã có | Browser state proof và physical-device acceptance còn lại |
 | AI entry | `infrastructure/ai/client.go` dùng JSON schema; **từ chối tool_calls** | Thêm provider interface advisor, không sửa extractor thành agent |
-| History/context/tool loop | Durable history/run + bounded tool loop đã có local | Summary anchors, lease recovery và final fact refresh đầy đủ còn lại |
+| History/context/tool loop | Durable history/run, bounded tool loop, summary anchors, lease recovery và final grounded rendering đã có | Provider/device acceptance và further quality evaluation |
 | Báo cáo tháng | `controller/http/month_handler.go` tính từ `Transactions.List(owner)` | Tách query/aggregate có filter, phân trang và scope dùng chung |
 | Ví/budget/hũ/goal | Có API; goal là ví loại `goal` | Tool gọi use case dùng chung, không tạo Goals domain trùng |
 | Đọc hũ | `JarPostgresRepository.ListMonth` tự ensure/copy tháng trong DB transaction | Tool advisor phải có SELECT-only path; inherited config chỉ là preview, không materialize |
 | Chuyển ví | Có paired transfer trong working tree; edit/delete/idempotency còn open | Không thêm tool sửa từng transfer leg |
 | Merchant | `entity.Transaction` chưa có merchant ID/name chuẩn | V1 chỉ tìm text trong note; không gọi đó là merchant breakdown |
-| API key của user | Local middleware now accepts owner-scoped `mpk_...` keys for advisor read/chat scopes; best-effort redacted Redis audit is wired | Local contract is implemented and tested; public third-party release still requires durable audit/provider/browser/deploy evidence |
+| API key của user | Owner-scoped `mpk_...` keys, scope checks, revocation re-checks, redacted Redis audit và PostgreSQL outbox đã có | Public third-party release still requires protected deployment/provider/browser evidence |
 | Recurring/rules/forecast/notification | Chưa phải domain hoàn chỉnh trong scope khảo sát | Các phase sau có prerequisite riêng |
 | Feedback → Fix → Changelog | Đã wire persistence/auth/services/HTTP/UI local | Browser round-trip/deploy vẫn độc lập; không cho advisor dùng developer service token |
 
@@ -153,13 +153,14 @@ Prefix giữ `/api/v1`, không thêm `/ai/chat` không version song song.
 | `GET /ai/advisor/capabilities` | enabled, read tools, supported parts, write=false V1; không secret |
 | `GET /ai/advisor/overview?month=YYYY-MM` | implemented local read-only summary; không gọi LLM |
 | `GET /ai/advisor/conversation/messages?before_seq=...` | history owner-scoped, 50/trang |
-| `POST /ai/advisor/messages` | local: `{client_request_id, text}` → synchronous JSON `{run_id, conversation_id, text, status}`; planned release: 202 + events URL |
+| `POST /ai/advisor/messages` | synchronous JSON compatibility path; bounded owner-scoped response |
+| `POST /ai/advisor/messages/async` | durable `202` submission with `run_id`, recovery URL and persisted events |
 | `GET /ai/advisor/runs/{id}` | authoritative status + final message refs |
-| `GET /ai/advisor/runs/by-request/{client_request_id}` | planned recovery endpoint; chưa mount |
-| `GET /ai/advisor/runs/{id}/events?after_seq=...` | planned authenticated SSE; chưa mount |
+| `GET /ai/advisor/runs/by-request/{client_request_id}` | implemented owner-scoped idempotent recovery; never calls the model |
+| `GET /ai/advisor/runs/{id}/events?after_seq=...` | implemented authenticated replay-only SSE; supports `Last-Event-ID` and 410 for compacted cursors |
 | `GET /ai/advisor/fact-bundles/{id}/transactions?scope_ref=...&cursor=...` | planned owner-scoped drilldown; chưa mount |
 | `POST /ai/advisor/runs/{id}/cancel` | cancellation persisted; terminal replay no-op |
-| `DELETE /ai/advisor/conversation` | planned JWT-only clear/purge; chưa mount |
+| `POST /ai/advisor/conversation/reset` | implemented owner-scoped idempotent reset; cancels active work and advances generation |
 | `POST /ai/advisor/actions/{id}/confirm` (V2) | version + idempotency key; server stored payload only |
 | `POST /ai/advisor/actions/{id}/reject` (V2) | expected version; terminal state |
 
