@@ -36,7 +36,9 @@ with the matching direction and link it as a principal repayment.
 
 ## Verification seams
 
-1. Decode obligation list and encode the four obligation routes in `FinanceAPI`.
+1. Decode obligation list and encode the five obligation routes used by the
+   native surface in `FinanceAPI` (list, create, update, archive, repayment
+   link).
 2. Verify candidate filtering for direction and ordinary transaction shape.
 3. Run focused and full `MyPocketIOSTests`; add model/policy tests for candidate
    selection and repayment route construction.
