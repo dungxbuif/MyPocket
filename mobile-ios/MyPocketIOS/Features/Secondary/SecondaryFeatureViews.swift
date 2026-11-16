@@ -1924,6 +1924,162 @@ enum TravelEventDraftValidator {
     }
 }
 
+enum ObligationReferencePresentation {
+    static let sectionSpacing = MPMetrics.sectionSpacing
+    static let rowSpacing = MPMetrics.rowSpacing
+}
+
+enum ObligationRepaymentPolicy {
+    static func expectedTransactionType(for obligation: ObligationModel) -> String {
+        obligation.direction == "borrowed" ? "expense" : "income"
+    }
+
+    static func candidates(for obligation: ObligationModel, transactions: [TransactionModel]) -> [TransactionModel] {
+        transactions
+            .filter {
+                $0.type == expectedTransactionType(for: obligation)
+                    && $0.transferID == nil
+                    && $0.creditKind == nil
+                    && $0.adjustmentDirection == nil
+            }
+            .sorted { $0.occurredAt > $1.occurredAt }
+    }
+}
+
+struct ObligationsView: View {
+    let api: FinanceAPI
+    let onBack: () -> Void
+    @State private var obligations: [ObligationModel] = []
+    @State private var transactions: [TransactionModel] = []
+    @State private var loading = true
+    @State private var error: String?
+    @State private var repaymentTarget: ObligationModel?
+    @State private var selectedTransactionID = ""
+    @State private var linking = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: ObligationReferencePresentation.sectionSpacing) {
+                MPScreenHeader(title: "Sổ nợ", leading: { MPIconButton(systemName: "chevron.left", label: "Quay lại", action: onBack) }, trailing: { EmptyView() })
+                MPText("Theo dõi khoản tôi vay và tôi cho vay. Gắn giao dịch trả gốc để cập nhật số còn lại.", style: .secondary)
+                if loading && obligations.isEmpty {
+                    MPLoadingView(label: "Đang tải sổ nợ…")
+                } else if let error, obligations.isEmpty {
+                    MPErrorView(title: "Không tải được sổ nợ", detail: error) { Task { await load() } }
+                } else if obligations.isEmpty {
+                    MPEmptyView(title: "Chưa có khoản vay/nợ", detail: "Chọn Vay/nợ trong Thêm giao dịch để bắt đầu theo dõi.")
+                } else {
+                    MPSurfaceCard(style: .grouped) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(obligations.enumerated()), id: \.element.id) { index, obligation in
+                                if index > 0 { MPInsetDivider() }
+                                obligationRow(obligation)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(MPMetrics.pagePadding)
+        }
+        .background(MPColor.canvas.ignoresSafeArea())
+        .task { await load() }
+        .refreshable { await load() }
+        .mpFormBottomSheet(
+            isPresented: Binding(get: { repaymentTarget != nil }, set: { if !$0 && !linking { repaymentTarget = nil } }),
+            title: "Gắn giao dịch trả gốc",
+            accessibilityIdentifier: "obligation-repayment-editor",
+            isDismissDisabled: linking,
+            onClose: { if !linking { repaymentTarget = nil } }
+        ) {
+            if let repaymentTarget {
+                MPText(repaymentTarget.counterparty, style: .emphasis)
+                MPText("Còn lại \(MPFormat.money(repaymentTarget.remainingAmount)) · \(repaymentTarget.direction == "borrowed" ? "chọn khoản chi" : "chọn khoản thu")", style: .secondary)
+                MPOptionSelector(
+                    title: "Giao dịch",
+                    options: candidateTransactions(for: repaymentTarget).map { MPSelectionOption(id: $0.id, label: transactionLabel($0)) },
+                    selectionID: $selectedTransactionID,
+                    emptyLabel: "Chọn giao dịch trả gốc",
+                    accessibilityIdentifier: "obligation-repayment-transaction"
+                )
+                if candidateTransactions(for: repaymentTarget).isEmpty {
+                    MPText("Chưa có giao dịch phù hợp. Tạo giao dịch thu/chi trước rồi quay lại gắn trả gốc.", style: .secondary)
+                }
+                if let error { MPStatusMessage(text: error, tone: .danger) }
+            }
+        } footer: {
+            MPButton("Gắn giao dịch", isLoading: linking, isDisabled: selectedTransactionID.isEmpty) { Task { await linkRepayment() } }
+        }
+    }
+
+    @ViewBuilder
+    private func obligationRow(_ obligation: ObligationModel) -> some View {
+        MPGroupedRow {
+            VStack(alignment: .leading, spacing: ObligationReferencePresentation.rowSpacing) {
+                HStack(alignment: .firstTextBaseline, spacing: ObligationReferencePresentation.rowSpacing) {
+                    MPTransactionGlyph(systemName: obligation.direction == "borrowed" ? "arrow.down.left" : "arrow.up.right", tone: obligation.direction == "borrowed" ? "categoryExpense" : "categoryIncome", size: 30)
+                    VStack(alignment: .leading, spacing: 2) {
+                        MPText(obligation.counterparty, style: .emphasis)
+                        MPText(obligation.direction == "borrowed" ? "Tôi vay" : "Tôi cho vay", style: .secondary)
+                    }
+                    Spacer(minLength: 0)
+                    MPText(MPFormat.money(obligation.remainingAmount), style: .emphasis)
+                }
+                HStack {
+                    MPText("Đã trả \(MPFormat.money(obligation.repaidAmount)) / \(MPFormat.money(obligation.principalAmount))", style: .secondary)
+                    Spacer(minLength: 0)
+                    MPText("Hạn \(obligation.dueOn)", style: .secondary)
+                }
+                if let note = obligation.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                    MPText(note, style: .secondary).lineLimit(2)
+                }
+                MPButton("Gắn trả gốc", style: .secondary) {
+                    repaymentTarget = obligation
+                    selectedTransactionID = ""
+                    error = nil
+                }
+                .accessibilityIdentifier("obligation-link-repayment-\(obligation.id)")
+            }
+        }
+    }
+
+    private func candidateTransactions(for obligation: ObligationModel) -> [TransactionModel] {
+        ObligationRepaymentPolicy.candidates(for: obligation, transactions: transactions)
+    }
+
+    private func transactionLabel(_ transaction: TransactionModel) -> String {
+        let date = MPFormat.shortDate(transaction.occurredAt)
+        let note = transaction.note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(MPFormat.money(transaction.amount)) · \(date)" + (note.map { " · \($0)" } ?? "")
+    }
+
+    private func load() async {
+        loading = true
+        do {
+            async let obligationRows = api.obligations()
+            async let transactionRows = api.transactions()
+            obligations = try await obligationRows
+            transactions = (try? await transactionRows) ?? []
+            error = nil
+        } catch {
+            self.error = "Không thể tải sổ nợ."
+        }
+        loading = false
+    }
+
+    private func linkRepayment() async {
+        guard let repaymentTarget, !selectedTransactionID.isEmpty, !linking else { return }
+        linking = true
+        defer { linking = false }
+        do {
+            _ = try await api.linkObligationRepayment(obligationID: repaymentTarget.id, transactionID: selectedTransactionID)
+            self.repaymentTarget = nil
+            await load()
+        } catch {
+            self.error = "Không thể gắn giao dịch trả gốc. Hãy kiểm tra chiều giao dịch và số còn lại."
+        }
+    }
+}
+
 enum PortfolioReferencePresentation {
     static func summaryItems(_ summary: PortfolioSummaryModel, masked: Bool) -> [MPMetricItem] {
         [

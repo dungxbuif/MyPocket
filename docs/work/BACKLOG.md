@@ -27,6 +27,12 @@ obligation list/repayment UI, travel event wallet scope, investment
 principal/fee settlement, and a separate bank-notification Shortcut
 feasibility/import contract.
 
+Follow-up delivered 2026-11-16: Account now exposes a native `Sổ nợ` screen
+that lists active obligations and links existing ordinary expense/income rows
+as principal repayments with server-side direction/overpayment checks. It does
+not create a wallet transaction as a side effect. Archive, interest split and
+repayment creation remain open.
+
 ## Local-first reads and writes — implemented, in_review, 2026-11-03
 
 Phases 1–3 implemented and committed: kept-alive tabs with preload, outbox submit returning once durable,

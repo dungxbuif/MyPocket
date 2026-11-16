@@ -17,6 +17,8 @@ shared_fields: [status]
 - Add owner-scoped obligation API models and the native create client call.
 - Bank-notification Shortcuts/App Intent and Apple Pay ingestion remain out of
   this release slice pending a separate platform feasibility ticket.
+- Add the Account `Sổ nợ` screen with active obligation readback and a guarded
+  principal-repayment link picker for existing ordinary transactions.
 
 ## Unreleased — Event-driven assistant runtime, 2026-11-11
 

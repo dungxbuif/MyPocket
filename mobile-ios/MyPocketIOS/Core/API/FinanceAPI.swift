@@ -238,6 +238,17 @@ final class FinanceAPI: @unchecked Sendable {
         ))
     }
 
+    func obligations() async throws -> [ObligationModel] {
+        try await client.send(APIRequest(path: "/obligations"))
+    }
+
+    func linkObligationRepayment(obligationID: String, transactionID: String) async throws -> ObligationModel {
+        try await client.send(APIRequest(
+            path: "/obligations/\(obligationID)/repayments/\(transactionID)",
+            method: .post
+        ))
+    }
+
     func updateTransactionTravel(id: String, eventID: String?) async throws -> TransactionModel {
         try await client.send(APIRequest(path: "/transactions/\(id)/travel", method: .patch, body: try body(["event_id": eventID])))
     }

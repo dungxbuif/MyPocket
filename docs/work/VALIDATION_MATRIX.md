@@ -25,6 +25,15 @@ updated: 2026-11-12
 | Wallet neutrality of debt path | PARTIAL: source seam calls `POST /obligations` and bypasses `POST /transactions`; runtime API/UAT still pending |
 | Shortcut installation, notification trigger, locked-device behavior | NOT APPLICABLE to this slice: Shortcuts/App Intent work is deferred to a separate feasibility ticket |
 
+## Native Sổ nợ list and repayment link — 2026-11-16
+
+| Check | Result |
+| --- | --- |
+| Active obligation list and owner-scoped model decode | PASS: full `MyPocketIOSTests` run on iPhone 16 simulator |
+| Repayment candidate direction filtering | PASS: `testObligationRepaymentCandidatesMatchDirectionAndExcludeSpecialRows` |
+| Link route construction | PASS by compile/API seam: `POST /obligations/{id}/repayments/{transaction_id}`; runtime owner/UAT still pending |
+| Wallet neutrality | PASS by implementation seam: link calls only the existing obligation route; no native transaction create path is invoked |
+
 ## Finance Assistant runtime reliability — 2026-11-11
 
 | Behavior | Proof | Result |

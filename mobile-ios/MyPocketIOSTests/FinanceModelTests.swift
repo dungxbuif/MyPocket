@@ -35,6 +35,17 @@ final class FinanceModelTests: XCTestCase {
         XCTAssertNil(json["wallet_id"], "Debt creation must not carry a wallet field.")
     }
 
+    func testObligationRepaymentCandidatesMatchDirectionAndExcludeSpecialRows() {
+        let borrowed = ObligationModel(id: "borrowed", ownerID: "owner", direction: "borrowed", principalAmount: 1_000, counterparty: "A", dueOn: "2026-12-31", note: nil, version: 1, archivedAt: nil, repaidAmount: 0, remainingAmount: 1_000)
+        let lent = ObligationModel(id: "lent", ownerID: "owner", direction: "lent", principalAmount: 1_000, counterparty: "B", dueOn: "2026-12-31", note: nil, version: 1, archivedAt: nil, repaidAmount: 0, remainingAmount: 1_000)
+        let expense = TransactionModel(id: "expense", ownerID: "owner", walletID: "wallet", categoryID: nil, jarID: nil, jarName: nil, type: "expense", amount: 400, adjustmentDirection: nil, creditKind: nil, creditPaymentID: nil, travelEventID: nil, occurredAt: "2026-11-02T00:00:00Z", note: nil, includedInReports: true, transferID: nil, createdAt: "2026-11-02T00:00:00Z", updatedAt: "2026-11-02T00:00:00Z")
+        let income = TransactionModel(id: "income", ownerID: "owner", walletID: "wallet", categoryID: nil, jarID: nil, jarName: nil, type: "income", amount: 400, adjustmentDirection: nil, creditKind: nil, creditPaymentID: nil, travelEventID: nil, occurredAt: "2026-11-03T00:00:00Z", note: nil, includedInReports: true, transferID: nil, createdAt: "2026-11-03T00:00:00Z", updatedAt: "2026-11-03T00:00:00Z")
+        let transfer = TransactionModel(id: "transfer", ownerID: "owner", walletID: "wallet", categoryID: nil, jarID: nil, jarName: nil, type: "expense", amount: 400, adjustmentDirection: nil, creditKind: nil, creditPaymentID: nil, travelEventID: nil, occurredAt: "2026-11-04T00:00:00Z", note: nil, includedInReports: true, transferID: "pair", createdAt: "2026-11-04T00:00:00Z", updatedAt: "2026-11-04T00:00:00Z")
+
+        XCTAssertEqual(ObligationRepaymentPolicy.candidates(for: borrowed, transactions: [income, transfer, expense]).map(\.id), ["expense"])
+        XCTAssertEqual(ObligationRepaymentPolicy.candidates(for: lent, transactions: [income, transfer, expense]).map(\.id), ["income"])
+    }
+
     func testOldBudgetResponseKeepsBaseLimitWithoutInventingCarry() throws {
         let data = Data(#"{"id":"b","name":"Food","limit_amount":5000000,"start_date":"2026-10-01","end_date":"2026-10-31","spent":1000000,"days_remaining":15,"ended":false}"#.utf8)
         let budget = try JSONDecoder.mypocket.decode(BudgetModel.self, from: data)

@@ -4,7 +4,7 @@ enum MoreDestination: String, CaseIterable, Identifiable, Hashable {
     // Keep account near the top of the menu. The shell owns a persistent
     // bottom tab bar, so placing it last makes its hit target overlap that
     // bar on compact phones.
-    case wallets, budgets, reports, categories, jars, months, recurring, travel, portfolio, credit, aiEntry, account, feedback, notifications, assistant
+    case wallets, budgets, reports, categories, jars, months, recurring, travel, obligations, portfolio, credit, aiEntry, account, feedback, notifications, assistant
 
     var id: String { rawValue }
     var title: String {
@@ -17,6 +17,7 @@ enum MoreDestination: String, CaseIterable, Identifiable, Hashable {
         case .months: return "Tháng"
         case .recurring: return "Giao dịch định kỳ"
         case .travel: return "Chế độ du lịch"
+        case .obligations: return "Sổ nợ"
         case .portfolio: return "Tài sản tích lũy"
         case .credit: return "Sổ tín dụng"
         case .notifications: return "Thông báo"
@@ -37,6 +38,7 @@ enum MoreDestination: String, CaseIterable, Identifiable, Hashable {
         case .months: return "calendar"
         case .recurring: return MPReferenceIcon.recurring
         case .travel: return MPIconCatalog.assetName(for: .travel)
+        case .obligations: return "person.crop.circle.badge.dollar"
         case .portfolio: return MPIconCatalog.assetName(for: .investment)
         case .credit: return MPIconCatalog.assetName(for: .credit)
         case .notifications: return MPIconCatalog.assetName(for: .bell)
@@ -62,7 +64,7 @@ enum MoreReferencePresentation {
         Section(title: "Phản hồi", items: [.feedback]),
         Section(title: "Tài sản", items: [.wallets, .credit, .portfolio]),
         Section(title: "Kế hoạch", items: [.budgets, .jars, .months]),
-        Section(title: "Giao dịch", items: [.categories, .recurring, .travel, .reports]),
+        Section(title: "Giao dịch", items: [.categories, .recurring, .travel, .obligations, .reports]),
         Section(title: "Trợ lý", items: [.assistant, .aiEntry])
     ]
 
@@ -251,6 +253,7 @@ struct SecondaryScreen: View {
             case .months: MonthsView(api: api, onBack: onBack, onOpenJars: onOpenJars, masked: masked)
             case .recurring: RecurringView(api: api, onBack: onBack)
             case .travel: TravelView(api: api, onBack: onBack)
+            case .obligations: ObligationsView(api: api, onBack: onBack)
             case .portfolio: PortfolioView(api: api, onBack: onBack)
             case .credit: CreditView(api: api, onBack: onBack)
             case .notifications: NotificationsView(api: api, onBack: onBack, timeZone: accountTimeZone)
