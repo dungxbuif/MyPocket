@@ -43,6 +43,7 @@ class MemoryRecord:
 
 class Persistence(Protocol):
     async def list_owner_ids(self) -> list[str]: ...
+    async def get_memory_revision(self, owner_id: str) -> int: ...
     async def accept_event(self, owner_id: str, channel_id: str, platform_message_id: str) -> bool: ...
     async def release_event(self, owner_id: str, channel_id: str, platform_message_id: str) -> None: ...
     async def append_message(self, record: MessageRecord) -> None: ...
@@ -69,6 +70,7 @@ class InMemoryPersistence:
         self.memories: list[MemoryRecord] = []
         self.runs: dict[tuple[str, str], dict[str, Any]] = {}
         self.dream_candidates: dict[str, list[str]] = defaultdict(list)
+        self.memory_revisions: dict[str, int] = defaultdict(int)
         self._lock = asyncio.Lock()
 
     async def accept_event(self, owner_id: str, channel_id: str, platform_message_id: str) -> bool:
@@ -85,6 +87,9 @@ class InMemoryPersistence:
         owners.update(self.dream_candidates)
         owners.update(owner_id for owner_id, _ in self.runs)
         return sorted(owners)
+
+    async def get_memory_revision(self, owner_id: str) -> int:
+        return self.memory_revisions.get(owner_id, 0)
 
     async def release_event(self, owner_id: str, channel_id: str, platform_message_id: str) -> None:
         async with self._lock:
@@ -182,6 +187,7 @@ class InMemoryPersistence:
                             )
                             break
             self.memories.append(record)
+            self.memory_revisions[record.owner_id] += 1
 
     async def list_memories(self, owner_id: str, limit: int = 50) -> list[MemoryRecord]:
         return [row for row in self.memories if row.owner_id == owner_id and row.superseded_by is None][-limit:]
@@ -193,6 +199,7 @@ class InMemoryPersistence:
                 if row.owner_id == owner_id and row.id == memory_id else row
                 for row in self.memories
             ]
+            self.memory_revisions[owner_id] += 1
 
     async def schedule_dream(self, owner_id: str) -> None:
         return None
@@ -201,6 +208,7 @@ class InMemoryPersistence:
         async with self._lock:
             if content not in self.dream_candidates[owner_id]:
                 self.dream_candidates[owner_id].append(content)
+                self.memory_revisions[owner_id] += 1
 
     async def list_dream_candidates(self, owner_id: str, limit: int = 100) -> list[str]:
         return self.dream_candidates[owner_id][-limit:]
@@ -249,6 +257,15 @@ class PostgresPersistence:
             )
             rows = await result.fetchall()
         return [str(row["owner_id"]) for row in rows]
+
+    async def get_memory_revision(self, owner_id: str) -> int:
+        async with self.pool.connection() as conn:
+            result = await conn.execute(
+                "SELECT revision FROM memory_projection_revisions WHERE owner_id=%s",
+                (owner_id,),
+            )
+            row = await result.fetchone()
+        return int(row["revision"]) if row else 0
 
     async def close(self) -> None:
         await self.pool.close()
@@ -345,6 +362,11 @@ class PostgresPersistence:
                             "UPDATE memories SET superseded_by=%s WHERE owner_id=%s AND id=%s AND superseded_by IS NULL",
                             (record.id, record.owner_id, target_id),
                         )
+                await conn.execute(
+                    "INSERT INTO memory_projection_revisions(owner_id,revision,updated_at) VALUES (%s,1,now()) "
+                    "ON CONFLICT(owner_id) DO UPDATE SET revision=memory_projection_revisions.revision+1,updated_at=now()",
+                    (record.owner_id,),
+                )
 
     async def list_memories(self, owner_id: str, limit: int = 50) -> list[MemoryRecord]:
         async with self.pool.connection() as conn:
@@ -357,7 +379,14 @@ class PostgresPersistence:
 
     async def supersede_memory(self, owner_id: str, memory_id: str, replacement_id: str) -> None:
         async with self.pool.connection() as conn:
-            await conn.execute("UPDATE memories SET superseded_by=%s WHERE owner_id=%s AND id=%s AND superseded_by IS NULL", (replacement_id, owner_id, memory_id))
+            async with conn.transaction():
+                result = await conn.execute("UPDATE memories SET superseded_by=%s WHERE owner_id=%s AND id=%s AND superseded_by IS NULL", (replacement_id, owner_id, memory_id))
+                if result.rowcount:
+                    await conn.execute(
+                        "INSERT INTO memory_projection_revisions(owner_id,revision,updated_at) VALUES (%s,1,now()) "
+                        "ON CONFLICT(owner_id) DO UPDATE SET revision=memory_projection_revisions.revision+1,updated_at=now()",
+                        (owner_id,),
+                    )
 
     async def schedule_dream(self, owner_id: str) -> None:
         async with self.pool.connection() as conn:
@@ -369,10 +398,16 @@ class PostgresPersistence:
     async def put_dream_candidate(self, owner_id: str, content: str, source_refs: list[str]) -> None:
         content_hash = hashlib.sha256(content.encode()).hexdigest()
         async with self.pool.connection() as conn:
-            await conn.execute(
-                "INSERT INTO dream_candidates(id,owner_id,content,content_hash,source_refs,status) VALUES (%s,%s,%s,%s,%s,'pending') ON CONFLICT(owner_id,content_hash) DO UPDATE SET source_refs=excluded.source_refs,updated_at=now()",
-                (str(uuid.uuid4()), owner_id, content, content_hash, Jsonb(source_refs)),
-            )
+            async with conn.transaction():
+                await conn.execute(
+                    "INSERT INTO dream_candidates(id,owner_id,content,content_hash,source_refs,status) VALUES (%s,%s,%s,%s,%s,'pending') ON CONFLICT(owner_id,content_hash) DO UPDATE SET source_refs=excluded.source_refs,updated_at=now()",
+                    (str(uuid.uuid4()), owner_id, content, content_hash, Jsonb(source_refs)),
+                )
+                await conn.execute(
+                    "INSERT INTO memory_projection_revisions(owner_id,revision,updated_at) VALUES (%s,1,now()) "
+                    "ON CONFLICT(owner_id) DO UPDATE SET revision=memory_projection_revisions.revision+1,updated_at=now()",
+                    (owner_id,),
+                )
 
     async def list_dream_candidates(self, owner_id: str, limit: int = 100) -> list[str]:
         async with self.pool.connection() as conn:

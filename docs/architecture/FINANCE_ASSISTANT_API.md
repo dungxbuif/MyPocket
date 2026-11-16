@@ -108,6 +108,6 @@ service also serializes corrections per owner within a worker process. This
 keeps a matching correction and its supersession atomic and owner-scoped;
 live multi-connection PostgreSQL overlap remains a release validation gate.
 PostgreSQL rows remain authoritative; a crashed or manually repaired
-projection is recoverable by re-running it from active rows. Cross-process
-publication ordering remains an explicit follow-up because API and worker
-instances can hold independent snapshots.
+projection is recoverable by re-running it from active rows. A monotonic
+owner-scoped projection revision and an inter-process workspace lock prevent an
+older API/worker snapshot from overwriting a newer projection manifest.

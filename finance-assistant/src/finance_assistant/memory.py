@@ -70,7 +70,9 @@ class MemoryService:
         rows = await self.persistence.list_memories(owner_id, limit=500)
         if dreams is None:
             dreams = await self.persistence.list_dream_candidates(owner_id, limit=500)
-        self.projector.export(owner_id, rows, dreams)
+        revision_reader = getattr(self.persistence, "get_memory_revision", None)
+        revision = await revision_reader(owner_id) if revision_reader is not None else None
+        self.projector.export(owner_id, rows, dreams, revision=revision)
 
 
 class LangMemDreamer:

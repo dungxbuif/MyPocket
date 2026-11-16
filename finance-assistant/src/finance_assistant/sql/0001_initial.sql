@@ -67,6 +67,12 @@ CREATE TABLE IF NOT EXISTS memories (
 );
 CREATE INDEX IF NOT EXISTS memories_owner_active ON memories(owner_id, created_at DESC) WHERE superseded_by IS NULL;
 
+CREATE TABLE IF NOT EXISTS memory_projection_revisions (
+    owner_id text PRIMARY KEY,
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS channel_adapters (
     id uuid PRIMARY KEY,
     owner_id text NOT NULL,

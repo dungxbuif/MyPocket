@@ -15,6 +15,20 @@ def test_workspace_projection_has_memory_and_dream_provenance(tmp_path) -> None:
     assert oct((root / "USER.md").stat().st_mode & 0o777) == "0o600"
 
 
+def test_workspace_projection_skips_stale_cross_process_revision(tmp_path) -> None:
+    projector = WorkspaceProjector(tmp_path)
+    old = MemoryRecord("m1", "owner-a", "preference", "old", "owner_message", "event-1", 1.0, None, datetime.now(UTC))
+    new = MemoryRecord("m2", "owner-a", "preference", "new", "owner_message", "event-2", 1.0, None, datetime.now(UTC))
+    projector.export("owner-a", [new], revision=2)
+    projector.export("owner-a", [old], revision=1)
+
+    root = tmp_path / "workspaces"
+    root = next(root.iterdir())
+    assert "new" in (root / "USER.md").read_text()
+    assert "old" not in (root / "USER.md").read_text()
+    assert '"revision": 2' in (root / "PROJECTION.json").read_text()
+
+
 def test_project_all_rebuilds_only_authoritative_owner_workspaces(tmp_path) -> None:
     persistence = InMemoryPersistence()
     record = MemoryRecord(str(uuid.uuid4()), "owner-a", "preference", "Tóm tắt ngắn", "owner_message", "event-1", 1.0, None, datetime.now(UTC))
@@ -27,3 +41,5 @@ def test_project_all_rebuilds_only_authoritative_owner_workspaces(tmp_path) -> N
     assert len(list((tmp_path / "workspaces").iterdir())) == 2
     owner_paths = list((tmp_path / "workspaces").iterdir())
     assert all((path / "USER.md").exists() for path in owner_paths)
+    assert asyncio.run(persistence.get_memory_revision("owner-a")) == 1
+    assert asyncio.run(persistence.get_memory_revision("owner-b")) == 1

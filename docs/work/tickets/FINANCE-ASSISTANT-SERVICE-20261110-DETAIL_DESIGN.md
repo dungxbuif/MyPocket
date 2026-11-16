@@ -96,3 +96,15 @@ Architecture, auth/API reference, OpenAPI, ADR, operations/backup runbook, valid
 - Explicit memories are owner-scoped and can be recalled across channels. App and Telegram transcripts/checkpoints remain separate. Dream candidates are derived only from user messages, keep provenance, and are not auto-promoted into trusted memory.
 - PostgreSQL is authoritative. `/data/workspaces/<opaque-owner>/` contains mode-0600 atomic Markdown projections. Production backup covers both the assistant database and the external workspace volume.
 - A maintenance command can rebuild every owner projection from PostgreSQL (`python -m finance_assistant.reconcile_workspaces`). It enumerates owner IDs from authoritative tables, writes only opaque owner paths, and never imports Markdown back into the database.
+
+## Cross-process projection ordering — implementation slice 2026-11-17
+
+The remaining publication-ordering gap is closed without making Markdown
+authoritative. PostgreSQL keeps a monotonically increasing owner-scoped memory
+projection revision, incremented in the same transaction as memory or reviewed
+dream writes. Projection output includes a small revision manifest and the
+shared-volume writer takes an inter-process file lock before comparing the
+existing revision. A worker with an older revision therefore cannot overwrite a
+newer projection, while a missing or stale projection remains rebuildable from
+PostgreSQL. The revision is operational metadata only; it does not change the
+assistant API or memory trust rules.

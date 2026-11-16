@@ -56,6 +56,7 @@ async def test_postgres_survives_restart_and_isolates_owners(isolated_postgres_d
     run_id = str(uuid.uuid4())
     await persistence.put_run("owner-a", run_id, {"status": "completed"})
     await persistence.put_dream_candidate("owner-a", "candidate", ["app:main:1"])
+    assert await persistence.get_memory_revision("owner-a") == 2
 
     adapters = PostgresAdapterRepository(persistence.pool)
     adapter = ChannelAdapter(str(uuid.uuid4()), "owner-a", "telegram", "personal", "owner_a_bot", Fernet.generate_key(), "hash", "active", now)
@@ -99,6 +100,7 @@ async def test_postgres_survives_restart_and_isolates_owners(isolated_postgres_d
     assert await restarted.get_run("owner-a", run_id) == {"status": "completed"}
     assert await restarted.get_run("owner-b", run_id) is None
     assert await restarted.list_dream_candidates("owner-a") == ["candidate"]
+    assert await restarted.get_memory_revision("owner-a") == 2
     assert (await PostgresPairingRegistry(restarted.pool).resolve(42, adapter.id)).owner_id == "owner-a"
     await restarted.close()
 

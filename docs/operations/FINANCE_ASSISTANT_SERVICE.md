@@ -95,7 +95,10 @@ process-local owner lock. The new memory is inserted and only the matching
 active topic memory is superseded in the same transaction. If a
 worker is restarted during Markdown projection, regenerate the projection
 from PostgreSQL active rows; the database is the source of truth. Cross-process
-publication ordering remains a follow-up requiring a database-backed revision.
+publication ordering is guarded by the database-backed owner projection
+revision. The shared-volume writer serializes publication with an inter-process
+lock and skips a stale revision; if the manifest is missing or the volume is
+restored behind PostgreSQL, run the reconciliation command to rebuild it.
 
 Dream jobs carry a monotonic generation that increments when scheduled or
 leased. Completion and retry compare that generation before deleting or

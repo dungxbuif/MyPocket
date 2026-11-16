@@ -31,6 +31,12 @@ migration/UAT remain open.
 
 [Detail design](tickets/BANK-NOTIFICATION-IMPORT-20261117-DETAIL_DESIGN.md)
 
+Finance Assistant follow-up delivered 2026-11-17: owner memory/dream writes now
+advance a durable projection revision in PostgreSQL, and `PROJECTION.json` plus
+an inter-process lock prevents a stale worker snapshot from overwriting newer
+`USER.md`/`MEMORY.md`/`DREAMS.md`. This closes the cross-process publication
+ordering gap; production release and restore proof remain separate gates.
+
 ## Portfolio trade ↔ wallet settlement — implemented locally, in_review, 2026-11-17
 
 New portfolio trades can opt into an owner-selected non-credit VND wallet. Buy

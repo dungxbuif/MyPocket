@@ -96,7 +96,10 @@ financial-write capability or draft execution route. Do not infer shipped
 mutation support from the table.
 
 PostgreSQL is authoritative. `/data/workspaces/<sha256-derived-owner>/` contains
-atomic mode-0600 `USER.md`, `MEMORY.md` and `DREAMS.md` projections. Restore uses
+atomic mode-0600 `USER.md`, `MEMORY.md` and `DREAMS.md` projections plus a
+`PROJECTION.json` owner revision manifest. PostgreSQL stores the monotonic
+owner-scoped memory projection revision; the shared-volume writer uses an
+inter-process lock and skips stale revisions. Restore uses
 the assistant database backup plus the named workspace-volume archive. These are
 separate backup classes, so a timestamp mismatch is resolved in favor of the
 database and projections are regenerated/reconciled. The Markdown volume alone
