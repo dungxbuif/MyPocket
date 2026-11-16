@@ -80,7 +80,8 @@ Memory corrections use an owner-scoped PostgreSQL advisory lock and a
 process-local owner lock. The new memory is inserted and only the matching
 active topic memory is superseded in the same transaction. If a
 worker is restarted during Markdown projection, regenerate the projection
-from PostgreSQL active rows; the database is the source of truth.
+from PostgreSQL active rows; the database is the source of truth. Cross-process
+publication ordering remains a follow-up requiring a database-backed revision.
 
 Dream jobs carry a monotonic generation that increments when scheduled or
 leased. Completion and retry compare that generation before deleting or

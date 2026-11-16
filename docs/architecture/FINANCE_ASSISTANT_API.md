@@ -106,5 +106,7 @@ only the best overlapping memory before the workspace is projected. The
 service also serializes corrections per owner within a worker process. This
 keeps a matching correction and its supersession atomic and owner-scoped;
 live multi-connection PostgreSQL overlap remains a release validation gate.
-PostgreSQL rows remain authoritative; Markdown projection races are recoverable
-by re-running the projection from active rows.
+PostgreSQL rows remain authoritative; a crashed or manually repaired
+projection is recoverable by re-running it from active rows. Cross-process
+publication ordering remains an explicit follow-up because API and worker
+instances can hold independent snapshots.
