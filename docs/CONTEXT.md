@@ -111,8 +111,8 @@ Native iOS keeps `/api/v1/ai/advisor/*` and rich parts. Owners can add multiple
 Telegram bots and pair each adapter independently. The service is read-only for
 finance data; legacy Go action confirmation remains separate.
 
-Fresh local proof: backend 873 tests; Python 38 tests without PostgreSQL and 39
-with PostgreSQL 17; assistant Python 3.13 image build; promotion/preflight
+Fresh local proof: backend 938 tests; Python 85 tests without PostgreSQL plus 2
+PostgreSQL 17 integration tests; assistant image/build and promotion/preflight
 contract tests. Production
 is not deployed. Remaining gates: rotate the Telegram token exposed in chat,
 merge to `main`, verify protected runners/secrets/tag rules, create exactly one
