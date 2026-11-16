@@ -37,7 +37,18 @@ func NewAssistantDelegationService(repo repository.AssistantDelegationRepository
 }
 
 func (s *AssistantDelegationService) Create(ctx context.Context, ownerID string, ttl time.Duration) (AssistantDelegationCreated, error) {
+	return s.CreateScoped(ctx, ownerID, ttl, DefaultAssistantOperations)
+}
+
+// CreateScoped issues a short-lived, owner-bound credential restricted to the
+// exact HTTP operations supplied by the caller. The secret is returned once;
+// only its digest is persisted by the repository.
+func (s *AssistantDelegationService) CreateScoped(ctx context.Context, ownerID string, ttl time.Duration, operations []string) (AssistantDelegationCreated, error) {
 	if s == nil || s.Delegations == nil || strings.TrimSpace(ownerID) == "" || ttl <= 0 {
+		return AssistantDelegationCreated{}, ErrAssistantDelegationInvalid
+	}
+	allowed := normalizeDelegationOperations(operations)
+	if len(allowed) == 0 {
 		return AssistantDelegationCreated{}, ErrAssistantDelegationInvalid
 	}
 	lookupBytes, secretBytes := make([]byte, 10), make([]byte, 32)
@@ -51,11 +62,33 @@ func (s *AssistantDelegationService) Create(ctx context.Context, ownerID string,
 	secret := "mpa_" + lookup + "." + base64.RawURLEncoding.EncodeToString(secretBytes)
 	now := s.now()
 	expires := now.Add(ttl)
-	value := entity.AssistantDelegation{ID: uuid.NewString(), OwnerID: ownerID, LookupID: lookup, SecretHash: hashAssistantSecret(secret), AllowedOperations: append([]string(nil), DefaultAssistantOperations...), ExpiresAt: &expires, CreatedAt: now, UpdatedAt: now}
+	value := entity.AssistantDelegation{ID: uuid.NewString(), OwnerID: ownerID, LookupID: lookup, SecretHash: hashAssistantSecret(secret), AllowedOperations: allowed, ExpiresAt: &expires, CreatedAt: now, UpdatedAt: now}
 	if err := s.Delegations.Create(ctx, &value); err != nil {
 		return AssistantDelegationCreated{}, err
 	}
 	return AssistantDelegationCreated{Delegation: value, Secret: secret}, nil
+}
+
+func normalizeDelegationOperations(operations []string) []string {
+	seen := make(map[string]struct{}, len(operations))
+	result := make([]string, 0, len(operations))
+	for _, operation := range operations {
+		value := strings.TrimSpace(operation)
+		if value == "" {
+			continue
+		}
+		parts := strings.SplitN(value, " ", 2)
+		if len(parts) != 2 || strings.TrimSpace(parts[1]) == "" {
+			continue
+		}
+		canonical := strings.ToUpper(strings.TrimSpace(parts[0])) + " " + strings.TrimSpace(parts[1])
+		if _, exists := seen[canonical]; exists {
+			continue
+		}
+		seen[canonical] = struct{}{}
+		result = append(result, canonical)
+	}
+	return result
 }
 
 func (s *AssistantDelegationService) Authenticate(ctx context.Context, secret, method, path string) (Principal, error) {
@@ -87,6 +120,39 @@ func (s *AssistantDelegationService) Authenticate(ctx context.Context, secret, m
 
 func (s *AssistantDelegationService) Revoke(ctx context.Context, ownerID, id string) error {
 	return s.Delegations.Revoke(ctx, ownerID, id, s.now())
+}
+
+// RevokeScoped revokes only a delegation carrying the requested operation.
+// Device credentials share the delegation table with assistant credentials,
+// so owner plus ID alone is not sufficient to identify this purpose.
+func (s *AssistantDelegationService) RevokeScoped(ctx context.Context, ownerID, id, operation string) error {
+	if s == nil || s.Delegations == nil || strings.TrimSpace(ownerID) == "" || strings.TrimSpace(id) == "" {
+		return ErrAssistantDelegationInvalid
+	}
+	if _, err := uuid.Parse(id); err != nil {
+		return repository.ErrNotFound
+	}
+	value, err := s.Delegations.FindByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if value == nil || value.OwnerID != ownerID || !containsDelegationOperation(value.AllowedOperations, operation) {
+		return repository.ErrNotFound
+	}
+	return s.Delegations.Revoke(ctx, ownerID, id, s.now())
+}
+
+func containsDelegationOperation(operations []string, wanted string) bool {
+	canonical := normalizeDelegationOperations([]string{wanted})
+	if len(canonical) != 1 {
+		return false
+	}
+	for _, operation := range operations {
+		if operation == canonical[0] {
+			return true
+		}
+	}
+	return false
 }
 func (s *AssistantDelegationService) now() time.Time {
 	if s.Now != nil {

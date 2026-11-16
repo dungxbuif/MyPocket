@@ -10,12 +10,32 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/mypocket/backend/internal/entity"
 	"github.com/mypocket/backend/internal/repository"
+	"github.com/mypocket/backend/internal/usecase"
 	"gorm.io/gorm"
 )
 
 type BankNotificationImportHandler struct {
 	Imports          repository.BankNotificationImportRepository
+	Delegations      *usecase.AssistantDelegationService
 	AutomaticEnabled bool
+}
+
+type bankNotificationDeviceAuthorityInput struct {
+	TTLSeconds int `json:"ttl_seconds"`
+}
+
+type bankNotificationDeviceAuthorityOutput struct {
+	ID                string     `json:"id"`
+	Secret            string     `json:"secret"`
+	AllowedOperations []string   `json:"allowed_operations"`
+	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
+}
+
+const bankNotificationDeviceAuthorityOperation = "POST /api/v1/notification-imports"
+
+func sessionOwner(c *gin.Context) (string, bool) {
+	principal, ok := advisorPrincipalFromContext(c)
+	return principal.OwnerID, ok && principal.CredentialKind == "session" && strings.TrimSpace(principal.OwnerID) != ""
 }
 
 type bankNotificationImportInput struct {
@@ -48,6 +68,8 @@ type bankNotificationMappingInput struct {
 func (r *Router) RegisterBankNotificationImportRoutes(h *BankNotificationImportHandler) {
 	g := r.Engine.Group("/api/v1/notification-imports")
 	g.Use(r.AuthMiddleware.RequireAuth)
+	g.POST("/device-authority", h.CreateDeviceAuthority)
+	g.DELETE("/device-authority/:id", h.RevokeDeviceAuthority)
 	g.GET("/mappings", h.ListMappings)
 	g.POST("/mappings", h.UpsertMapping)
 	g.DELETE("/mappings/:id", h.DeleteMapping)
@@ -55,6 +77,77 @@ func (r *Router) RegisterBankNotificationImportRoutes(h *BankNotificationImportH
 	g.POST("", h.Submit)
 	g.POST("/:id/approve", h.Approve)
 	g.POST("/:id/reject", h.Reject)
+}
+
+// CreateDeviceAuthority godoc
+// @Summary Issue a separately revocable device credential for notification ingestion
+// @Tags NotificationImports
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body bankNotificationDeviceAuthorityInput false "Optional bounded TTL"
+// @Success 201 {object} bankNotificationDeviceAuthorityOutput
+// @Failure 400 {object} Problem
+// @Router /api/v1/notification-imports/device-authority [post]
+func (h *BankNotificationImportHandler) CreateDeviceAuthority(c *gin.Context) {
+	owner, ok := sessionOwner(c)
+	if !ok || h == nil || h.Delegations == nil {
+		Fail(c, http.StatusUnauthorized, Problem{Code: problemCodeAuthRequired, Title: problemTitleUnauthorized, Detail: "chưa đăng nhập"})
+		return
+	}
+	var input bankNotificationDeviceAuthorityInput
+	if c.Request.ContentLength != 0 && c.ShouldBindJSON(&input) != nil {
+		Fail(c, http.StatusBadRequest, Problem{Code: "BANK_NOTIFICATION_AUTHORITY_INVALID", Title: problemTitleBadRequest, Detail: "thời hạn quyền nhập không hợp lệ"})
+		return
+	}
+	const (
+		defaultAuthorityTTL = 30 * 24 * time.Hour
+		maxAuthorityTTL     = 90 * 24 * time.Hour
+	)
+	ttl := defaultAuthorityTTL
+	if input.TTLSeconds != 0 {
+		if input.TTLSeconds < int(time.Hour/time.Second) || input.TTLSeconds > int(maxAuthorityTTL/time.Second) {
+			if input.TTLSeconds > int(maxAuthorityTTL/time.Second) {
+				Fail(c, http.StatusBadRequest, Problem{Code: "BANK_NOTIFICATION_AUTHORITY_INVALID", Title: problemTitleBadRequest, Detail: "thời hạn tối đa là 90 ngày"})
+				return
+			}
+			Fail(c, http.StatusBadRequest, Problem{Code: "BANK_NOTIFICATION_AUTHORITY_INVALID", Title: problemTitleBadRequest, Detail: "thời hạn tối thiểu là 1 giờ"})
+			return
+		}
+		ttl = time.Duration(input.TTLSeconds) * time.Second
+	}
+	created, err := h.Delegations.CreateScoped(c.Request.Context(), owner, ttl, []string{bankNotificationDeviceAuthorityOperation})
+	if err != nil {
+		Fail(c, http.StatusInternalServerError, Problem{Code: "BANK_NOTIFICATION_AUTHORITY_CREATE_FAILED", Title: problemTitleInternalServer, Detail: "không thể cấp quyền nhập thông báo"})
+		return
+	}
+	Created(c, bankNotificationDeviceAuthorityOutput{ID: created.Delegation.ID, Secret: created.Secret, AllowedOperations: created.Delegation.AllowedOperations, ExpiresAt: created.Delegation.ExpiresAt})
+}
+
+// RevokeDeviceAuthority godoc
+// @Summary Revoke a notification-ingestion device credential
+// @Tags NotificationImports
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Device authority ID"
+// @Success 204
+// @Failure 404 {object} Problem
+// @Router /api/v1/notification-imports/device-authority/{id} [delete]
+func (h *BankNotificationImportHandler) RevokeDeviceAuthority(c *gin.Context) {
+	owner, ok := sessionOwner(c)
+	if !ok || h == nil || h.Delegations == nil {
+		Fail(c, http.StatusUnauthorized, Problem{Code: problemCodeAuthRequired, Title: problemTitleUnauthorized, Detail: "chưa đăng nhập"})
+		return
+	}
+	if err := h.Delegations.RevokeScoped(c.Request.Context(), owner, c.Param("id"), bankNotificationDeviceAuthorityOperation); err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			Fail(c, http.StatusNotFound, Problem{Code: "BANK_NOTIFICATION_AUTHORITY_NOT_FOUND", Title: problemTitleNotFound, Detail: "không tìm thấy quyền nhập"})
+			return
+		}
+		Fail(c, http.StatusInternalServerError, Problem{Code: "BANK_NOTIFICATION_AUTHORITY_REVOKE_FAILED", Title: problemTitleInternalServer, Detail: "không thể thu hồi quyền nhập"})
+		return
+	}
+	NoContent(c)
 }
 
 // SubmitBankNotificationImport godoc

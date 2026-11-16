@@ -55,6 +55,7 @@ final class APIClient: @unchecked Sendable {
         } catch APIError.unauthorized {
             guard case .session = request.auth else { throw APIError.unauthorized }
             try validateExpectedOwner(request)
+            try validateExpectedSessionOwner(request)
             let refreshed = try await refreshCoordinator.refreshIfNeeded()
             return try await executeEnvelope(request, requestID: requestID, sessionOverride: refreshed)
         }
@@ -148,6 +149,7 @@ final class APIClient: @unchecked Sendable {
         sessionOverride: AccessSession?
     ) async throws -> APIEnvelope<Response> {
         try validateExpectedOwner(request)
+        try validateExpectedSessionOwner(request)
         let url = try makeURL(path: request.path)
         var urlRequest = URLRequest(url: url)
         if let timeoutInterval = request.timeoutInterval {
@@ -183,6 +185,7 @@ final class APIClient: @unchecked Sendable {
 #endif
             let (data, response) = try await transport.data(for: urlRequest)
             try validateExpectedOwner(request)
+            try validateExpectedSessionOwner(request)
             guard let http = response as? HTTPURLResponse else {
                 throw APIError.transport("Phản hồi không hợp lệ")
             }
@@ -224,6 +227,11 @@ final class APIClient: @unchecked Sendable {
     private func validateExpectedOwner<Response>(_ request: APIRequest<Response>) throws {
         guard let owner = request.expectedOwnerID else { return }
         guard case .session = request.auth, !owner.isEmpty, sessionStore.load()?.user.id == owner else { throw APIError.accountMismatch }
+    }
+
+    private func validateExpectedSessionOwner<Response>(_ request: APIRequest<Response>) throws {
+        guard let owner = request.expectedSessionOwnerID else { return }
+        guard !owner.isEmpty, sessionStore.load()?.user.id == owner else { throw APIError.accountMismatch }
     }
 
     private func makeURL(path: String) throws -> URL {

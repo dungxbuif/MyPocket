@@ -57,6 +57,28 @@ final class FinanceModelTests: XCTestCase {
         XCTAssertLessThanOrEqual(first.count, 128)
     }
 
+    func testBankNotificationDeviceAuthorityIsOwnerBoundInKeychain() throws {
+        let store = BankNotificationImportAuthorityStore(service: "com.mypocket.tests", account: UUID().uuidString)
+        defer { store.clear() }
+        let authority = BankNotificationDeviceAuthorityModel(id: "authority-1", secret: "mpa_lookup.secret", allowedOperations: ["POST /api/v1/notification-imports"], expiresAt: "2099-01-01T00:00:00Z")
+        try store.save(authority, ownerID: "owner-a")
+        XCTAssertEqual(store.load(ownerID: "owner-a")?.id, "authority-1")
+        XCTAssertNil(store.load(ownerID: "owner-b"), "An account switch must not reuse another owner's authority")
+        XCTAssertEqual(store.load()?.secret, authority.secret)
+        store.clear(matchingAuthorityID: "replacement")
+        XCTAssertEqual(store.load()?.id, authority.id)
+        store.clear(matchingAuthorityID: authority.id)
+        XCTAssertNil(store.load())
+    }
+
+    func testBankNotificationDeviceAuthorityExpiresWithFractionalRFC3339() throws {
+        let store = BankNotificationImportAuthorityStore(service: "com.mypocket.tests", account: UUID().uuidString)
+        defer { store.clear() }
+        let authority = BankNotificationDeviceAuthorityModel(id: "authority-expired", secret: "mpa_lookup.expired", allowedOperations: ["POST /api/v1/notification-imports"], expiresAt: "2026-11-17T00:00:00.123Z")
+        try store.save(authority, ownerID: "owner-a")
+        XCTAssertNil(store.load(ownerID: "owner-a", now: Date(timeIntervalSince1970: 1_794_873_601)), "Fractional server expiry must be enforced locally")
+    }
+
     func testObligationRepaymentCandidatesMatchDirectionAndExcludeSpecialRows() {
         let borrowed = ObligationModel(id: "borrowed", ownerID: "owner", direction: "borrowed", principalAmount: 1_000, counterparty: "A", dueOn: "2026-12-31", note: nil, version: 1, archivedAt: nil, repaidAmount: 0, remainingAmount: 1_000)
         let lent = ObligationModel(id: "lent", ownerID: "owner", direction: "lent", principalAmount: 1_000, counterparty: "B", dueOn: "2026-12-31", note: nil, version: 1, archivedAt: nil, repaidAmount: 0, remainingAmount: 1_000)

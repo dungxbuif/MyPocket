@@ -3658,6 +3658,85 @@
                 }
             }
         },
+        "/api/v1/notification-imports/device-authority": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "NotificationImports"
+                ],
+                "summary": "Issue a separately revocable device credential for notification ingestion",
+                "parameters": [
+                    {
+                        "description": "Optional bounded TTL",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.bankNotificationDeviceAuthorityInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.bankNotificationDeviceAuthorityOutput"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/notification-imports/device-authority/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "NotificationImports"
+                ],
+                "summary": "Revoke a notification-ingestion device credential",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Device authority ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/notification-imports/mappings": {
             "get": {
                 "security": [
@@ -9279,6 +9358,34 @@
                     "type": "boolean"
                 },
                 "wallet_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "httpapi.bankNotificationDeviceAuthorityInput": {
+            "type": "object",
+            "properties": {
+                "ttl_seconds": {
+                    "type": "integer"
+                }
+            }
+        },
+        "httpapi.bankNotificationDeviceAuthorityOutput": {
+            "type": "object",
+            "properties": {
+                "allowed_operations": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "secret": {
                     "type": "string"
                 }
             }

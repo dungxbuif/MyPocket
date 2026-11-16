@@ -1739,6 +1739,24 @@ definitions:
       wallet_id:
         type: string
     type: object
+  httpapi.bankNotificationDeviceAuthorityInput:
+    properties:
+      ttl_seconds:
+        type: integer
+    type: object
+  httpapi.bankNotificationDeviceAuthorityOutput:
+    properties:
+      allowed_operations:
+        items:
+          type: string
+        type: array
+      expires_at:
+        type: string
+      id:
+        type: string
+      secret:
+        type: string
+    type: object
   httpapi.bankNotificationImportInput:
     properties:
       account_identifier:
@@ -4755,6 +4773,54 @@ paths:
       security:
       - BearerAuth: []
       summary: Reject a pending bank notification without changing the ledger
+      tags:
+      - NotificationImports
+  /api/v1/notification-imports/device-authority:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Optional bounded TTL
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/httpapi.bankNotificationDeviceAuthorityInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/httpapi.bankNotificationDeviceAuthorityOutput'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Issue a separately revocable device credential for notification ingestion
+      tags:
+      - NotificationImports
+  /api/v1/notification-imports/device-authority/{id}:
+    delete:
+      parameters:
+      - description: Device authority ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Revoke a notification-ingestion device credential
       tags:
       - NotificationImports
   /api/v1/notification-imports/mappings:

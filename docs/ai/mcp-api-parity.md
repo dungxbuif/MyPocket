@@ -38,10 +38,13 @@ domain-qualified `name`, a description containing its canonical `METHOD /path`,
 and an `inputSchema` with a closed object (`additionalProperties: false`). Path
 parameters are required fields; handler business validation still applies.
 The current tested inventory is 129 named tools covering every authenticated
-owner operation, with 19 excluded credential-establishment, public,
-service-token, and MCP transport method/path entries. Owner operations cannot be
-excluded merely because a client is an agent. New owner routes must update the
-catalog; route parity tests fail on unclassified growth.
+owner operation, with 21 excluded credential-establishment, public, or
+security-sensitive operations. Device notification authority issuance and
+revocation are deliberately excluded because an agent must never mint or
+revoke a device credential. No owner business route is excluded merely because
+a client is an agent. New owner routes must update the service-token, MCP
+transport method/path entries, and catalog; route parity tests fail on
+unclassified growth.
 
 This JSON locator is consumed by the documentation contract tests. Exclusions
 are route classifications, not permission scopes:
@@ -74,12 +77,16 @@ are route classifications, not permission scopes:
     "DELETE /api/v1/mcp",
     "GET /api/v1/docs/{any}",
     "GET /docs",
-    "GET /docs/"
+    "GET /docs/",
+    "POST /api/v1/notification-imports/device-authority",
+    "DELETE /api/v1/notification-imports/device-authority/{id}"
   ]
 }
 ```
 
 Login/refresh/device-login/Google exchange establish credentials outside MCP.
+Notification device-authority issuance and revocation are also outside MCP so
+an agent cannot mint or revoke a background-ingestion credential.
 The `/agent/*` and `/internal/*` feedback routes require their dedicated service
 token and are never granted by user credentials. Health, changelog and docs are
 public surfaces; the MCP endpoint itself never becomes a recursive tool.

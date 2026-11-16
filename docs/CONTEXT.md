@@ -19,7 +19,7 @@ shared_fields:
   - active_phase
   - active_ticket
   - active_bug
-updated: 2026-11-12
+updated: 2026-11-17
 ---
 
 ## Travel event wallet scope — implemented locally, 2026-11-17
@@ -32,7 +32,7 @@ rows. Ordinary transaction auto-linking requires exactly one eligible event,
 and explicit wallet mismatches are rejected before writes. New native entries
 remain local-first and do not perform a blocking lookup before offline
 queueing; they use the last owner-scoped cache and freeze the result with
-`auto_link_travel=false`, while replay preserves that choice. Backend 929 tests
+`auto_link_travel=false`, while replay preserves that choice. Backend 932 tests
 and the full native test target pass;
 production release/UAT remains pending.
 
@@ -43,8 +43,10 @@ The native transaction card now exposes the restored three-way choice
 direction, principal, counterparty, due date and note, then calls the existing
 owner-scoped obligations API without creating or changing a wallet transaction.
 The bank-notification App Intent now sends review-first payloads with a
-deterministic retry identity; it carries no credential and Apple Pay remains
-out of scope. Full backend and native simulator suites pass. Physical
+deterministic retry identity and can use a separately revocable, ingestion-only
+Keychain authority for supported background execution; it carries no
+credential in the shortcut and Apple Pay remains out of scope. Full backend
+and native simulator suites pass. Physical
 notification delivery, locked-device support, revocation/account-switch UAT,
 and automatic-mode rollout remain open gates. Travel wallet scope and
 investment settlement links are implemented locally and tracked separately.

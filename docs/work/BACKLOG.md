@@ -23,7 +23,9 @@ updated: 2026-11-17
 Added owner-scoped notification inbox/mapping tables (`000058`), conservative
 review/automatic state transitions, idempotent ledger creation, authenticated
 REST/OpenAPI/MCP routes, and an iOS App Intent/Shortcut action with a
-deterministic retry identity. Apple Pay is out of scope. Device notification
+deterministic retry identity. A separately revocable ingestion-only device
+authority is issued/revoked from the native bank-import screen and stored in
+the device Keychain. Apple Pay is out of scope. Device notification
 payload/locked execution, physical revoke/account-switch UAT, and production
 migration/UAT remain open.
 

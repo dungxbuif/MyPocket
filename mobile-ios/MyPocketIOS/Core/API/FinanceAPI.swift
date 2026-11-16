@@ -56,8 +56,17 @@ final class FinanceAPI: @unchecked Sendable {
         let _: EmptyResponse = try await client.send(APIRequest(path: "/notifications/\(id)/read", method: .post))
     }
 
-    func submitBankNotificationImport(_ input: BankNotificationImportInputModel, idempotencyKey: String) async throws -> BankNotificationImportModel {
-        try await client.send(APIRequest(path: "/notification-imports", method: .post, body: try body(input), idempotencyKey: idempotencyKey))
+    func createBankNotificationDeviceAuthority(ttlSeconds: Int = 30 * 24 * 60 * 60, expectedOwnerID: String? = nil) async throws -> BankNotificationDeviceAuthorityModel {
+        struct Input: Encodable { let ttlSeconds: Int }
+        return try await client.send(APIRequest(path: "/notification-imports/device-authority", method: .post, body: try body(Input(ttlSeconds: ttlSeconds)), expectedOwnerID: expectedOwnerID))
+    }
+
+    func revokeBankNotificationDeviceAuthority(id: String, expectedOwnerID: String? = nil) async throws {
+        let _: EmptyResponse = try await client.send(APIRequest(path: "/notification-imports/device-authority/\(id)", method: .delete, expectedOwnerID: expectedOwnerID))
+    }
+
+    func submitBankNotificationImport(_ input: BankNotificationImportInputModel, idempotencyKey: String, auth: APIAuth = .session, expectedOwnerID: String? = nil, expectedSessionOwnerID: String? = nil) async throws -> BankNotificationImportModel {
+        try await client.send(APIRequest(path: "/notification-imports", method: .post, body: try body(input), auth: auth, idempotencyKey: idempotencyKey, expectedOwnerID: expectedOwnerID, expectedSessionOwnerID: expectedSessionOwnerID))
     }
 
     func bankNotificationImports(limit: Int = 50) async throws -> [BankNotificationImportModel] {

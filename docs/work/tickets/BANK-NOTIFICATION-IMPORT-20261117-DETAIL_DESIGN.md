@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: BANK-NOTIFICATION-IMPORT-20261117
-status: implemented_local_device_gate_open
+status: implemented_local_device_authority_uat_open
 owner: shared
 updated: 2026-11-17
 ---
@@ -39,23 +39,36 @@ credential.
 - The native App Intent derives `request_id` and `Idempotency-Key` from the
   normalized source application, account identifier and notification text, so
   retrying after a lost response reuses the original import identity.
+- A signed-in session owner may issue a separately revocable, ingestion-only
+  `mpa_` authority through `POST /api/v1/notification-imports/device-authority`.
+  Its only
+  allowed operation is `POST /api/v1/notification-imports`; the secret is
+  returned once, stored in the device Keychain, and can be revoked through
+  `DELETE /api/v1/notification-imports/device-authority/{id}`. The authority
+  expires after the configured bounded TTL (default 30 days, maximum 90 days).
 
 ## Security and retention
 
 Every query and foreign key is owner-scoped. The source body is capped at 4096
 characters and expires after 30 days; the worker clears the raw body while
 retaining a minimal audit row and source hash for duplicate detection. The
-Shortcut must rely on the signed-in app session; no JWT, API key, or bot secret
-is exported to Shortcuts. The account identifier is treated as masked metadata,
-not as an authentication factor.
+Shortcut never contains a JWT, API key, or bot secret. When the owner has
+enabled background ingestion, the App Intent uses the separately scoped
+authority from the device Keychain; otherwise it falls back to the signed-in
+app session for foreground/review-first use. User API keys and MCP cannot issue
+or revoke this authority. The account identifier is treated as masked metadata,
+not as an authentication factor. Logout clears the local authority and
+best-effort revokes it server-side before another account can use the device.
+Delayed issue responses are discarded after an account switch, and stale
+failures can clear only the matching authority ID.
 
 ## Verification and remaining gate
 
-Parser unit tests, backend route/OpenAPI/MCP parity, migration checks, backend
-full suite (929 tests), and the full iOS `MyPocketIOSTests` target pass locally.
-The native owner-bound request/session tests also prove that an in-flight
-request cannot be accepted after an account switch, and logout clears the
-persisted session before a new account can use the Shortcut. A real device still
+Parser unit tests, backend route/OpenAPI/MCP parity, migration checks, device
+authority issue/revoke tests, backend full suite, and the full iOS
+`MyPocketIOSTests` target pass locally.
+The native owner-bound storage/transport tests cover owner filtering, lifecycle
+guards and session-owner assertions; a real device still
 must verify notification payload delivery, locked-device execution, minimum OS
 behavior, clean-install sign-in, and revocation/account-switch isolation
 before enabling automatic mode in production.

@@ -145,7 +145,7 @@ func main() {
 		Notifications: repo.NewNotificationPostgresRepository(database),
 		PushTokens:    usecase.NewPushTokenInteractor(repo.NewPushTokenPostgresRepository(database)),
 	}
-	handlers.BankNotificationImport = &httpapi.BankNotificationImportHandler{Imports: repo.NewBankNotificationPostgresRepository(database), AutomaticEnabled: cfg.BankNotificationAutomaticEnabled}
+	handlers.BankNotificationImport = &httpapi.BankNotificationImportHandler{Imports: repo.NewBankNotificationPostgresRepository(database), Delegations: assistantDelegations, AutomaticEnabled: cfg.BankNotificationAutomaticEnabled}
 	handlers.APIKey = &httpapi.APIKeyHandler{Service: apiKeyService}
 	budgetRepository := repo.NewBudgetPostgresRepository(database)
 	budgetSeriesRepository := repo.NewBudgetSeriesPostgresRepository(database)

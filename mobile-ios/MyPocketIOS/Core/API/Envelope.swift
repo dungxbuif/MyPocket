@@ -69,6 +69,7 @@ struct APIRequest<Response: Decodable & Sendable>: Sendable {
     let auth: APIAuth
     let idempotencyKey: String?
     let expectedOwnerID: String?
+    let expectedSessionOwnerID: String?
     let timeoutInterval: TimeInterval?
 
     init(
@@ -78,6 +79,7 @@ struct APIRequest<Response: Decodable & Sendable>: Sendable {
         auth: APIAuth = .session,
         idempotencyKey: String? = nil,
         expectedOwnerID: String? = nil,
+        expectedSessionOwnerID: String? = nil,
         timeoutInterval: TimeInterval? = nil
     ) {
         self.path = path
@@ -86,6 +88,7 @@ struct APIRequest<Response: Decodable & Sendable>: Sendable {
         self.auth = auth
         self.idempotencyKey = idempotencyKey
         self.expectedOwnerID = expectedOwnerID
+        self.expectedSessionOwnerID = expectedSessionOwnerID
         self.timeoutInterval = timeoutInterval
     }
 }

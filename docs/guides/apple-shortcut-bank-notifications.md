@@ -15,6 +15,18 @@ bot token; nó chạy bằng phiên đăng nhập đã lưu trong MyPocket.
 4. Tắt hỏi trước khi chạy nếu bạn đã kiểm tra bộ lọc ứng dụng và muốn nhận tự
    động. Apple Pay không nằm trong luồng này.
 
+## Bật nhập nền có thể thu hồi
+
+Trong MyPocket → Mở rộng → Thông báo ngân hàng, bấm **Bật quyền nhập nền**.
+MyPocket cấp một quyền `mpa_` chỉ được phép gửi thông báo vào inbox, lưu secret
+trong Keychain của thiết bị và không đưa secret vào file shortcut. Quyền mặc
+định hết hạn sau 30 ngày (tối đa 90 ngày); bấm **Thu hồi quyền nhập nền** để
+vô hiệu hóa ngay. Chỉ phiên đăng nhập hiện tại mới được phép cấp/thu hồi quyền;
+user API key và MCP không thể làm việc này. Đăng xuất cũng xóa quyền cục bộ và
+best-effort thu hồi trên server. Nếu chưa bật quyền này, shortcut chỉ dùng
+được phiên app đang đăng nhập (không tự mở app); hãy mở MyPocket trước khi
+chạy trong trường hợp thiết bị chưa có quyền nền.
+
 Mỗi payload chuẩn hóa tạo một `request_id` và `Idempotency-Key` ổn định. Nếu
 mạng mất sau khi server đã ghi, lần retry dùng lại đúng identity; server vẫn
 nhận diện replay theo owner và source hash, không tạo thêm ledger row. Nội dung không đọc được chắc chắn sẽ vào trạng thái

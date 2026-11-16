@@ -33,21 +33,24 @@ final class AuthViewModel: ObservableObject {
     @Published var isBusy = false
     @Published var biometricEnabled = false
     @Published private(set) var rememberedDevice: DeviceSignInMetadata?
+    @Published private(set) var authorityLifecycleID = UUID()
 
     private let store: SessionStore
     private let deviceStore: DeviceSignInStore
     private let preferences: UserDefaults
+    private let bankImportAuthorityStore: BankNotificationImportAuthorityStore
     let financeAPI: FinanceAPI
     let financialCache: FinancialSnapshotCache?
     let financialQueue: FinancialMutationQueue?
     private let biometricPreferenceKey = "mypocket.biometric.enabled"
 
-    init(store: SessionStore? = nil, apiClient: APIClient? = nil, deviceStore: DeviceSignInStore? = nil, preferences: UserDefaults = .standard, financialCache: FinancialSnapshotCache? = nil, financialQueue: FinancialMutationQueue? = nil) {
+    init(store: SessionStore? = nil, apiClient: APIClient? = nil, deviceStore: DeviceSignInStore? = nil, preferences: UserDefaults = .standard, financialCache: FinancialSnapshotCache? = nil, financialQueue: FinancialMutationQueue? = nil, bankImportAuthorityStore: BankNotificationImportAuthorityStore = BankNotificationImportAuthorityStore()) {
         let resolvedStore = store ?? Self.makeDefaultStore()
         self.store = resolvedStore
         let resolvedDeviceStore = deviceStore ?? KeychainDeviceSignInStore(defaults: preferences)
         self.deviceStore = resolvedDeviceStore
         self.preferences = preferences
+        self.bankImportAuthorityStore = bankImportAuthorityStore
         self.rememberedDevice = resolvedDeviceStore.metadata
         let resolvedAPI = apiClient ?? APIClient(sessionStore: resolvedStore)
         self.financeAPI = FinanceAPI(client: resolvedAPI)
@@ -157,6 +160,8 @@ final class AuthViewModel: ObservableObject {
 
     private func expireSession() {
         store.clear()
+        bankImportAuthorityStore.clear()
+        authorityLifecycleID = UUID()
         biometricEnabled = canSignInWithBiometrics
         preferences.set(biometricEnabled, forKey: biometricPreferenceKey)
         phase = .unauthenticated
@@ -174,10 +179,14 @@ final class AuthViewModel: ObservableObject {
         defer { isBusy = false }
         do {
             let output = try await financeAPI.login(email: normalizedEmail, password: password)
+            if bankImportAuthorityStore.storedOwnerID() != output.user.id {
+                bankImportAuthorityStore.clear()
+            }
             if let rememberedDevice, rememberedDevice.ownerID != output.user.id {
                 clearDeviceEnrollment()
             }
             try store.save(output.session)
+            authorityLifecycleID = UUID()
             phase = .authenticated(output.session)
         } catch APIError.unauthorized {
             errorMessage = "Email hoặc mật khẩu không đúng."
@@ -192,6 +201,7 @@ final class AuthViewModel: ObservableObject {
         guard !isBusy else { return }
         isBusy = true
         errorMessage = nil
+        authorityLifecycleID = UUID()
         defer { isBusy = false }
         do {
             try await endCurrentSession()
@@ -202,11 +212,18 @@ final class AuthViewModel: ObservableObject {
 
     private func endCurrentSession() async throws {
         if let session = store.load() {
+            if let authority = bankImportAuthorityStore.load(ownerID: session.user.id) {
+                // Remove local access before the network call so an account
+                // switch cannot reuse this owner's authority during an outage.
+                bankImportAuthorityStore.clear()
+                try? await financeAPI.revokeBankNotificationDeviceAuthority(id: authority.id, expectedOwnerID: session.user.id)
+            }
             await PushNotificationCoordinator.shared.revoke(api: financeAPI)
             do { try await financeAPI.logout(refreshToken: session.refreshToken) }
             catch APIError.unauthorized { /* Session has already been revoked. */ }
         }
         store.clear()
+        bankImportAuthorityStore.clear()
         phase = .unauthenticated
         biometricEnabled = canSignInWithBiometrics
         preferences.set(biometricEnabled, forKey: biometricPreferenceKey)
@@ -224,6 +241,7 @@ final class AuthViewModel: ObservableObject {
             let output = try await financeAPI.loginWithDevice(id: credential.id, secret: credential.secret)
             guard output.user.id == credential.ownerID else { throw APIError.unauthorized }
             try store.save(output.session)
+            authorityLifecycleID = UUID()
             biometricEnabled = true
             preferences.set(true, forKey: biometricPreferenceKey)
             phase = .authenticated(output.session)

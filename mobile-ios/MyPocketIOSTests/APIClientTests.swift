@@ -36,6 +36,26 @@ private func captureHTTPStandardOutput(_ action: () async throws -> Void) async 
 }
 
 final class APIClientTests: XCTestCase {
+    func testBankNotificationDeviceAuthorityUsesScopedBearerAndStableImportPayload() async throws {
+        let transport = BankNotificationAuthorityTransport()
+        let sessions = TestSessionStore(session: testSession)
+        let api = FinanceAPI(client: APIClient(baseURL: URL(string: "https://example.test/api/v1")!, transport: transport, sessionStore: sessions))
+        let authority = try await api.createBankNotificationDeviceAuthority(ttlSeconds: 3600)
+        XCTAssertEqual(authority.id, "authority-1")
+        let input = BankNotificationImportInputModel(requestID: "shortcut-1", sourceApplication: "VCB", accountIdentifier: "03****37", notificationText: "-65,000 đ")
+        _ = try await api.submitBankNotificationImport(input, idempotencyKey: "shortcut-1", auth: .apiKey(authority.secret), expectedSessionOwnerID: testSession.user.id)
+        let requests = await transport.requests
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(requests[0].url?.path, "/api/v1/notification-imports/device-authority")
+        XCTAssertEqual(requests[0].value(forHTTPHeaderField: "Authorization"), "Bearer access")
+        XCTAssertEqual(requests[1].url?.path, "/api/v1/notification-imports")
+        XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Authorization"), "Bearer mpa_lookup.secret")
+        XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Idempotency-Key"), "shortcut-1")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(requests[1].httpBody)) as? [String: Any])
+        XCTAssertEqual(body["request_id"] as? String, "shortcut-1")
+        XCTAssertEqual(body["source_application"] as? String, "VCB")
+    }
+
     func testSavingsAndBudgetReportsPreserveServerScopeAndPagination() async throws {
         let page = #"{"data":{"items":[],"total":125,"limit":50,"offset":50,"month":"2026-10","timezone":"Asia/Ho_Chi_Minh","as_of":"2026-10-16T12:00:00Z"}}"#
         let transport = SavingsBudgetContractTransport(payload: page)
@@ -1056,6 +1076,21 @@ final class APIClientTests: XCTestCase {
         let data = ScreenSnapshot.pngData(for: image)
         XCTAssertNotNil(data)
         XCTAssertLessThanOrEqual(data?.count ?? Int.max, 1 << 20)
+    }
+}
+
+private actor BankNotificationAuthorityTransport: HTTPTransport {
+    private(set) var requests: [URLRequest] = []
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        requests.append(request)
+        let payload: String
+        if request.url?.path.hasSuffix("/device-authority") == true {
+            payload = #"{"data":{"id":"authority-1","secret":"mpa_lookup.secret","allowed_operations":["POST /api/v1/notification-imports"],"expires_at":"2099-01-01T00:00:00Z"},"meta":null}"#
+        } else {
+            payload = #"{"data":{"id":"import-1","request_id":"shortcut-1","source_application":"VCB","account_identifier":"03****37","mode":"review","status":"pending_review","type":"expense","amount":65000,"occurred_at":"2026-11-17T00:00:00Z","wallet_id":null,"category_id":null,"transaction_id":null,"included_in_reports":true,"review_reason":"review","created_at":"2026-11-17T00:00:00Z","updated_at":"2026-11-17T00:00:00Z","expires_at":"2026-12-17T00:00:00Z"},"meta":null}"#
+        }
+        return (Data(payload.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
 }
 

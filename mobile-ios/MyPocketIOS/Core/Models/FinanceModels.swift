@@ -285,6 +285,13 @@ struct BankNotificationImportInputModel: Codable, Sendable {
     }
 }
 
+struct BankNotificationDeviceAuthorityModel: Codable, Equatable, Sendable {
+    let id: String
+    let secret: String
+    let allowedOperations: [String]
+    let expiresAt: String?
+}
+
 struct BankNotificationImportModel: Codable, Identifiable, Equatable, Sendable {
     let id: String
     let requestID: String

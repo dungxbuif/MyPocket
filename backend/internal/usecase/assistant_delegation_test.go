@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -64,5 +65,43 @@ func TestAssistantDelegationIsOwnerBoundScopedAndRevocable(t *testing.T) {
 	}
 	if _, err := service.Authenticate(context.Background(), created.Secret, "GET", "/api/v1/wallets"); err == nil {
 		t.Fatal("revoked credential accepted")
+	}
+}
+
+func TestAssistantDelegationCreateScopedNormalizesAndRestrictsOperations(t *testing.T) {
+	repo := &assistantDelegationRepoStub{}
+	service := NewAssistantDelegationService(repo)
+	service.Now = func() time.Time { return time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC) }
+	created, err := service.CreateScoped(context.Background(), "owner-a", 24*time.Hour, []string{
+		"post /api/v1/notification-imports",
+		" POST /api/v1/notification-imports ",
+		"GET",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(created.Delegation.AllowedOperations) != 1 || created.Delegation.AllowedOperations[0] != "POST /api/v1/notification-imports" {
+		t.Fatalf("unexpected scoped operations: %#v", created.Delegation.AllowedOperations)
+	}
+	if _, err := service.Authenticate(context.Background(), created.Secret, "POST", "/api/v1/notification-imports"); err != nil {
+		t.Fatalf("scoped import operation rejected: %v", err)
+	}
+	if _, err := service.Authenticate(context.Background(), created.Secret, "GET", "/api/v1/notification-imports"); err == nil {
+		t.Fatal("device authority accepted an ungranted read operation")
+	}
+}
+
+func TestAssistantDelegationRevokeScopedDoesNotRevokeOtherPurpose(t *testing.T) {
+	repo := &assistantDelegationRepoStub{}
+	service := NewAssistantDelegationService(repo)
+	created, err := service.Create(context.Background(), "owner-a", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.RevokeScoped(context.Background(), "owner-a", created.Delegation.ID, "POST /api/v1/notification-imports"); !errors.Is(err, repository.ErrNotFound) {
+		t.Fatalf("unexpected revoke result for unrelated purpose: %v", err)
+	}
+	if _, err := service.Authenticate(context.Background(), created.Secret, "GET", "/api/v1/wallets"); err != nil {
+		t.Fatalf("unrelated assistant credential was revoked: %v", err)
 	}
 }

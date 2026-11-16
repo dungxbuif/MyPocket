@@ -259,7 +259,7 @@ struct SecondaryScreen: View {
             case .portfolio: PortfolioView(api: api, onBack: onBack)
             case .credit: CreditView(api: api, onBack: onBack)
             case .notifications: NotificationsView(api: api, onBack: onBack, timeZone: accountTimeZone)
-            case .bankImports: BankNotificationImportsView(api: api, onBack: onBack)
+            case .bankImports: BankNotificationImportsView(api: api, auth: auth, onBack: onBack, ownerID: assistantOwnerID)
             case .assistant: AssistantView(api: api, onBack: onBack, ownerID: assistantOwnerID, masked: masked)
             case .aiEntry: AIEntryView(api: api, onBack: onBack)
             case .feedback: FeedbackView(api: api, onBack: onBack)
@@ -292,7 +292,9 @@ struct SecondaryScreen: View {
 
 struct BankNotificationImportsView: View {
     let api: FinanceAPI
+    @ObservedObject var auth: AuthViewModel
     let onBack: () -> Void
+    let ownerID: String
     @State private var imports: [BankNotificationImportModel] = []
     @State private var wallets: [WalletModel] = []
     @State private var categories: [CategoryModel] = []
@@ -301,6 +303,9 @@ struct BankNotificationImportsView: View {
     @State private var loading = false
     @State private var busyID: String?
     @State private var errorMessage: String?
+    @State private var authority: BankNotificationDeviceAuthorityModel?
+    @State private var authorityBusy = false
+    private let authorityStore = BankNotificationImportAuthorityStore()
 
     var body: some View {
         ScrollView {
@@ -315,6 +320,7 @@ struct BankNotificationImportsView: View {
                         importCard(item)
                     }
                 }
+                authorityCard
                 if let errorMessage {
                     MPStatusMessage(text: errorMessage, tone: .danger)
                 }
@@ -323,6 +329,32 @@ struct BankNotificationImportsView: View {
         }
         .background(MPColor.canvas.ignoresSafeArea())
         .task { await load() }
+    }
+
+    private var authorityCard: some View {
+        MPSurfaceCard(style: .grouped) {
+            VStack(alignment: .leading, spacing: 10) {
+                MPText("Nhập nền từ thông báo", style: .title)
+                MPText(
+                    authority == nil
+                        ? "Cấp quyền riêng cho phím tắt chạy sau lần mở khóa đầu tiên. Quyền này chỉ được phép gửi thông báo ngân hàng và có thể thu hồi bất cứ lúc nào."
+                        : "Phím tắt đã được cấp quyền nhập nền. Không chia sẻ shortcut hoặc secret của thiết bị.",
+                    style: .secondary
+                )
+                if let authority {
+                    MPText("Hết hạn: \(authority.expiresAt ?? "không xác định")", style: .secondary)
+                    MPButton("Thu hồi quyền nhập nền", style: .secondary, isLoading: authorityBusy, isDisabled: authorityBusy, fullWidth: false) {
+                        Task { await revokeAuthority(authority) }
+                    }
+                    .accessibilityIdentifier("bank-import-revoke-authority")
+                } else {
+                    MPButton("Bật quyền nhập nền", style: .primary, isLoading: authorityBusy, isDisabled: authorityBusy, fullWidth: false) {
+                        Task { await enableAuthority() }
+                    }
+                    .accessibilityIdentifier("bank-import-enable-authority")
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -381,6 +413,7 @@ struct BankNotificationImportsView: View {
     private func load() async {
         loading = true
         defer { loading = false }
+        authority = authorityStore.load(ownerID: ownerID)
         do {
             async let importRows = api.bankNotificationImports()
             async let walletRows = api.wallets()
@@ -391,6 +424,53 @@ struct BankNotificationImportsView: View {
             errorMessage = nil
         } catch {
             errorMessage = "Không tải được thông báo ngân hàng."
+        }
+    }
+
+    private func enableAuthority() async {
+        authorityBusy = true
+        defer { authorityBusy = false }
+        do {
+            let lifecycleID = auth.authorityLifecycleID
+            guard activeOwnerID == ownerID else { return }
+            let issued = try await api.createBankNotificationDeviceAuthority(expectedOwnerID: ownerID)
+            guard activeOwnerID == ownerID, auth.authorityLifecycleID == lifecycleID else { return }
+            try authorityStore.save(issued, ownerID: ownerID)
+            authority = issued
+            errorMessage = nil
+        } catch {
+            errorMessage = "Không thể bật quyền nhập nền. Vui lòng thử lại khi đang đăng nhập."
+        }
+    }
+
+    private func revokeAuthority(_ value: BankNotificationDeviceAuthorityModel) async {
+        authorityBusy = true
+        defer { authorityBusy = false }
+        do {
+            guard activeOwnerID == ownerID else { return }
+            do {
+                try await api.revokeBankNotificationDeviceAuthority(id: value.id, expectedOwnerID: ownerID)
+            } catch APIError.http(status: 404) {
+                // The server may have completed a prior revoke even when the
+                // response was lost.
+            } catch APIError.problem(let problem) where problem.status == 404 {
+                // The server may have completed a prior revoke even when the
+                // response was lost. Treat an already-missing authority as
+                // successful cleanup of this matching local record.
+            }
+            authorityStore.clear(matchingAuthorityID: value.id)
+            if authority?.id == value.id { authority = nil }
+            errorMessage = nil
+        } catch {
+            errorMessage = "Không thể thu hồi quyền nhập nền. Vui lòng thử lại."
+        }
+    }
+
+    private var activeOwnerID: String? {
+        guard !auth.isBusy else { return nil }
+        switch auth.phase {
+        case .authenticated(let session), .locked(let session): return session.user.id
+        default: return nil
         }
     }
 

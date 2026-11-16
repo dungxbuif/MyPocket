@@ -25,6 +25,8 @@ var candidateRouteContract = map[string][]string{
 	"/api/v1/notifications/devices":                           {"post"},
 	"/api/v1/notifications/devices/{id}":                      {"delete"},
 	"/api/v1/notification-imports":                            {"get", "post"},
+	"/api/v1/notification-imports/device-authority":           {"post"},
+	"/api/v1/notification-imports/device-authority/{id}":      {"delete"},
 	"/api/v1/notification-imports/{id}/approve":               {"post"},
 	"/api/v1/notification-imports/{id}/reject":                {"post"},
 	"/api/v1/notification-imports/mappings":                   {"get", "post"},
@@ -116,7 +118,7 @@ func TestCandidateRouteContractIsRegisteredAndDocumented(t *testing.T) {
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
-	if len(paths) != 22 {
+	if len(paths) != 24 {
 		t.Fatalf("candidate route contract unexpectedly changed: %d routes (%v)", len(paths), paths)
 	}
 }

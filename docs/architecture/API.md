@@ -447,7 +447,12 @@ See [tool and context contract](AI_ADVISOR_TOOLS.md#review-closure-snapshots-con
 The authenticated `/api/v1/notification-imports` family accepts review-first
 bank notification payloads from Apple Shortcuts and exposes owner-scoped
 pending/committed/duplicate states. `Idempotency-Key` is required for submit
-and approve. Automatic mode is disabled by default and requires the explicit
+and approve. `POST /api/v1/notification-imports/device-authority` issues, for
+a signed-in session owner only, a bounded owner-scoped `mpa_` credential limited
+to the submit route;
+`DELETE /api/v1/notification-imports/device-authority/{id}` revokes it. These
+credential-management routes are intentionally excluded from MCP. Automatic
+mode is disabled by default and requires the explicit
 `BANK_NOTIFICATION_AUTOMATIC_ENABLED=true` rollout flag after device UAT. See the generated OpenAPI document for request fields and
 `docs/work/tickets/BANK-NOTIFICATION-IMPORT-20261117-DETAIL_DESIGN.md` for the
 automatic-mode safety gates; the user setup walkthrough is

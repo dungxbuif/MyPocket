@@ -152,25 +152,27 @@ DELETE /api/v1/wallets/{id}
 
 // Each exclusion is a full method/path, with a reason checked below.
 var mcpExcludedRouteInventory = map[string]string{
-	"POST /api/v1/login":                          "credential establishment",
-	"POST /api/v1/auth/refresh":                   "credential exchange",
-	"POST /api/v1/auth/device-login":              "credential establishment",
-	"GET /api/v1/auth/google":                     "credential establishment",
-	"GET /api/v1/auth/google/callback":            "credential exchange",
-	"POST /api/v1/auth/mobile/google/exchange":    "credential exchange",
-	"GET /api/v1/health":                          "public health",
-	"GET /api/v1/changelog":                       "public changelog",
-	"GET /api/v1/changelog/{id}":                  "public changelog",
-	"GET /api/v1/agent/feedback":                  "feedback-agent service token",
-	"GET /api/v1/agent/feedback/{id}/screenshot":  "feedback-agent service token",
-	"PATCH /api/v1/internal/feedback/{id}/status": "feedback-agent service token",
-	"POST /api/v1/internal/changelog":             "feedback-agent service token",
-	"GET /api/v1/mcp":                             "SDK protocol entry point; never a recursive tool",
-	"POST /api/v1/mcp":                            "SDK protocol entry point; never a recursive tool",
-	"DELETE /api/v1/mcp":                          "SDK protocol entry point; never a recursive tool",
-	"GET /api/v1/docs/{any}":                      "public OpenAPI documentation",
-	"GET /docs":                                   "public documentation redirect",
-	"GET /docs/":                                  "public documentation redirect",
+	"POST /api/v1/login":                                        "credential establishment",
+	"POST /api/v1/auth/refresh":                                 "credential exchange",
+	"POST /api/v1/auth/device-login":                            "credential establishment",
+	"GET /api/v1/auth/google":                                   "credential establishment",
+	"GET /api/v1/auth/google/callback":                          "credential exchange",
+	"POST /api/v1/auth/mobile/google/exchange":                  "credential exchange",
+	"GET /api/v1/health":                                        "public health",
+	"GET /api/v1/changelog":                                     "public changelog",
+	"GET /api/v1/changelog/{id}":                                "public changelog",
+	"GET /api/v1/agent/feedback":                                "feedback-agent service token",
+	"GET /api/v1/agent/feedback/{id}/screenshot":                "feedback-agent service token",
+	"PATCH /api/v1/internal/feedback/{id}/status":               "feedback-agent service token",
+	"POST /api/v1/internal/changelog":                           "feedback-agent service token",
+	"GET /api/v1/mcp":                                           "SDK protocol entry point; never a recursive tool",
+	"POST /api/v1/mcp":                                          "SDK protocol entry point; never a recursive tool",
+	"DELETE /api/v1/mcp":                                        "SDK protocol entry point; never a recursive tool",
+	"GET /api/v1/docs/{any}":                                    "public OpenAPI documentation",
+	"GET /docs":                                                 "public documentation redirect",
+	"GET /docs/":                                                "public documentation redirect",
+	"POST /api/v1/notification-imports/device-authority":        "sensitive credential issuance; never expose to MCP",
+	"DELETE /api/v1/notification-imports/device-authority/{id}": "sensitive credential revocation; never expose to MCP",
 }
 
 func mcpInventorySet() map[string]bool {
@@ -264,7 +266,7 @@ func TestMCPRouteExclusions(t *testing.T) {
 	for route := range mcpExcludedRouteInventory {
 		parts := strings.SplitN(route, " ", 2)
 		path := parts[1]
-		allowed := path == "/api/v1/login" || path == "/api/v1/auth/refresh" || path == "/api/v1/auth/device-login" || path == "/api/v1/auth/google" || path == "/api/v1/auth/google/callback" || path == "/api/v1/auth/mobile/google/exchange" || path == "/api/v1/health" || path == "/api/v1/changelog" || path == "/api/v1/changelog/{id}" || path == "/api/v1/agent/feedback" || path == "/api/v1/agent/feedback/{id}/screenshot" || path == "/api/v1/internal/feedback/{id}/status" || path == "/api/v1/internal/changelog" || path == "/api/v1/mcp" || path == "/api/v1/docs/{any}" || path == "/docs" || path == "/docs/"
+		allowed := path == "/api/v1/login" || path == "/api/v1/auth/refresh" || path == "/api/v1/auth/device-login" || path == "/api/v1/auth/google" || path == "/api/v1/auth/google/callback" || path == "/api/v1/auth/mobile/google/exchange" || path == "/api/v1/health" || path == "/api/v1/changelog" || path == "/api/v1/changelog/{id}" || path == "/api/v1/agent/feedback" || path == "/api/v1/agent/feedback/{id}/screenshot" || path == "/api/v1/internal/feedback/{id}/status" || path == "/api/v1/internal/changelog" || path == "/api/v1/mcp" || path == "/api/v1/docs/{any}" || path == "/docs" || path == "/docs/" || path == "/api/v1/notification-imports/device-authority" || path == "/api/v1/notification-imports/device-authority/{id}"
 		if !allowed {
 			t.Errorf("owner business route cannot be excluded: %s", route)
 		}
