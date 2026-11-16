@@ -45,6 +45,13 @@ The response means the update is durably queued, not that model processing or
 Telegram delivery has completed. The worker leases queued rows and retries a
 failed delivery up to ten attempts before marking it failed for operations.
 
+Before running a Telegram turn, the worker resolves the paired owner and loads
+that owner's encrypted `mpa_` delegated credential from the service vault. The
+credential is passed only to the in-process MyPocket tool adapter; it is never
+sent to Telegram or exposed to the model. If the credential is missing or
+revoked, the adapter replies with a reconnect message and does not invoke the
+agent, avoiding a misleading response with empty finance context.
+
 ## Private service authentication
 
 All non-webhook service routes require a short-lived MyPocket assertion with

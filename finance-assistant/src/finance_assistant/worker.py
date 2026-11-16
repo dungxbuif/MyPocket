@@ -98,7 +98,7 @@ async def run_once() -> int:
                     store=store,
                     finance_context=LiveFinanceContext(mypocket, credentials),
                 )
-                telegram = TelegramAdapter(runtime, PostgresPairingRegistry(persistence.pool))
+                telegram = TelegramAdapter(runtime, PostgresPairingRegistry(persistence.pool), credentials.get)
                 leased_runs = await run_jobs.lease(worker_id)
                 if leased_runs:
                     outcomes = await asyncio.gather(*(

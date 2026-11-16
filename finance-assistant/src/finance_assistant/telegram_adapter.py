@@ -4,7 +4,7 @@ import hashlib
 import asyncio
 import logging
 from contextlib import asynccontextmanager, suppress
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 import httpx
 
@@ -14,9 +14,15 @@ from .pairing import PairingError, PairingRegistry
 
 
 class TelegramAdapter:
-    def __init__(self, runtime: AgentRuntime, pairings: PairingRegistry) -> None:
+    def __init__(
+        self,
+        runtime: AgentRuntime,
+        pairings: PairingRegistry,
+        credential_provider: Callable[[str], Awaitable[str]] | None = None,
+    ) -> None:
         self.runtime = runtime
         self.pairings = pairings
+        self.credential_provider = credential_provider
 
     @asynccontextmanager
     async def typing(self, bot_token: str, chat_id: int, *, interval: float = 4):
@@ -85,11 +91,19 @@ class TelegramAdapter:
         if not text:
             await self.send(bot_token, chat["id"], "Hãy gửi nội dung dạng chữ để mình xử lý.")
             return None
+        delegated_credential: str | None = None
+        if self.credential_provider is not None:
+            try:
+                delegated_credential = await self.credential_provider(binding.owner_id)
+            except (KeyError, ValueError):
+                await self.send(bot_token, chat["id"], "Finance Assistant chưa được cấp quyền đọc dữ liệu MyPocket. Hãy kết nối lại Telegram từ ứng dụng.")
+                return None
         async with self.typing(bot_token, chat["id"]):
-            response = await self.runtime.run_turn(
-                binding.owner_id,
-                TurnRequest(channel_id=self.channel_id(adapter_id), conversation_id=str(chat["id"]), platform_message_id=update_id, text=text),
-            )
+            request = TurnRequest(channel_id=self.channel_id(adapter_id), conversation_id=str(chat["id"]), platform_message_id=update_id, text=text)
+            if self.credential_provider is None:
+                response = await self.runtime.run_turn(binding.owner_id, request)
+            else:
+                response = await self.runtime.run_turn(binding.owner_id, request, delegated_credential=delegated_credential)
         await self.send(bot_token, chat["id"], self.render(response))
         return response
 
