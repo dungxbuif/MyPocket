@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: APPLE-SHORTCUTS-AI-ENTRY-20261117
-status: implemented_local_in_review
+status: verified_local_device_uat_open
 owner: shared
 updated: 2026-11-17
 trace:
@@ -29,3 +29,6 @@ Verification: the native target compiles and route/App Intent model tests pass
 locally. Manual Shortcuts gallery exposure and locked-device behavior remain
 iOS-device UAT gates; the shortcut still cannot write or approve a transaction
 without the existing in-app review step.
+
+The shared code-only integration evidence is recorded in
+[`INTEGRATION-VERIFICATION-20261117.md`](../INTEGRATION-VERIFICATION-20261117.md).

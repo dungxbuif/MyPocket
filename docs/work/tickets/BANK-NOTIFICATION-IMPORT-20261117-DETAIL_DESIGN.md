@@ -74,3 +74,6 @@ guards and session-owner assertions; a real device still
 must verify notification payload delivery, locked-device execution, minimum OS
 behavior, clean-install sign-in, and revocation/account-switch isolation
 before enabling automatic mode in production.
+
+The code-only integration evidence is recorded in
+[`INTEGRATION-VERIFICATION-20261117.md`](../INTEGRATION-VERIFICATION-20261117.md).

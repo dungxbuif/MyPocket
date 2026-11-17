@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: FINANCE-ASSISTANT-SERVICE-20261110
-status: implementation_extended_for_durable_runs
+status: verified_local_release_blocked
 owner: shared
 approval: approved_by_owner_2026_11_10
 ---
@@ -68,6 +68,9 @@ financial write authority changes.
 ## Reconciliation surfaces
 
 Architecture, auth/API reference, OpenAPI, ADR, operations/backup runbook, validation matrix, context, backlog and changelog must match the shipped implementation. Production release remains a separate owner-created `prod-<semver>` operation under the frozen homelab contract.
+
+Code-only integrated verification is recorded in
+[`INTEGRATION-VERIFICATION-20261117.md`](../INTEGRATION-VERIFICATION-20261117.md).
 
 ## Implemented boundary (reconciled 2026-11-10)
 

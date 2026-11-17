@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: FINANCE-COMPLETION-20261116
-status: implemented_local_in_review
+status: verified_local_device_uat_open
 owner: shared
 links:
   spec: /Users/dungxbuif/Documents/ChatGPT/Homelab/docs/superpowers/plans/2026-11-16-mypocket-completion-spec.md
@@ -89,3 +89,7 @@ Shortcuts bridge. The report contract now also exposes factual
 simulator suites pass; physical device/Shortcuts, live OCR/S3, owner UAT and
 production release remain explicit gates. Apple Pay ingestion, old-trade
 backfill, and interest splitting remain out of scope.
+
+The requested code-and-integration-only verification is recorded in
+[`INTEGRATION-VERIFICATION-20261117.md`](../INTEGRATION-VERIFICATION-20261117.md);
+physical-device UAT and production release are deliberately not included.

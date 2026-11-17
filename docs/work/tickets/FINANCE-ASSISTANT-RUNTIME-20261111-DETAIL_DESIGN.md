@@ -1,6 +1,6 @@
 ---
 artifact_type: detail_design
-status: implemented_pending_release
+status: verified_local_release_blocked
 owner: shared
 ---
 
@@ -76,3 +76,7 @@ test and deployment results before marking verified.
 Links: [previous audit](FINANCE-ASSISTANT-COMPLETION-AUDIT-20261111.md),
 [backlog](../BACKLOG.md), [validation](../VALIDATION_MATRIX.md),
 [operations](../../operations/FINANCE_ASSISTANT_SERVICE.md).
+
+The code-only integration gate is recorded in
+[`INTEGRATION-VERIFICATION-20261117.md`](../INTEGRATION-VERIFICATION-20261117.md);
+device UAT and production release remain separate gates.
