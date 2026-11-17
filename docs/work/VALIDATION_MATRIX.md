@@ -448,6 +448,16 @@ reconciliation inspected the Swift diff and build manifest without rerunning tes
 | APNs durable worker | `backend/cmd/worker/push_deliveries_test.go`; `go test ./... -count=1` | PASS locally: enqueue/lease, success, 410 current-token revoke, token-rotation fence, retry bound and permanent failure |
 | Full backend and native build | `go test ./... -count=1`; `xcodebuild ... build-for-testing`; focused native model tests | PASS locally; live Apple credentials, entitlements, signed-device delivery and deployed S3 cleanup remain OPEN |
 
+## AI entry attachment browser contract — 2026-11-17
+
+| Gate | Evidence | Result |
+| --- | --- | --- |
+| Attachment response negotiation | `backend/internal/controller/http/ai_entry_handler.go`; focused handler route/capability tests | PASS locally: default download remains a 302; `Accept: application/json` returns only a short-lived signed URL envelope after owner-scoped lookup |
+| Frontend attachment model/service | `app/src/services/ai.ts`; `app/scripts/ai-entry.test.mjs` | PASS locally: proposal attachment IDs and per-file diagnostics decode; URL request carries bearer auth and JSON Accept; signed URL is validated before use |
+| Approved proposal UI | `EntryProposalRow`; AI-entry SSR contract | PASS locally: terminal approved rows are not editable and expose one “Mở chứng từ” action per linked attachment; failed opens show an inline error |
+| Browser regression | `npm run test:ai` (SSR + Chromium) and `npm run typecheck` | PASS locally: existing one-shot batch, save-all, reject and transaction flows remain green |
+| Live S3/deployed browser UAT | owner credentials/device and deployed origin | OPEN: not run or claimed; verify signed URL expiry, popup policy and cross-owner denial in the target environment |
+
 ## MyPocket 1.3.0 physical release candidate — 2026-10-27
 
 | Gate | Evidence | Result |

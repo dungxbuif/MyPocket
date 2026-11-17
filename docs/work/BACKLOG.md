@@ -339,6 +339,12 @@ measured 106.326s model time and 3.691s serial OCR, plus unsafe proposal
 candidates; quality/latency remains a separate design. [Work note](bugs/FEEDBACK-baca2415-ai-entry-attachments.md)
 stays `in_review` for deployment/device acceptance.
 
+The web batch-entry slice now consumes the same diagnostics and attachment IDs:
+approved rows can request an authenticated JSON download URL and open each linked
+private receipt, while failed OCR files remain identifiable without exposing OCR
+text or storage keys. Local SSR/Chromium contracts pass; live S3/deployed browser
+UAT remains the next acceptance gate.
+
 ## APNs transport — implementation complete; live device gate open
 
 The backend now has a real ES256 token-authenticated APNs HTTP/2 transport,

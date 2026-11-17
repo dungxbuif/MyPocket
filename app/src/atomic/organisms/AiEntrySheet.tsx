@@ -136,6 +136,13 @@ export function AiEntrySheet({ onClose, onSaved }: { onClose: () => void; onSave
       {loading ? <StatusMessage>{COPY.loading}</StatusMessage> : null}
       {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
       {process?.error ? <StatusMessage tone="danger">{process.error}</StatusMessage> : null}
+      {process?.attachment_diagnostics?.length ? <div className="space-y-1" aria-label="Trạng thái chứng từ">
+        {process.attachment_diagnostics.map(item => {
+          const name = item.filename || `Tệp ${item.position}`;
+          const message = item.status === "succeeded" ? `Đã đọc ${name}.` : item.status === "failed" ? `Không đọc được ${name}; bạn có thể thử lại riêng tệp này.` : item.status === "skipped" ? `Đã bỏ qua ${name}.` : `Đang đọc ${name}…`;
+          return <StatusMessage key={`${item.position}:${name}`} variant="plain" tone={item.status === "failed" ? "danger" : "muted"}>{message}</StatusMessage>;
+        })}
+      </div> : null}
       {capabilities && !capabilities.ai_configured ? <StatusMessage>{COPY.unavailable}</StatusMessage> : null}
       {capabilities && !capabilities.ocr_configured ? <StatusMessage>{COPY.noOcr}</StatusMessage> : null}
       {capabilities && capabilities.ocr_configured && !capabilities.files_configured ? <StatusMessage>{COPY.noStorage}</StatusMessage> : null}

@@ -50,7 +50,7 @@ Direct dependencies inspected: existing owner-scoped process/proposal persistenc
 - `POST /api/v1/ai/entry/process`: one authenticated multipart request containing `request_id`, `text`, `timezone`, and up to twenty `files`; it performs validation, private storage, OCR, text-only LLM extraction, and returns the reviewable result. No separate create-session/submit calls.
 - `GET /api/v1/ai/entry/requests/:request_id`: owner-scoped read-only processing state and proposals for recovery; never starts provider work.
 - Existing proposal edit/approve/reject endpoints remain owner-scoped. Approval returns attachment metadata IDs and transaction ID.
-- `GET /api/v1/transactions/:id/attachments/:attachmentId/download`: owner-scoped short-lived download redirect/URL.
+- `GET /api/v1/transactions/:id/attachments/:attachmentId/download`: owner-scoped short-lived download redirect/URL. The default response is a `302` redirect; an authenticated request with `Accept: application/json` returns `{data:{url}}` so the browser can open the signed URL without relying on cross-origin manual-redirect behavior.
 
 The existing migration-000010 session-named table may remain as an internal compatibility store for process/idempotency state, but the API and returned proposal JSON use process/batch terminology. The one-shot path does not write/load conversation messages or send history to the LLM. Browser uploads are raw multipart files; only the backend constructs a transient OCR request. The LLM receives only OCR text, user-entered text, and the minimal reference catalog; never file bytes, base64, signed/public URLs or image input.
 
@@ -92,5 +92,13 @@ remain distinct port requirements.
 - A full chat/session redesign: the product request is a one-shot batch, not conversational entry.
 
 ## Reconciliation plan
+
+Local web reconciliation (2026-11-17): `EntryProcess` now renders the privacy-safe
+per-file diagnostics returned by the API, and approved proposal rows expose one
+authenticated “Mở chứng từ” action per linked attachment. The action requests the
+negotiated JSON download URL and opens it in a new tab; it never embeds object
+keys, bucket names or OCR text. Source/SSR, service, TypeScript and Chromium
+contracts pass locally. Live S3/OCR credentials, owner-scoped download UAT and
+popup behavior on the deployed origin remain open gates.
 
 Update API/ERD/architecture/integration/OCR contracts, ADR-006/007, assistant screen behavior spec, validation matrix, context, backlog and changelog. No new AI advice/tool-call behavior is included.

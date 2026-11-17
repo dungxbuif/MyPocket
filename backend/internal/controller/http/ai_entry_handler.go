@@ -53,6 +53,7 @@ func (r *Router) RegisterAIEntryRoutes(h *AIEntryHandler) {
 // @Security BearerAuth
 // @Param id path string true "Transaction ID"
 // @Param attachmentId path string true "Attachment ID"
+// @Success 200 {object} Response "Short-lived private object URL when Accept is application/json"
 // @Success 302 "Redirect to a short-lived private object URL"
 // @Failure 404 {object} Problem
 // @Router /api/v1/transactions/{id}/attachments/{attachmentId}/download [get]
@@ -70,6 +71,10 @@ func (h *AIEntryHandler) DownloadAttachment(c *gin.Context) {
 	url, err := h.Service.Storage.SignedGet(c.Request.Context(), attachment.ObjectKey)
 	if err != nil {
 		aiEntryFail(c, err)
+		return
+	}
+	if strings.Contains(strings.ToLower(c.GetHeader("Accept")), "application/json") {
+		OK(c, gin.H{"url": url})
 		return
 	}
 	c.Redirect(http.StatusFound, url)

@@ -6,7 +6,7 @@ import { StatusMessage } from "../atoms/StatusMessage";
 import { SurfaceCard } from "../atoms/SurfaceCard";
 import { Text } from "../atoms/Text";
 import { TransactionFields } from "./TransactionFields";
-import { decideEntryProposal, saveEntryProposal, type EntryDraft, type EntryProposal } from "../../services/ai";
+import { decideEntryProposal, fetchTransactionAttachmentURL, saveEntryProposal, type EntryDraft, type EntryProposal } from "../../services/ai";
 import { localEntryDate, proposalIssues, sameDraft } from "../../services/aiEntryLogic";
 import type { Category } from "../../services/categories";
 import type { Wallet } from "../../services/wallets";
@@ -23,6 +23,7 @@ export function EntryProposalRow({ proposal, wallets, categories, disabled = fal
   const [draft, setDraft] = useState(proposal.draft);
   const [jarSummary, setJarSummary] = useState<JarMonthSummary | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [attachmentError, setAttachmentError] = useState("");
   const running = useRef(false), saved = useRef(proposal);
   const transfer = proposal.draft.type === "transfer";
   const supported = draft.type === "income" || draft.type === "expense";
@@ -63,6 +64,22 @@ export function EntryProposalRow({ proposal, wallets, categories, disabled = fal
     <Heading as="h3" size="field">{proposal.status === "approved" ? "Đã lưu" : "Đã xóa"}</Heading>
     <Text>{proposal.draft.amount.toLocaleString("vi-VN")} VND · {wallets.find(item => item.id === proposal.draft.wallet_id)?.name}</Text>
     <Text>{proposal.draft.note}</Text>
+    {proposal.status === "approved" && proposal.transaction_id && proposal.attachment_ids?.length ? <div className="space-y-2 pt-1">
+      <Text size="xs" tone="secondary">Chứng từ đã liên kết</Text>
+      <div className="flex flex-wrap gap-2">
+        {proposal.attachment_ids.map((attachmentID, index) => <BaseButton key={attachmentID} size="sm" variant="outline" disabled={busy} aria-label={`Mở chứng từ ${index + 1}`} onClick={async () => {
+          setAttachmentError(""); setBusy(true);
+          try {
+            const url = await fetchTransactionAttachmentURL(proposal.transaction_id!, attachmentID);
+            const opened = window.open(url, "_blank", "noopener,noreferrer");
+            if (!opened) throw new Error("Trình duyệt đã chặn cửa sổ chứng từ. Hãy cho phép mở cửa sổ bật lên rồi thử lại.");
+          } catch (reason) {
+            setAttachmentError(reason instanceof Error ? reason.message : "Không thể mở chứng từ.");
+          } finally { setBusy(false); }
+        }}>Mở chứng từ {index + 1}</BaseButton>)}
+      </div>
+      {attachmentError ? <StatusMessage tone="danger" variant="plain">{attachmentError}</StatusMessage> : null}
+    </div> : null}
   </SurfaceCard>;
   return <section className="space-y-3" aria-label="Giao dịch đề xuất">
     {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}

@@ -49,8 +49,12 @@ try {
     if (String(url).endsWith('/capabilities')) return response({ai_configured:true,ocr_configured:true,files_configured:false});
     if (String(url).endsWith('/requests/request-1')) return response({id:'request-1',proposals:[current],processing:false});
     if (options.method === 'PATCH') { assert.equal(body.version,3); current = {...current, version:4, draft:body.draft}; return response(current); }
-    if (String(url).endsWith('/approve')) { assert.deepEqual(body,{version:4}); current = {...current,status:'approved',transaction_id:'tx'}; return response(current); }
+    if (String(url).endsWith('/approve')) { assert.deepEqual(body,{version:4}); current = {...current,status:'approved',transaction_id:'tx',attachment_ids:['att-1']}; return response(current); }
     if (String(url).endsWith('/reject')) { assert.deepEqual(body,{version:3}); return response({...proposal,status:'rejected'}); }
+    if (String(url).includes('/transactions/tx/attachments/att-1/download')) {
+      assert.equal(new Headers(options.headers).get('Accept'),'application/json');
+      return response({url:'https://objects.example.test/signed/att-1'});
+    }
     if (String(url).endsWith('/process')) return response({id:'request-1',proposals:[current],processing:false});
     throw new Error(`Unexpected request ${url}`);
   };
@@ -62,6 +66,8 @@ try {
   assert.equal(saved.draft.note,'Edited'); assert.equal(saved.version,4);
   const approved = await api.decideEntryProposal(saved, 'approve');
   assert.equal(approved.transaction_id,'tx'); assert.equal(approved.status,'approved');
+  assert.deepEqual(approved.attachment_ids,['att-1']);
+  assert.equal(await api.fetchTransactionAttachmentURL('tx','att-1'),'https://objects.example.test/signed/att-1');
   const rejected = await api.decideEntryProposal(proposal, 'reject'); assert.equal(rejected.status,'rejected');
   const file = new File([new Uint8Array([37,80,68,70])], 'receipt.pdf', {type:'application/pdf'});
   await api.processEntry({request_id:'request-1',text:'Receipt',timezone:'Asia/Ho_Chi_Minh',files:[file]});
@@ -72,14 +78,15 @@ try {
   assert.equal(submitted.body.get('files').type,'application/pdf');
   assert.deepEqual([...submitted.body.keys()],['request_id','text','timezone','files'],'browser sends raw multipart file bytes, not a base64 file field');
   assert.equal(submitted.headers.get('Content-Type'),null,'browser must set the multipart boundary itself');
-  assert.ok(calls.every(call=>call.url.startsWith('/api/v1/ai/entry/')), 'draft APIs never call ledger endpoint');
+  assert.ok(calls.filter(call=>!call.url.includes('/transactions/')).every(call=>call.url.startsWith('/api/v1/ai/entry/')), 'draft APIs never call ledger endpoint');
   globalThis.fetch = async () => new Response(JSON.stringify({detail:'Provider unavailable'}),{status:503,headers:{'content-type':'application/problem+json'}});
   await assert.rejects(()=>api.processEntry({request_id:'failed',text:'hello',timezone:'UTC',files:[]}),/Provider unavailable/);
 
   const { EntryProposalRow } = await server.ssrLoadModule('/src/atomic/molecules/EntryProposalRow.tsx');
   const render = p => renderToStaticMarkup(React.createElement(EntryProposalRow,{proposal:p,wallets,categories,onUpdated(){},onSaved(){}}));
   assert.match(render(proposal),/42\.000/);
-  for (const status of ['approved','rejected']) assert.doesNotMatch(render({...proposal,status}),/<input|<select|<button/,'terminal rows are immutable');
+  for (const status of ['approved','rejected']) assert.doesNotMatch(render({...proposal,status}),/<input|<select|Lưu giao dịch/,'terminal rows are immutable');
+  assert.match(render({...proposal,status:'approved',transaction_id:'tx',attachment_ids:['att-1']}),/Mở chứng từ 1/,'approved rows expose linked attachment access without edit controls');
   const { AiEntrySheet } = await server.ssrLoadModule('/src/atomic/organisms/AiEntrySheet.tsx');
   const sheet = renderToStaticMarkup(React.createElement(AiEntrySheet,{onClose(){},onSaved(){}}));
   assert.doesNotMatch(sheet,/Cuộc trò chuyện mới|Hội thoại|session|messages/,'AI entry is one-shot and exposes no conversation state');
