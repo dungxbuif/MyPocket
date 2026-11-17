@@ -35,6 +35,25 @@ final class FinanceModelTests: XCTestCase {
         XCTAssertNil(json["wallet_id"], "Debt creation must not carry a wallet field.")
     }
 
+    func testObligationCreateIntentIsStableAcrossRetriesAndBlocksChangedPayloadUntilCompletion() {
+        let suiteName = "MyPocketObligationIntentTests-" + UUID().uuidString
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(suiteName + ".json")
+        try? FileManager.default.removeItem(at: fileURL)
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let input = ObligationInputModel(direction: "borrowed", principalAmount: 250_000, counterparty: " Lan ", dueOn: "2026-12-31", note: " Nhắc cuối năm ")
+        let retry = ObligationInputModel(direction: "borrowed", principalAmount: 250_000, counterparty: "Lan", dueOn: "2026-12-31", note: "Nhắc cuối năm")
+        let changed = ObligationInputModel(direction: "lent", principalAmount: 250_000, counterparty: "Lan", dueOn: "2026-12-31", note: "Nhắc cuối năm")
+        let store = ObligationCreateIntentStore(fileURL: fileURL)
+        let first = try! XCTUnwrap(store.prepare(ownerID: "owner-1", input: input))
+        let restartedStore = ObligationCreateIntentStore(fileURL: fileURL)
+        XCTAssertEqual(first, restartedStore.prepare(ownerID: "owner-1", input: retry))
+        XCTAssertNil(restartedStore.prepare(ownerID: "owner-1", input: changed))
+        XCTAssertNotEqual(ObligationCreateIdentity.fingerprint(ownerID: "owner-1", input: input), ObligationCreateIdentity.fingerprint(ownerID: "owner-1", input: changed))
+        XCTAssertLessThanOrEqual(first.count, 128)
+        restartedStore.complete(ownerID: "owner-1", input: retry, key: first)
+        XCTAssertNotEqual(first, restartedStore.prepare(ownerID: "owner-1", input: input))
+    }
+
     func testObligationUpdateAndArchiveInputsUseOptimisticConcurrencyContract() throws {
         let updateBody = try JSONEncoder.mypocket.encode(ObligationUpdateInputModel(direction: "borrowed", principalAmount: 900_000, counterparty: "Minh", dueOn: "2027-01-15", note: nil, expectedVersion: 3))
         let updateJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: updateBody) as? [String: Any])

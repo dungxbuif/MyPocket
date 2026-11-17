@@ -163,6 +163,11 @@ Borrowing and lending use `obligations.list`, `obligations.create`,
 owner-owned transaction with the direction required by the obligation and does
 not rewrite its amount, category, jar, wallet, or report inclusion.
 
+The native REST create route accepts an optional `Idempotency-Key`; MCP marks
+`obligations.create` as optional-idempotent and forwards a caller-supplied
+`_meta.idempotency_key` without synthesizing one. Same-key retries replay the
+original obligation; changed payloads return a conflict.
+
 ## Results, errors and limits
 
 Successful and dispatched error results preserve the REST body:

@@ -89,6 +89,8 @@ against the release database before release.
 | Obligation model decode and debt draft policy | PASS: `xcodebuild -project mobile-ios/MyPocketIOS.xcodeproj -scheme MyPocketIOS -destination 'platform=iOS Simulator,name=iPhone 16' -only-testing:MyPocketIOSTests/FinanceModelTests test` |
 | Native target compile with three-way card | PASS: same focused test command compiled the app target; only pre-existing `MPBackgroundWrite` warning remains |
 | Wallet neutrality of debt path | PARTIAL: source seam calls `POST /obligations` and bypasses `POST /transactions`; runtime API/UAT still pending |
+| Retry-safe debt create | PASS: `rtk go test ./internal/controller/http ./internal/infrastructure/repository` (377 tests) and `rtk go test ./...` (946 tests) cover HTTP `201` then `200` replay with `X-Idempotent-Replay: true`, changed-payload `409 IDEMPOTENCY_KEY_REUSED`, blank/duplicate header `400`, and PostgreSQL migration-backed replay with one persisted obligation |
+| Stable native debt intent | PASS: `xcodebuild ... -only-testing:MyPocketIOSTests/FinanceModelTests/testObligationCreateIntentIsStableAcrossRetriesAndBlocksChangedPayloadUntilCompletion test` passes; the atomic JSON file survives a recreated store, freezes the submitted payload, and the request supplies `expectedOwnerID` to reject account switches |
 | Shortcut installation, notification trigger, locked-device behavior | NOT APPLICABLE to this slice: Shortcuts/App Intent work is deferred to a separate feasibility ticket |
 
 ## Native Sổ nợ list and repayment link — 2026-11-16

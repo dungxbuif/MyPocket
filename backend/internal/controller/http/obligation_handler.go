@@ -14,6 +14,26 @@ type ObligationHandler struct {
 	Obligations obligationrepo.ObligationRepository
 }
 
+const (
+	obligationIdempotencyHeader     = "Idempotency-Key"
+	obligationReplayHeader          = "X-Idempotent-Replay"
+	obligationInvalidIdempotency    = "INVALID_IDEMPOTENCY_KEY"
+	obligationIdempotencyConflict   = "IDEMPOTENCY_KEY_REUSED"
+	obligationIdempotencyInProgress = "IDEMPOTENCY_MUTATION_PENDING"
+	obligationInvalidKeyMessage     = "Idempotency-Key phải là một giá trị ASCII, dài từ 1 đến 128 byte."
+	obligationConflictMessage       = "Idempotency-Key đã được dùng cho nội dung khác."
+	obligationPendingMessage        = "Thao tác trước đó vẫn đang được xử lý; hãy thử lại cùng khóa."
+	obligationConflictTitle         = "Conflict"
+)
+
+type obligationCreateHashInput struct {
+	Direction       entity.ObligationDirection `json:"direction"`
+	PrincipalAmount int64                      `json:"principal_amount"`
+	Counterparty    string                     `json:"counterparty"`
+	DueOn           string                     `json:"due_on"`
+	Note            string                     `json:"note"`
+}
+
 type obligationInput struct {
 	Direction       entity.ObligationDirection `json:"direction" binding:"required"`
 	PrincipalAmount int64                      `json:"principal_amount" binding:"required"`
@@ -67,9 +87,13 @@ func (h *ObligationHandler) List(c *gin.Context) {
 // @Accept json
 // @Produce json
 // @Security BearerAuth
+// @Param Idempotency-Key header string false "Stable printable ASCII key (1-128 bytes) reused to replay the same create"
 // @Param obligation body obligationInput true "Obligation"
-// @Success 201 {object} entity.Obligation
+// @Success 201 {object} Response{data=entity.Obligation}
+// @Success 200 {object} Response{data=entity.Obligation}
 // @Failure 400 {object} Problem
+// @Failure 409 {object} Problem
+// @Header 200 {string} X-Idempotent-Replay "true when the response replays a prior create"
 // @Router /api/v1/obligations [post]
 func (h *ObligationHandler) Create(c *gin.Context) {
 	owner, ok := obligationOwner(c)
@@ -85,11 +109,62 @@ func (h *ObligationHandler) Create(c *gin.Context) {
 		return
 	}
 	row := &entity.Obligation{OwnerID: owner, Direction: input.Direction, PrincipalAmount: input.PrincipalAmount, Counterparty: input.Counterparty, DueOn: due, Note: input.Note}
+	keyHeaders := c.Request.Header.Values(obligationIdempotencyHeader)
+	if len(keyHeaders) > 1 {
+		Fail(c, http.StatusBadRequest, Problem{Code: obligationInvalidIdempotency, Title: problemTitleBadRequest, Detail: obligationInvalidKeyMessage})
+		return
+	}
+	idempotencyKey := ""
+	if len(keyHeaders) == 1 {
+		idempotencyKey = strings.TrimSpace(keyHeaders[0])
+		if !validObligationIdempotencyKey(idempotencyKey) {
+			Fail(c, http.StatusBadRequest, Problem{Code: obligationInvalidIdempotency, Title: problemTitleBadRequest, Detail: obligationInvalidKeyMessage})
+			return
+		}
+	}
+	if len(keyHeaders) == 1 {
+		requestHash := hashMutationInput(obligationCreateHashInput{
+			Direction: input.Direction, PrincipalAmount: input.PrincipalAmount,
+			Counterparty: input.Counterparty, DueOn: strings.TrimSpace(input.DueOn), Note: input.Note,
+		})
+		persisted, replayed, err := h.Obligations.CreateIdempotent(owner, row, idempotencyKey, requestHash)
+		if err != nil {
+			if errors.Is(err, obligationrepo.ErrMutationConflict) {
+				Fail(c, http.StatusConflict, Problem{Code: obligationIdempotencyConflict, Title: problemTitleBadRequest, Detail: obligationConflictMessage})
+				return
+			}
+			if errors.Is(err, obligationrepo.ErrMutationPending) {
+				Fail(c, http.StatusConflict, Problem{Code: obligationIdempotencyInProgress, Title: obligationConflictTitle, Detail: obligationPendingMessage})
+				return
+			}
+			obligationMapError(c, err)
+			return
+		}
+		if replayed {
+			c.Header(obligationReplayHeader, "true")
+			OK(c, persisted)
+			return
+		}
+		Created(c, persisted)
+		return
+	}
 	if err := h.Obligations.Create(owner, row); err != nil {
 		obligationMapError(c, err)
 		return
 	}
 	Created(c, row)
+}
+
+func validObligationIdempotencyKey(value string) bool {
+	if value == "" || len(value) > 128 {
+		return false
+	}
+	for _, r := range value {
+		if r < 0x20 || r > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 // UpdateObligation godoc

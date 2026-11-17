@@ -1508,11 +1508,27 @@ struct TransactionEditorView: View {
                 errorMessage = "Nhập chiều vay, tiền gốc, đối tác và ngày đến hạn hợp lệ."
                 return
             }
+            guard let ownerID else {
+                errorMessage = "Không xác định được tài khoản đang đăng nhập."
+                return
+            }
+            let normalizedInput = ObligationInputModel(
+                direction: debtDirection,
+                principalAmount: parsed,
+                counterparty: debtCounterparty.trimmingCharacters(in: .whitespacesAndNewlines),
+                dueOn: debtDueOn.trimmingCharacters(in: .whitespacesAndNewlines),
+                note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            guard let idempotencyKey = ObligationCreateIntentStore.shared.prepare(ownerID: ownerID, input: normalizedInput) else {
+                errorMessage = "Một khoản vay/nợ khác đang chờ xác nhận. Giữ nguyên nội dung đã gửi để thử lại."
+                return
+            }
             isSaving = true
             errorMessage = nil
             defer { isSaving = false }
             do {
-                _ = try await api.createObligation(ObligationInputModel(direction: debtDirection, principalAmount: parsed, counterparty: debtCounterparty.trimmingCharacters(in: .whitespacesAndNewlines), dueOn: debtDueOn.trimmingCharacters(in: .whitespacesAndNewlines), note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.trimmingCharacters(in: .whitespacesAndNewlines)))
+                _ = try await api.createObligation(normalizedInput, idempotencyKey: idempotencyKey, expectedOwnerID: ownerID)
+                ObligationCreateIntentStore.shared.complete(ownerID: ownerID, input: normalizedInput, key: idempotencyKey)
                 onSaved()
             } catch {
                 errorMessage = "Không thể lưu khoản vay/nợ."

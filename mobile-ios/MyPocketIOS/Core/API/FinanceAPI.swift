@@ -265,11 +265,13 @@ final class FinanceAPI: @unchecked Sendable {
         try await client.send(APIRequest(path: "/transactions/\(id)", method: .patch, body: try body(input)))
     }
 
-    func createObligation(_ input: ObligationInputModel) async throws -> ObligationModel {
+    func createObligation(_ input: ObligationInputModel, idempotencyKey: String = UUID().uuidString, expectedOwnerID: String? = nil) async throws -> ObligationModel {
         try await client.send(APIRequest(
             path: "/obligations",
             method: .post,
-            body: try body(input)
+            body: try body(input),
+            idempotencyKey: idempotencyKey,
+            expectedOwnerID: expectedOwnerID
         ))
     }
 

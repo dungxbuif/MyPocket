@@ -4201,6 +4201,12 @@ const docTemplate = `{
                 "summary": "Create a borrowing or lending obligation",
                 "parameters": [
                     {
+                        "type": "string",
+                        "description": "Stable printable ASCII key (1-128 bytes) reused to replay the same create",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
                         "description": "Obligation",
                         "name": "obligation",
                         "in": "body",
@@ -4211,14 +4217,56 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/entity.Obligation"
+                                        }
+                                    }
+                                }
+                            ]
+                        },
+                        "headers": {
+                            "X-Idempotent-Replay": {
+                                "type": "string",
+                                "description": "true when the response replays a prior create"
+                            }
+                        }
+                    },
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/entity.Obligation"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/entity.Obligation"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/httpapi.Problem"
                         }
@@ -8007,6 +8055,13 @@ const docTemplate = `{
                 },
                 "repaid_amount": {
                     "type": "integer"
+                },
+                "repayment_transaction_ids": {
+                    "description": "RepaymentTransactionIDs is a read-only projection used by clients to\navoid presenting a transaction that is already linked to an obligation.\nIt is never persisted on the obligation row.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "updated_at": {
                     "type": "string"

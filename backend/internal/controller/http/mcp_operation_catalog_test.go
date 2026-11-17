@@ -519,7 +519,7 @@ func TestMCPCatalogPreservesCanonicalNullableListsAndASCIIKeys(t *testing.T) {
 func TestMCPCatalogIdempotencyDoesNotPromiseUnsupportedReceipts(t *testing.T) {
 	catalog := DefaultExternalOperationCatalog()
 	for name, want := range map[string]string{
-		"wallets.create": "optional", "categories.create": "optional", "budgets.create": "optional", "jars.create": "optional", "transactions.create": "optional", "transactions.transfer.create": "optional",
+		"wallets.create": "optional", "categories.create": "optional", "budgets.create": "optional", "jars.create": "optional", "transactions.create": "optional", "transactions.transfer.create": "optional", "obligations.create": "optional",
 		"transactions.transfer.update": "required", "transactions.transfer.delete": "required", "budget_series.create": "required", "budget_series.update": "required", "budget_series.stop": "required", "portfolio.trade.correct": "required", "advisor.reset": "required",
 		"wallets.update": "none", "transactions.update": "none", "transactions.delete": "none", "feedback.create": "none", "recurring.create": "none", "credit.payment.create": "none", "travel.create": "none",
 	} {

@@ -13,12 +13,15 @@ import (
 )
 
 type obligationRepositoryStub struct {
-	rows       []entity.Obligation
-	created    *entity.Obligation
-	updated    *entity.Obligation
-	archivedID string
-	linkedID   string
-	err        error
+	rows           []entity.Obligation
+	created        *entity.Obligation
+	createCalls    int
+	idempotencyKey string
+	requestHash    string
+	updated        *entity.Obligation
+	archivedID     string
+	linkedID       string
+	err            error
 }
 
 func (s *obligationRepositoryStub) List(string) ([]entity.Obligation, error) { return s.rows, s.err }
@@ -28,7 +31,24 @@ func (s *obligationRepositoryStub) Create(_ string, row *entity.Obligation) erro
 	}
 	row.ID, row.Version, row.RemainingAmount = "obligation-1", 1, row.PrincipalAmount
 	s.created = row
+	s.createCalls++
 	return nil
+}
+func (s *obligationRepositoryStub) CreateIdempotent(_ string, row *entity.Obligation, key string, hash string) (*entity.Obligation, bool, error) {
+	if s.err != nil {
+		return nil, false, s.err
+	}
+	if s.idempotencyKey != "" && (s.idempotencyKey != key || s.requestHash != hash) {
+		return nil, false, repository.ErrMutationConflict
+	}
+	if s.created != nil {
+		return s.created, true, nil
+	}
+	s.idempotencyKey, s.requestHash = key, hash
+	if err := s.Create("owner-1", row); err != nil {
+		return nil, false, err
+	}
+	return row, false, nil
 }
 func (s *obligationRepositoryStub) Update(_ string, _ string, update repository.ObligationUpdate) (*entity.Obligation, error) {
 	if s.err != nil {
@@ -86,6 +106,76 @@ func TestObligationCreateRejectsInvalidInputBeforeRepository(t *testing.T) {
 	obligationTestRouter(&ObligationHandler{Obligations: repo}, true).ServeHTTP(response, request)
 	if response.Code != http.StatusBadRequest || repo.created != nil {
 		t.Fatalf("invalid create status=%d body=%s", response.Code, response.Body.String())
+	}
+}
+
+func TestObligationCreateReplaysWithIdempotencyKey(t *testing.T) {
+	repo := &obligationRepositoryStub{}
+	router := obligationTestRouter(&ObligationHandler{Obligations: repo}, true)
+	body := `{"direction":"borrowed","principal_amount":1000,"counterparty":"A","due_on":"2026-12-31","note":"test"}`
+	var firstBody []byte
+	for attempt := 0; attempt < 2; attempt++ {
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/obligations", bytes.NewBufferString(body))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Idempotency-Key", "debt-create-1")
+		router.ServeHTTP(response, request)
+		if attempt == 0 {
+			firstBody = append([]byte(nil), response.Body.Bytes()...)
+		} else if !bytes.Contains(response.Body.Bytes(), []byte(`"id":"obligation-1"`)) {
+			t.Fatalf("replay response lost original obligation: body=%s", response.Body.String())
+		}
+		if response.Code != http.StatusCreated && !(attempt == 1 && response.Code == http.StatusOK) {
+			t.Fatalf("attempt %d status=%d body=%s", attempt, response.Code, response.Body.String())
+		}
+		if attempt == 1 && response.Header().Get("X-Idempotent-Replay") != "true" {
+			t.Fatalf("replay response missing marker: headers=%v", response.Header())
+		}
+	}
+	if repo.createCalls != 1 {
+		t.Fatalf("replay created %d obligations", repo.createCalls)
+	}
+	if !bytes.Contains(firstBody, []byte(`"id":"obligation-1"`)) {
+		t.Fatalf("first response lost created obligation: body=%s", string(firstBody))
+	}
+}
+
+func TestObligationCreateRejectsChangedPayloadForIdempotencyKey(t *testing.T) {
+	repo := &obligationRepositoryStub{}
+	router := obligationTestRouter(&ObligationHandler{Obligations: repo}, true)
+	first := httptest.NewRecorder()
+	firstRequest := httptest.NewRequest(http.MethodPost, "/obligations", bytes.NewBufferString(`{"direction":"borrowed","principal_amount":1000,"counterparty":"A","due_on":"2026-12-31"}`))
+	firstRequest.Header.Set("Content-Type", "application/json")
+	firstRequest.Header.Set("Idempotency-Key", "debt-create-1")
+	router.ServeHTTP(first, firstRequest)
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/obligations", bytes.NewBufferString(`{"direction":"lent","principal_amount":1000,"counterparty":"A","due_on":"2026-12-31"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", "debt-create-1")
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusConflict || !bytes.Contains(response.Body.Bytes(), []byte(`"code":"IDEMPOTENCY_KEY_REUSED"`)) {
+		t.Fatalf("conflict status=%d body=%s", response.Code, response.Body.String())
+	}
+}
+
+func TestObligationCreateRejectsBlankOrMultipleIdempotencyKeys(t *testing.T) {
+	for name, configure := range map[string]func(*http.Request){
+		"blank": func(request *http.Request) { request.Header.Set("Idempotency-Key", "   ") },
+		"multiple": func(request *http.Request) {
+			request.Header.Add("Idempotency-Key", "one")
+			request.Header.Add("Idempotency-Key", "two")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "/obligations", bytes.NewBufferString("{\"direction\":\"borrowed\",\"principal_amount\":1000,\"counterparty\":\"A\",\"due_on\":\"2026-12-31\"}"))
+			request.Header.Set("Content-Type", "application/json")
+			configure(request)
+			response := httptest.NewRecorder()
+			obligationTestRouter(&ObligationHandler{Obligations: &obligationRepositoryStub{}}, true).ServeHTTP(response, request)
+			if response.Code != http.StatusBadRequest || !bytes.Contains(response.Body.Bytes(), []byte("\"code\":\"INVALID_IDEMPOTENCY_KEY\"")) {
+				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+			}
+		})
 	}
 }
 

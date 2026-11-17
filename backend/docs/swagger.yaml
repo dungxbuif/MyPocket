@@ -806,6 +806,14 @@ definitions:
         type: integer
       repaid_amount:
         type: integer
+      repayment_transaction_ids:
+        description: |-
+          RepaymentTransactionIDs is a read-only projection used by clients to
+          avoid presenting a transaction that is already linked to an obligation.
+          It is never persisted on the obligation row.
+        items:
+          type: string
+        type: array
       updated_at:
         type: string
       version:
@@ -5070,6 +5078,11 @@ paths:
       consumes:
       - application/json
       parameters:
+      - description: Stable printable ASCII key (1-128 bytes) reused to replay the
+          same create
+        in: header
+        name: Idempotency-Key
+        type: string
       - description: Obligation
         in: body
         name: obligation
@@ -5079,12 +5092,34 @@ paths:
       produces:
       - application/json
       responses:
+        "200":
+          description: OK
+          headers:
+            X-Idempotent-Replay:
+              description: true when the response replays a prior create
+              type: string
+          schema:
+            allOf:
+            - $ref: '#/definitions/httpapi.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/entity.Obligation'
+              type: object
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/entity.Obligation'
+            allOf:
+            - $ref: '#/definitions/httpapi.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/entity.Obligation'
+              type: object
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/httpapi.Problem'
       security:

@@ -69,6 +69,30 @@ func TestObligationLifecycleIsOwnerScopedAndVersioned(t *testing.T) {
 	}
 }
 
+func TestObligationCreateIdempotencyReplaysAndRejectsPayloadReuse(t *testing.T) {
+	db, owner, _, _, _ := obligationFixture(t)
+	repo := NewObligationPostgresRepository(db)
+	due, _ := entity.ParseCalendarDate("2026-12-31")
+	first := &entity.Obligation{OwnerID: owner, Direction: entity.ObligationBorrowed, PrincipalAmount: 1_000, Counterparty: "A", DueOn: due}
+	created, replayed, err := repo.CreateIdempotent(owner, first, "debt-create-1", "hash-a")
+	if err != nil || replayed || created.ID == "" {
+		t.Fatalf("first create = %+v, replayed=%v, err=%v", created, replayed, err)
+	}
+	retry := &entity.Obligation{OwnerID: owner, Direction: entity.ObligationBorrowed, PrincipalAmount: 1_000, Counterparty: "A", DueOn: due}
+	replayedRow, replayed, err := repo.CreateIdempotent(owner, retry, "debt-create-1", "hash-a")
+	if err != nil || !replayed || replayedRow.ID != created.ID {
+		t.Fatalf("replay = %+v, replayed=%v, err=%v", replayedRow, replayed, err)
+	}
+	conflict := &entity.Obligation{OwnerID: owner, Direction: entity.ObligationLent, PrincipalAmount: 1_000, Counterparty: "A", DueOn: due}
+	if _, _, err := repo.CreateIdempotent(owner, conflict, "debt-create-1", "hash-b"); !errors.Is(err, contract.ErrMutationConflict) {
+		t.Fatalf("payload reuse error = %v", err)
+	}
+	var count int64
+	if err := db.Model(&entity.Obligation{}).Where("owner_id = ?", owner).Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("obligation count = %d, err=%v", count, err)
+	}
+}
+
 func TestLinkedRepaymentUpdateCannotInvalidateObligation(t *testing.T) {
 	db, owner, _, wallet, category := obligationFixture(t)
 	obligations := NewObligationPostgresRepository(db)
@@ -191,6 +215,7 @@ func obligationFixture(t *testing.T) (*gorm.DB, string, string, string, string) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		_ = db.Where("owner_id IN ?", []string{owner, foreign}).Delete(&entity.TransactionMutation{}).Error
 		_ = db.Where("owner_id IN ?", []string{owner, foreign}).Delete(&entity.ObligationRepayment{}).Error
 		_ = db.Where("owner_id IN ?", []string{owner, foreign}).Delete(&entity.Obligation{}).Error
 		_ = db.Where("owner_id IN ?", []string{owner, foreign}).Delete(&entity.Transaction{}).Error

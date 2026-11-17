@@ -1011,7 +1011,7 @@ func DefaultExternalOperationCatalog() *ExternalOperationCatalog {
 			fields["filename"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 255}
 			fields["mime_type"] = map[string]any{"type": "string", "enum": []any{"image/png"}}
 			fields["base64"] = map[string]any{"type": "string", "minLength": 1, "maxLength": base64.StdEncoding.EncodedLen(1 << 20)}
-		case "wallets.create", "categories.create", "budgets.create", "jars.create", "transactions.create", "transactions.transfer.create":
+		case "wallets.create", "categories.create", "budgets.create", "jars.create", "transactions.create", "transactions.transfer.create", "obligations.create":
 			op.Idempotency = "optional"
 		case "transactions.transfer.update", "transactions.transfer.delete", "budget_series.create", "budget_series.update", "budget_series.stop", "portfolio.trade.correct", "advisor.reset", "notification_import.submit", "notification_import.approve":
 			op.Idempotency = "required"

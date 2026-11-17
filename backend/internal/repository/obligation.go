@@ -13,6 +13,8 @@ var (
 	ErrObligationRepayment = errors.New("invalid obligation repayment")
 )
 
+const ObligationCreateOperation = "obligation.create"
+
 type ObligationUpdate struct {
 	Direction       entity.ObligationDirection
 	PrincipalAmount int64
@@ -25,6 +27,7 @@ type ObligationUpdate struct {
 type ObligationRepository interface {
 	List(ownerID string) ([]entity.Obligation, error)
 	Create(ownerID string, obligation *entity.Obligation) error
+	CreateIdempotent(ownerID string, obligation *entity.Obligation, idempotencyKey, requestHash string) (*entity.Obligation, bool, error)
 	Update(ownerID, id string, update ObligationUpdate) (*entity.Obligation, error)
 	Archive(ownerID, id string, expectedVersion int64) error
 	LinkRepayment(ownerID, obligationID, transactionID string) (*entity.Obligation, error)

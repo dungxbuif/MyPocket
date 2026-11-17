@@ -266,6 +266,16 @@ returns `409 obligation_repayment_conflict`. An obligation with repayments
 cannot change between `borrowed` and `lent`. Interest/report/hũ classification remains a separate open
 business rule.
 
+Obligation creation also accepts an optional printable ASCII `Idempotency-Key`.
+The canonical request hash is stored under `obligation.create`; a same-key,
+same-payload retry replays the original obligation, while a changed payload
+returns `409`. Unkeyed legacy creates retain their behavior and are unsafe to
+retry automatically.
+A replay returns `200` with `X-Idempotent-Replay: true`; the first keyed create
+returns `201`. Duplicate or blank key headers are rejected with `400`. The
+MCP `obligations.create` descriptor advertises optional idempotency and
+forwards caller metadata without inventing a key.
+
 2026-09-21 ownership correction: system category wallet applicability is read/replaced within the authenticated owner's wallets. Changing a shared category's selection preserves other owners' assignments. AI catalog and confirmation use the same scope.
 
 ## Account timezone and calendar dates — Stage v1 baseline

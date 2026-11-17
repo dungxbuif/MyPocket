@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -62,6 +63,71 @@ func (r *ObligationPostgresRepository) Create(ownerID string, obligation *entity
 		return err
 	}
 	return obligation.SetRepaidAmount(0)
+}
+
+// CreateIdempotent atomically creates an obligation and records its response in
+// the shared mutation ledger. This gives the native form a stable retry
+// boundary without creating a second debt when a network response is lost.
+func (r *ObligationPostgresRepository) CreateIdempotent(ownerID string, obligation *entity.Obligation, idempotencyKey, requestHash string) (*entity.Obligation, bool, error) {
+	ownerID = strings.TrimSpace(ownerID)
+	if obligation == nil || obligation.OwnerID != ownerID || idempotencyKey == "" || requestHash == "" || obligation.Validate() != nil {
+		return nil, false, obligationrepo.ErrObligationInvalid
+	}
+	var result entity.Obligation
+	replayed := false
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		mutation := entity.TransactionMutation{ID: uuid.NewString(), OwnerID: ownerID, Operation: obligationrepo.ObligationCreateOperation, IdempotencyKey: idempotencyKey, RequestHash: requestHash, Status: "pending", ResponseJSON: "{}"}
+		inserted := tx.Exec(`INSERT INTO transaction_mutations (id, owner_id, operation, idempotency_key, request_hash, status, response_json) VALUES (?, ?, ?, ?, ?, ?, ?::jsonb) ON CONFLICT (owner_id, operation, idempotency_key) DO NOTHING`, mutation.ID, mutation.OwnerID, mutation.Operation, mutation.IdempotencyKey, mutation.RequestHash, mutation.Status, mutation.ResponseJSON)
+		if inserted.Error != nil {
+			return inserted.Error
+		}
+		if inserted.RowsAffected == 0 {
+			var persisted entity.TransactionMutation
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("owner_id = ? AND operation = ? AND idempotency_key = ?", ownerID, mutation.Operation, idempotencyKey).First(&persisted).Error; err != nil {
+				return err
+			}
+			if persisted.RequestHash != requestHash {
+				return obligationrepo.ErrMutationConflict
+			}
+			if persisted.Status != obligationrepo.TransactionMutationCompleted {
+				return obligationrepo.ErrMutationPending
+			}
+			if err := json.Unmarshal([]byte(persisted.ResponseJSON), &result); err != nil {
+				return err
+			}
+			replayed = true
+			return nil
+		}
+
+		if obligation.ID == "" {
+			obligation.ID = uuid.NewString()
+		}
+		obligation.Version = 1
+		obligation.ArchivedAt = nil
+		if err := tx.Create(obligation).Error; err != nil {
+			return err
+		}
+		if err := obligation.SetRepaidAmount(0); err != nil {
+			return err
+		}
+		result = *obligation
+		encoded, err := json.Marshal(result)
+		if err != nil {
+			return err
+		}
+		updated := tx.Model(&entity.TransactionMutation{}).Where("id = ?", mutation.ID).Updates(map[string]any{"status": obligationrepo.TransactionMutationCompleted, "response_json": string(encoded)})
+		if updated.Error != nil {
+			return updated.Error
+		}
+		if updated.RowsAffected != 1 {
+			return obligationrepo.ErrMutationPending
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, replayed, err
+	}
+	return &result, replayed, nil
 }
 
 func (r *ObligationPostgresRepository) Update(ownerID, id string, update obligationrepo.ObligationUpdate) (*entity.Obligation, error) {

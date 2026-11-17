@@ -47,17 +47,30 @@ after the obligation request succeeds, so no false success is shown.
 2. Policy seam: debt mode requires direction, positive amount, counterparty and
    a valid calendar date; ordinary modes retain their current requirements.
 3. API seam: `FinanceAPI.createObligation` uses the authenticated obligation
-   endpoint and the backend's snake_case request contract. The current backend
-   does not support an idempotency key for this mutation, so the native client
-   does not claim retry safety.
+   endpoint and the backend's snake_case request contract. It sends a stable
+   editor intent key as `Idempotency-Key`; the backend replays the same
+   obligation for a same-payload retry and rejects a changed payload with
+   `409`.
 4. UI compile seam: the native test target builds with the third segmented
    choice and debt-only fields; the choice is available only for a new entry,
    never while editing a transaction or rejected outbox draft.
 
-The obligation endpoint is not idempotency-key aware in the current backend,
-so the native debt form does not advertise safe automatic retry. Bank
+The obligation endpoint accepts an optional printable ASCII `Idempotency-Key`
+and records the canonical request hash in the shared mutation ledger. Native
+creation persists a per-intent key across relaunch retries and binds the
+request to the editor owner through `expectedOwnerID`; this
+survives a relaunch retry for the same intent while refusing an account switch.
+Bank
 Shortcuts/App Intent work remains a separate feasibility ticket and is not
 part of this implementation slice.
+
+## Approval reconciliation — 2026-11-17
+
+The approved implementation extends the original native-only create seam with
+durable server replay (`201` first write, `200` replay, `409` changed payload),
+duplicate/blank header rejection, MCP optional-idempotency metadata, and
+durable native retry identity (with sequential identical debts still allowed). No
+new obligation business rule is introduced.
 
 ## Documentation reconciliation
 

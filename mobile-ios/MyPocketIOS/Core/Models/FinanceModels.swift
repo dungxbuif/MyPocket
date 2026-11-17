@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 struct OfflineSyncCapabilitiesModel: Codable, Equatable, Sendable {
     let contractVersion: Int
@@ -814,12 +815,110 @@ struct ObligationModel: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
-struct ObligationInputModel: Codable, Sendable {
+struct ObligationInputModel: Codable, Equatable, Sendable {
     var direction: String
     var principalAmount: Int64
     var counterparty: String
     var dueOn: String
     var note: String?
+}
+
+enum ObligationCreateIdentity {
+    private struct CanonicalPayload: Codable {
+        let ownerID: String
+        let direction: String
+        let principalAmount: Int64
+        let counterparty: String
+        let dueOn: String
+        let note: String?
+    }
+
+    static func fingerprint(ownerID: String, input: ObligationInputModel) -> String {
+        let payload = CanonicalPayload(
+            ownerID: ownerID.trimmingCharacters(in: .whitespacesAndNewlines),
+            direction: input.direction.trimmingCharacters(in: .whitespacesAndNewlines),
+            principalAmount: input.principalAmount,
+            counterparty: input.counterparty.trimmingCharacters(in: .whitespacesAndNewlines),
+            dueOn: input.dueOn.trimmingCharacters(in: .whitespacesAndNewlines),
+            note: input.note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        var encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = (try? encoder.encode(payload)) ?? Data()
+        let digest = SHA256.hash(data: data)
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+@MainActor
+struct ObligationCreateIntentStore {
+    static let shared = ObligationCreateIntentStore()
+    private let fileURL: URL
+
+    private struct PendingIntent: Codable, Equatable {
+        let key: String
+        let input: ObligationInputModel
+    }
+
+    init(fileURL: URL? = nil) {
+        if let fileURL {
+            self.fileURL = fileURL
+        } else {
+            let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+                .appendingPathComponent("MyPocket", isDirectory: true)
+            self.fileURL = directory.appendingPathComponent("obligation-create-intents.json")
+        }
+    }
+
+    func prepare(ownerID: String, input: ObligationInputModel) -> String? {
+        let input = normalized(input)
+        var pending = load()
+        if let existing = pending[ownerID] {
+            guard existing.input == input else { return nil }
+            return existing.key
+        }
+        let key = "obligation-" + UUID().uuidString
+        pending[ownerID] = PendingIntent(key: key, input: input)
+        return persist(pending) ? key : nil
+    }
+
+    func complete(ownerID: String, input: ObligationInputModel, key: String) {
+        let input = normalized(input)
+        var pending = load()
+        guard pending[ownerID] == PendingIntent(key: key, input: input) else { return }
+        pending.removeValue(forKey: ownerID)
+        persist(pending)
+    }
+
+    private func load() -> [String: PendingIntent] {
+        guard let data = try? Data(contentsOf: fileURL),
+              let pending = try? JSONDecoder().decode([String: PendingIntent].self, from: data) else { return [:] }
+        return pending
+    }
+
+    private func normalized(_ input: ObligationInputModel) -> ObligationInputModel {
+        ObligationInputModel(
+            direction: input.direction.trimmingCharacters(in: .whitespacesAndNewlines),
+            principalAmount: input.principalAmount,
+            counterparty: input.counterparty.trimmingCharacters(in: .whitespacesAndNewlines),
+            dueOn: input.dueOn.trimmingCharacters(in: .whitespacesAndNewlines),
+            note: input.note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
+                ? nil
+                : input.note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+    }
+
+    @discardableResult
+    private func persist(_ pending: [String: PendingIntent]) -> Bool {
+        guard let data = try? JSONEncoder().encode(pending) else { return false }
+        do {
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: fileURL, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
 }
 
 struct ObligationUpdateInputModel: Codable, Sendable {
