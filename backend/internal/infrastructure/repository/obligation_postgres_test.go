@@ -38,7 +38,7 @@ func TestObligationLifecycleIsOwnerScopedAndVersioned(t *testing.T) {
 		t.Fatalf("idempotent link = %+v, %v", linked, err)
 	}
 	listed, err := repo.List(owner)
-	if err != nil || len(listed) != 1 || listed[0].RepaidAmount != 400 || listed[0].RemainingAmount != 600 {
+	if err != nil || len(listed) != 1 || listed[0].RepaidAmount != 400 || listed[0].RemainingAmount != 600 || len(listed[0].RepaymentTransactionIDs) != 1 || listed[0].RepaymentTransactionIDs[0] != repayment.ID {
 		t.Fatalf("listed repayment totals = %+v, %v", listed, err)
 	}
 	if _, err = repo.Update(owner, row.ID, contract.ObligationUpdate{Direction: entity.ObligationLent, PrincipalAmount: 1_000, Counterparty: "A", DueOn: due, ExpectedVersion: 1}); !errors.Is(err, contract.ErrObligationInvalid) {

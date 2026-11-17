@@ -42,6 +42,9 @@ func (r *ObligationPostgresRepository) List(ownerID string) ([]entity.Obligation
 			return nil, err
 		}
 	}
+	if err := fillRepaymentTransactionIDs(r.db, strings.TrimSpace(ownerID), rows); err != nil {
+		return nil, err
+	}
 	return rows, nil
 }
 
@@ -217,5 +220,36 @@ func obligationSummary(tx *gorm.DB, ownerID, id string) (*entity.Obligation, err
 	if err := row.SetRepaidAmount(repaid); err != nil {
 		return nil, err
 	}
+	if err := fillRepaymentTransactionIDs(tx, ownerID, []entity.Obligation{row}); err != nil {
+		return nil, err
+	}
 	return &row, nil
+}
+
+func fillRepaymentTransactionIDs(db *gorm.DB, ownerID string, rows []entity.Obligation) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row.ID != "" {
+			ids = append(ids, row.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var links []entity.ObligationRepayment
+	if err := db.Where("owner_id = ? AND obligation_id IN ?", ownerID, ids).
+		Order("created_at ASC, transaction_id ASC").Find(&links).Error; err != nil {
+		return err
+	}
+	byObligation := make(map[string][]string, len(ids))
+	for _, link := range links {
+		byObligation[link.ObligationID] = append(byObligation[link.ObligationID], link.TransactionID)
+	}
+	for i := range rows {
+		rows[i].RepaymentTransactionIDs = byObligation[rows[i].ID]
+	}
+	return nil
 }

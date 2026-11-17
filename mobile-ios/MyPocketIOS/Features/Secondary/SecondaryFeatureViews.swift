@@ -2021,7 +2021,8 @@ enum ObligationRepaymentPolicy {
         guard obligation.remainingAmount > 0 else { return [] }
         return transactions
             .filter {
-                $0.type == expectedTransactionType(for: obligation)
+                !obligation.repaymentTransactionIDs.contains($0.id)
+                    && $0.type == expectedTransactionType(for: obligation)
                     && $0.amount > 0
                     && $0.amount <= obligation.remainingAmount
                     && $0.transferID == nil

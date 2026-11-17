@@ -40,7 +40,19 @@ with the matching direction and link it as a principal repayment.
    native surface in `FinanceAPI` (list, create, update, archive, repayment
    link).
 2. Verify candidate filtering for direction and ordinary transaction shape.
+   The obligation response also carries `repayment_transaction_ids`; the
+   native selector must hide transactions already linked to any obligation so
+   a server-rejected candidate is never presented as available.
 3. Run focused and full `MyPocketIOSTests`; add model/policy tests for candidate
    selection and repayment route construction.
 4. Update the transaction/account screen contract, backlog, validation matrix
    and release notes after implementation.
+
+## Duplicate-link projection reconciliation — 2026-11-17
+
+The obligation response now exposes `repayment_transaction_ids` as a
+read-only projection. Native `ObligationRepaymentPolicy` excludes those IDs
+before building the selector, while the server remains authoritative for
+owner isolation and races. Existing payloads without the optional field remain
+decodable. PostgreSQL obligation lifecycle tests verify the projection after
+linking; the signed native suite passes 491/491.

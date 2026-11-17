@@ -128,7 +128,10 @@ owner-isolated and version-safe; list results derive repaid/remaining amounts.
 Transaction edits and obligation direction changes now preserve those
 repayment invariants atomically under a consistent transaction→obligation lock
 order.
-The MCP owner inventory grows from 116 to 121. Native `Sổ nợ` list, repayment,
+The MCP owner inventory grows from 116 to 121. Obligation responses also expose
+the read-only `repayment_transaction_ids` projection so native candidate selectors
+can hide transactions already linked to an obligation before the server rejects a
+duplicate. Native `Sổ nợ` list, repayment,
 edit and archive flows are implemented locally; Assistant proposal flow and
 interest/report/hũ semantics remain open. Migration `000055` is the release
 candidate in this merge and must not be presented as a production rollout.

@@ -96,7 +96,7 @@ against the release database before release.
 | Check | Result |
 | --- | --- |
 | Active obligation list and owner-scoped model decode | PASS: full `MyPocketIOSTests` run on iPhone 16 simulator |
-| Repayment candidate direction filtering | PASS: `testObligationRepaymentCandidatesMatchDirectionAndExcludeSpecialRows` |
+| Repayment candidate direction and duplicate-link filtering | PASS: `testObligationRepaymentCandidatesMatchDirectionAndExcludeSpecialRows` hides IDs returned in `repayment_transaction_ids`; the PostgreSQL lifecycle test also verifies the response projection contains the linked transaction ID |
 | Link route construction | PASS by compile/API seam: `POST /obligations/{id}/repayments/{transaction_id}`; runtime owner/UAT still pending |
 | Wallet neutrality | PASS by implementation seam: link calls only the existing obligation route; no native transaction create path is invoked |
 
@@ -109,7 +109,7 @@ against the release database before release.
 | Archive confirmation and history preservation | PASS by implementation seam: explicit confirmation calls `POST /obligations/{id}/archive`; no repayment or transaction delete path is invoked |
 | Superseded refresh protection | PASS by implementation seam: each list load is generation-gated, so a pre-mutation refresh cannot overwrite a newer mutation reload |
 | Shortcut retry identity | PASS: `testBankNotificationShortcutIdentityIsStableAcrossRetries` proves identical payloads reuse the same bounded request/idempotency identity while changed text produces a different identity |
-| Native test target | PASS: full `MyPocketIOSTests` target passed 491/491 on the pinned iPhone 16 simulator with signing enabled (`CODE_SIGNING_ALLOWED=YES`, result bundle `/tmp/mypocket-native-full-proof.xcresult`); only pre-existing `MPBackgroundWrite` warnings remain. An unsigned run (`CODE_SIGNING_ALLOWED=NO`) is not a valid Keychain regression signal and returns `errSecMissingEntitlement` (`-34018`). |
+| Native test target | PASS: full `MyPocketIOSTests` target passed 491/491 on the pinned iPhone 16 simulator with signing enabled (`CODE_SIGNING_ALLOWED=YES`, result bundle `/tmp/mypocket-native-full-obligation-filter2.xcresult`); only pre-existing `MPBackgroundWrite` warnings remain. An unsigned run (`CODE_SIGNING_ALLOWED=NO`) is not a valid Keychain regression signal and returns `errSecMissingEntitlement` (`-34018`). |
 | Interest split | OPEN: no native or backend contract exists yet; this slice intentionally does not invent one |
 
 Interactive edit/archive confirmation and stale-conflict recovery remain

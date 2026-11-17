@@ -90,6 +90,10 @@ archiving an obligation while retaining repayment history. Interest split and
 repayment creation remain open domain/API work. Portfolio wallet settlement is
 tracked separately below and is no longer part of this card's remaining work.
 
+The 2026-11-17 reconciliation also projects linked repayment transaction IDs
+from the obligation API; the native selector hides transactions already used by
+another obligation instead of waiting for a server rejection.
+
 [Maintenance detail design](tickets/TICKET-06-04-NATIVE-MAINTENANCE-20261117-DETAIL_DESIGN.md)
 
 ## Travel event wallet scope — implemented locally, in_review, 2026-11-17

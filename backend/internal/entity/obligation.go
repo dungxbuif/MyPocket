@@ -32,6 +32,10 @@ type Obligation struct {
 	UpdatedAt       time.Time           `json:"updated_at"`
 	RepaidAmount    int64               `json:"repaid_amount" gorm:"-"`
 	RemainingAmount int64               `json:"remaining_amount" gorm:"-"`
+	// RepaymentTransactionIDs is a read-only projection used by clients to
+	// avoid presenting a transaction that is already linked to an obligation.
+	// It is never persisted on the obligation row.
+	RepaymentTransactionIDs []string `json:"repayment_transaction_ids,omitempty" gorm:"-"`
 }
 
 func (o *Obligation) Validate() error {

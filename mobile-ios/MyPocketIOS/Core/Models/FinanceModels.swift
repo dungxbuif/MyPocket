@@ -734,6 +734,84 @@ struct ObligationModel: Codable, Identifiable, Equatable, Sendable {
     var archivedAt: String?
     var repaidAmount: Int64
     var remainingAmount: Int64
+    var repaymentTransactionIDs: [String] = []
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case ownerID
+        case direction
+        case principalAmount
+        case counterparty
+        case dueOn
+        case note
+        case version
+        case archivedAt
+        case repaidAmount
+        case remainingAmount
+        case repaymentTransactionIDs
+    }
+
+    init(
+        id: String,
+        ownerID: String?,
+        direction: String,
+        principalAmount: Int64,
+        counterparty: String,
+        dueOn: String,
+        note: String?,
+        version: Int64,
+        archivedAt: String?,
+        repaidAmount: Int64,
+        remainingAmount: Int64,
+        repaymentTransactionIDs: [String] = []
+    ) {
+        self.id = id
+        self.ownerID = ownerID
+        self.direction = direction
+        self.principalAmount = principalAmount
+        self.counterparty = counterparty
+        self.dueOn = dueOn
+        self.note = note
+        self.version = version
+        self.archivedAt = archivedAt
+        self.repaidAmount = repaidAmount
+        self.remainingAmount = remainingAmount
+        self.repaymentTransactionIDs = repaymentTransactionIDs
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        ownerID = try container.decodeIfPresent(String.self, forKey: .ownerID)
+        direction = try container.decode(String.self, forKey: .direction)
+        principalAmount = try container.decode(Int64.self, forKey: .principalAmount)
+        counterparty = try container.decode(String.self, forKey: .counterparty)
+        dueOn = try container.decode(String.self, forKey: .dueOn)
+        note = try container.decodeIfPresent(String.self, forKey: .note)
+        version = try container.decode(Int64.self, forKey: .version)
+        archivedAt = try container.decodeIfPresent(String.self, forKey: .archivedAt)
+        repaidAmount = try container.decode(Int64.self, forKey: .repaidAmount)
+        remainingAmount = try container.decode(Int64.self, forKey: .remainingAmount)
+        repaymentTransactionIDs = try container.decodeIfPresent([String].self, forKey: .repaymentTransactionIDs) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(ownerID, forKey: .ownerID)
+        try container.encode(direction, forKey: .direction)
+        try container.encode(principalAmount, forKey: .principalAmount)
+        try container.encode(counterparty, forKey: .counterparty)
+        try container.encode(dueOn, forKey: .dueOn)
+        try container.encodeIfPresent(note, forKey: .note)
+        try container.encode(version, forKey: .version)
+        try container.encodeIfPresent(archivedAt, forKey: .archivedAt)
+        try container.encode(repaidAmount, forKey: .repaidAmount)
+        try container.encode(remainingAmount, forKey: .remainingAmount)
+        if !repaymentTransactionIDs.isEmpty {
+            try container.encode(repaymentTransactionIDs, forKey: .repaymentTransactionIDs)
+        }
+    }
 }
 
 struct ObligationInputModel: Codable, Sendable {
