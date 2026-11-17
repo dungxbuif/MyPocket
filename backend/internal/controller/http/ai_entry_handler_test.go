@@ -32,6 +32,52 @@ func (aiEntryCapabilityStorage) Put(context.Context, string, string, []byte) err
 func (aiEntryCapabilityStorage) Delete(context.Context, string) error              { return nil }
 func (aiEntryCapabilityStorage) SignedGet(context.Context, string) (string, error) { return "", nil }
 
+type aiEntryDownloadRepository struct{}
+
+func (aiEntryDownloadRepository) CreateSession(context.Context, string) (*entity.AIEntrySession, error) {
+	return nil, nil
+}
+func (aiEntryDownloadRepository) CreateProcess(context.Context, string, string) error { return nil }
+func (aiEntryDownloadRepository) CreateAttachments(context.Context, []entity.AIEntryAttachment) error {
+	return nil
+}
+func (aiEntryDownloadRepository) UpdateAttachmentOCR(context.Context, string, string, []string, bool) error {
+	return nil
+}
+func (aiEntryDownloadRepository) AttachmentForTransaction(_ context.Context, owner, transactionID, attachmentID string) (*entity.AIEntryAttachment, error) {
+	if owner == "" || transactionID == "" || attachmentID == "" {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return &entity.AIEntryAttachment{OwnerID: owner, ObjectKey: "private/owner/batch/attachment/receipt.pdf"}, nil
+}
+func (aiEntryDownloadRepository) Session(context.Context, string, string) (*entity.AIEntrySession, error) {
+	return nil, nil
+}
+func (aiEntryDownloadRepository) LatestSession(context.Context, string) (*entity.AIEntrySession, error) {
+	return nil, nil
+}
+func (aiEntryDownloadRepository) BeginMessage(context.Context, string, string, string, string, string) (string, bool, error) {
+	return "", false, nil
+}
+func (aiEntryDownloadRepository) FinishMessage(context.Context, string, string, string, entity.AIExtractOutput) error {
+	return nil
+}
+func (aiEntryDownloadRepository) FailMessage(context.Context, string, string, string, string, string, string) error {
+	return nil
+}
+func (aiEntryDownloadRepository) EditProposal(context.Context, string, string, int, entity.AIEntryDraft) (*entity.AIEntryProposal, error) {
+	return nil, nil
+}
+func (aiEntryDownloadRepository) DecideProposal(context.Context, string, string, int, bool) (*entity.AIEntryProposal, error) {
+	return nil, nil
+}
+
+type aiEntryDownloadStorage struct{ aiEntryCapabilityStorage }
+
+func (aiEntryDownloadStorage) SignedGet(context.Context, string) (string, error) {
+	return "https://objects.example.test/signed/receipt.pdf", nil
+}
+
 func TestAIEntryRoutesExposeOneShotProcessInsteadOfSessions(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := &Router{Engine: gin.New(), AuthMiddleware: &AuthMiddleware{}}
@@ -50,6 +96,40 @@ func TestAIEntryRoutesExposeOneShotProcessInsteadOfSessions(t *testing.T) {
 		if strings.Contains(route, "/sessions") || strings.Contains(route, "/messages") {
 			t.Fatalf("conversation/session route must not be public: %s", route)
 		}
+	}
+}
+
+func TestAIEntryDownloadNegotiatesJSONURLWithoutChangingRedirectDefault(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.Use(func(c *gin.Context) { c.Set(contextUserIDKey, "owner"); c.Next() })
+	handler := &AIEntryHandler{Service: &usecase.AIEntryService{Entries: aiEntryDownloadRepository{}, Storage: aiEntryDownloadStorage{}}}
+	engine.GET("/transactions/:id/attachments/:attachmentId/download", handler.DownloadAttachment)
+
+	jsonRequest := httptest.NewRequest(http.MethodGet, "/transactions/tx-1/attachments/att-1/download", nil)
+	jsonRequest.Header.Set("Accept", "application/json")
+	jsonResponse := httptest.NewRecorder()
+	engine.ServeHTTP(jsonResponse, jsonRequest)
+	if jsonResponse.Code != http.StatusOK {
+		t.Fatalf("JSON download status = %d; body=%s", jsonResponse.Code, jsonResponse.Body.String())
+	}
+	var payload struct {
+		Data struct {
+			URL string `json:"url"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(jsonResponse.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Data.URL != "https://objects.example.test/signed/receipt.pdf" {
+		t.Fatalf("JSON download URL = %q", payload.Data.URL)
+	}
+
+	redirectRequest := httptest.NewRequest(http.MethodGet, "/transactions/tx-1/attachments/att-1/download", nil)
+	redirectResponse := httptest.NewRecorder()
+	engine.ServeHTTP(redirectResponse, redirectRequest)
+	if redirectResponse.Code != http.StatusFound || redirectResponse.Header().Get("Location") != payload.Data.URL {
+		t.Fatalf("default download = status %d location %q", redirectResponse.Code, redirectResponse.Header().Get("Location"))
 	}
 }
 

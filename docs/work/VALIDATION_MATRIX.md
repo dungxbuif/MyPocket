@@ -462,7 +462,7 @@ reconciliation inspected the Swift diff and build manifest without rerunning tes
 
 | Gate | Evidence | Result |
 | --- | --- | --- |
-| Attachment response negotiation | `backend/internal/controller/http/ai_entry_handler.go`; focused handler route/capability tests | PASS locally: default download remains a 302; `Accept: application/json` returns only a short-lived signed URL envelope after owner-scoped lookup |
+| Attachment response negotiation | `backend/internal/controller/http/ai_entry_handler.go`; `TestAIEntryDownloadNegotiatesJSONURLWithoutChangingRedirectDefault`; full `go test ./...` | PASS locally: default download remains a 302; `Accept: application/json` returns only a short-lived signed URL envelope after owner-scoped lookup |
 | Frontend attachment model/service | `app/src/services/ai.ts`; `app/scripts/ai-entry.test.mjs` | PASS locally: proposal attachment IDs and per-file diagnostics decode; URL request carries bearer auth and JSON Accept; signed URL is validated before use |
 | Approved proposal UI | `EntryProposalRow`; AI-entry SSR contract | PASS locally: terminal approved rows are not editable and expose one “Mở chứng từ” action per linked attachment; failed opens show an inline error |
 | Browser regression | `npm run test:ai` (SSR + Chromium) and `npm run typecheck` | PASS locally: existing one-shot batch, save-all, reject and transaction flows remain green |
