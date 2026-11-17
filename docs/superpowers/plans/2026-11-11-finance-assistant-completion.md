@@ -39,10 +39,10 @@
 - Produces: `FinanceToolCall`, `FINANCE_READ_TOOLS`, and `LiveFinanceContext.execute(owner_id, calls, delegated_credential)`.
 - Consumes: existing `MyPocketClient.read` and credential vault.
 
-- [ ] Add failing tests for catalog names, exact allow-list, safe parameter bounds, unknown/write rejection, missing delegation and deterministic rich parts.
-- [ ] Run `python -m pytest -q finance-assistant/tests/test_mypocket.py` and confirm failure.
-- [ ] Implement immutable tool metadata, validated call arguments and the executor; keep `MyPocketClient` read-only.
-- [ ] Re-run the focused tests and confirm pass.
+- [x] Add failing tests for catalog names, exact allow-list, safe parameter bounds, unknown/write rejection, missing delegation and deterministic rich parts.
+- [x] Run `python -m pytest -q finance-assistant/tests/test_mypocket.py` and confirm failure.
+- [x] Implement immutable tool metadata, validated call arguments and the executor; keep `MyPocketClient` read-only.
+- [x] Re-run the focused tests and confirm pass.
 
 ### Task 2: Bounded LangGraph model/tool loop
 
@@ -54,10 +54,10 @@
 - Consumes: Task 1 executor and catalog.
 - Produces: model protocol with a structured tool-decision response and an `AgentRuntime` loop capped at three tool rounds.
 
-- [ ] Add failing tests for no-tool chat, one/multiple tool calls, repeated-call cap, read failure and owner/delegation propagation.
-- [ ] Run the focused tests and confirm failure.
-- [ ] Implement model tool binding/decision normalization and the bounded graph node loop; never include owner or credential in model-visible arguments.
-- [ ] Re-run focused tests and confirm pass.
+- [x] Add failing tests for no-tool chat, one/multiple tool calls, repeated-call cap, read failure and owner/delegation propagation.
+- [x] Run the focused tests and confirm failure.
+- [x] Implement model tool binding/decision normalization and the bounded graph node loop; never include owner or credential in model-visible arguments.
+- [x] Re-run focused tests and confirm pass.
 
 ### Task 3: Capability and compatibility contract
 
@@ -70,9 +70,9 @@
 - Consumes: Task 1 public catalog.
 - Produces: truthful `/api/v1/ai/advisor/capabilities` read-tool names with `write=false` and `direct_writes=false`.
 
-- [ ] Change the capability test to expect the five read tools and retained write prohibitions; run it and confirm failure.
-- [ ] Return the stable catalog without changing the native envelope.
-- [ ] Run API and native model tests and confirm pass.
+- [x] Change the capability test to expect the five read tools and retained write prohibitions; run it and confirm failure.
+- [x] Return the stable catalog without changing the native envelope.
+- [x] Run API and native model tests and confirm pass.
 
 ### Task 4: Recovery and complete regression proof
 
@@ -84,10 +84,20 @@
 - Consumes: existing backup/restore scripts and PostgreSQL schema.
 - Produces: reproducible evidence that database authority and workspace projection survive restore.
 
-- [ ] Run all Finance Assistant tests including the PostgreSQL integration test.
-- [ ] Run an isolated disposable backup/restore drill covering one memory, separate app/Telegram history, owner isolation and workspace archive permissions.
-- [ ] If a defect appears, add a failing regression test, patch minimally and repeat the drill.
-- [ ] Run backend proxy tests and the repository verification gates.
+- [x] Run all Finance Assistant tests including the PostgreSQL integration test.
+- [x] Run an isolated disposable backup/restore drill covering one memory, separate app/Telegram history, owner isolation and workspace archive permissions.
+- [x] No defect surfaced in the isolated drill; no additional regression patch was required.
+- [x] Run backend proxy tests and the repository verification gates.
+
+### Local integration checkpoint — 2026-11-17
+
+Tasks 1–4 are verified locally without UAT: Python suite `87 passed, 2
+skipped` plus three disposable PostgreSQL integration tests, Go backend
+`946 passed`, and the focused native suite `168 passed, 0 failures`. A fresh
+PostgreSQL 17 backup/restore drill also passed with one owner memory, separate
+app/Telegram histories, owner isolation, SHA-256 verification, snapshot mode
+0700 and restored Markdown mode 0600. No production database, provider key,
+Telegram token or live device was used.
 
 ### Task 5: Documentation, release and E2E
 
@@ -103,7 +113,7 @@
 - Consumes: verified outputs from Tasks 1-4.
 - Produces: human and AI-readable shipped contract plus release evidence.
 
-- [ ] Reconcile every claim with executed evidence and leave unrun production/user gates explicit.
+- [x] Reconcile every claim with executed evidence and leave unrun production/user gates explicit.
 - [ ] Commit and merge reviewed changes to `main`; verify runner/protected secret/tag rules.
 - [ ] Create exactly one new `prod-<semver>` tag and observe the app and ops receipt pipelines.
 - [ ] Verify native app chat, Telegram tool-selected read, memory recall, transcript separation, service health and unrelated stack health without logging secrets or financial data.

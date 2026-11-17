@@ -1,7 +1,7 @@
 ---
 artifact_type: implementation_audit
 id: FINANCE-ASSISTANT-COMPLETION-AUDIT-20261111
-status: released_owner_rotation_pending
+status: verified_local_integration_uat_open
 owner: shared
 ---
 
@@ -75,15 +75,27 @@ mutation is exposed.
   preservation. Each integration case uses its own migrated schema; the
   container was isolated and removed after verification. Production
   migration/DR remains a separate gate.
-- Local rerun on 2026-11-17 executes the complete Python suite against a fresh
-  disposable PostgreSQL 17 container: 87 passed, 0 skipped. Each integration
-  test still creates and drops its own migrated schema; the temporary container
-  was stopped after the run. This is local evidence only and does not claim a
-  production DR drill or live Telegram/provider acceptance.
+- Local rerun on 2026-11-17 executes the complete Python suite: 87 passed and 2
+  environment-gated PostgreSQL cases skipped. A separate disposable PostgreSQL
+  17 integration run passed 3 tests; the temporary container was stopped after
+  verification. This is local evidence only and does not claim a production DR
+  drill or live Telegram/provider acceptance.
 - The native target now publishes one App Intent shortcut, `Ghi giao dịch bằng
   AI`, which opens the existing review-first AI entry route. It carries no
   financial identifiers and cannot approve or write a ledger row by itself;
   manual Shortcuts gallery/device UAT remains pending.
+
+## Local integration checkpoint — 2026-11-17
+
+The requested code-and-integration pass is complete without UAT. A fresh
+disposable PostgreSQL 17 backup/restore drill passed checksum validation,
+restored one memory, preserved separate app/Telegram histories, retained owner
+isolation, and preserved mode-0600 Markdown projections. Current local
+evidence is 87 Python tests with two environment-gated skips, three dedicated
+PostgreSQL integration tests, 946 Go backend tests, and 168 focused native
+simulator tests with zero failures. Production deployment, live provider or
+Telegram probing, physical-device Shortcuts acceptance, and credential
+rotation remain explicit gates rather than claims of completion.
 
 ## Affected contracts
 

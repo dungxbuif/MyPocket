@@ -167,7 +167,7 @@ needed by the production Keychain paths and produces misleading failures.
 | --- | --- |
 | Backend auth/proxy/delegation | PASS: controller HTTP package 316 tests |
 | Python suite without PostgreSQL | PASS: 87 passed, 2 skipped, 15 dependency deprecation warnings; the two PostgreSQL-only integration cases remain environment-gated |
-| PostgreSQL 17 migration + full Python suite | PASS: 85 total: 83 local tests plus 2 PostgreSQL integration tests on a disposable PostgreSQL 17 network; both integration cases create/drop unique migrated schemas, covering restart durability, owner isolation, encrypted durable app/Telegram intake, concurrent owner memory correction, monotonic dream lease generation and official LangGraph checkpoint/store |
+| PostgreSQL 17 migration + integration | PASS: targeted disposable PostgreSQL 17 run completed 3 integration tests, including migration-backed restart durability, owner isolation, encrypted durable app/Telegram intake, concurrent owner memory correction, monotonic dream lease generation and official LangGraph checkpoint/store; the full non-PostgreSQL suite remains 87 passed with 2 environment-gated skips |
 | Model-selected finance tools | PASS: exact read-only catalog (`home`, `wallets`, `transactions`, `budgets`, `jars`), owner/delegation injection, invalid/write rejection, rich-part ordering and three-round cap |
 | OpenAI-compatible request contract | PASS: selected endpoint/model, bearer header and `max_completion_tokens=4096`; no live provider call |
 | External compatibility SSE parity | PASS: `pytest -q finance-assistant/tests/test_api.py -k 'events or async_run_events'` (2 passed); terminal frames use `text/event-stream`, explicit bounded payloads, trimmed `after_seq`/`Last-Event-ID` precedence, signed-64-bit cursor validation, owner isolation, and OpenAPI advertises both cursor inputs |
@@ -176,7 +176,7 @@ needed by the production Keychain paths and produces misleading failures.
 | Native generic simulator build and focused model/run tests | PASS: project/base/icon guards and focused `AIModelsTests` on iPhone 16 Simulator; no new physical-device UAT |
 | Apple Shortcuts AI transaction entry | PASS: `MyPocketAppShortcuts` exposes `Ghi giao dịch bằng AI` and opens the authenticated `mypocket://app/ai-entry` review flow; device Shortcuts gallery/UAT remains pending |
 | Production release and webhook/provider probe | `prod-1.3.21` app pipeline `#888` and ops pipeline `#890` PASS; deploy and production verify jobs PASS; Telegram selected the jars read path, recalled an explicit preference and truthfully acknowledged a new durable remember request |
-| Backup/restore drill | PASS on disposable PostgreSQL 17 and workspace tree: checksums, memory, separate app/Telegram history, owner isolation, snapshot 0700 and Markdown 0600; production DR drill not run |
+| Backup/restore drill | PASS on a fresh disposable PostgreSQL 17 and workspace tree (2026-11-17): checksum validation, one owner memory, separate app/Telegram history, owner isolation, snapshot 0700 and restored Markdown 0600; production DR drill not run |
 
 Security gate: a Telegram bot token was pasted into the conversation and was
 used for the temporary production E2E at the owner's direction. It must be
@@ -185,13 +185,13 @@ is not recorded in repository evidence.
 
 ### Local regression rerun — 2026-11-17
 
-`TEST_FINANCE_ASSISTANT_DATABASE_URL=postgresql://... /tmp/mypocket-finance-assistant-venv/bin/python -m pytest -q`
-ran against a disposable PostgreSQL 17 container with per-test migrated
-schemas: **87 passed**, 15 dependency deprecation warnings, 0 skipped. The
-container was stopped after the run; no production database or credentials were
-used. This strengthens local integration evidence but does not replace the
-remaining protected deployment, live provider, Telegram owner-UAT or credential
-rotation gates.
+`PYTHONPATH=src /Users/dungxbuif/workspace/projects/MyPocket-finance-assistant/finance-assistant/.venv/bin/python -m pytest -q`
+ran the complete local suite: **87 passed, 2 skipped**, with 15 dependency
+deprecation warnings. A separate disposable PostgreSQL 17 integration run
+passed **3 tests**, and the backup/restore drill passed checksum and permission
+checks. No production database or credentials were used. This strengthens local
+integration evidence but does not replace the remaining protected deployment,
+live provider, Telegram owner-UAT or credential-rotation gates.
 
 ## Borrowing/lending obligations API — 2026-11-10
 

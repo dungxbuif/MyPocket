@@ -161,6 +161,11 @@ workspace archive; checksum validation passed, snapshot directory mode was
 0700 and restored Markdown files retained mode 0600. This proves the scripts
 and data contract on disposable data, not a production disaster-recovery drill.
 
+The same drill was rerun locally on 2026-11-17 against a fresh PostgreSQL 17
+container with the current scripts; checksum, owner isolation, separate channel
+history and 0700/0600 permission checks passed again. No production database or
+credential was used.
+
 ## Live Telegram enrollment verification — 2026-11-11
 
 The first production adapter will be enrolled for the established primary
