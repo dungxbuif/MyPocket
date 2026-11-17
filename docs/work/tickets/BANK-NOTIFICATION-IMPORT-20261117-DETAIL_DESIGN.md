@@ -59,8 +59,10 @@ app session for foreground/review-first use. User API keys and MCP cannot issue
 or revoke this authority. The account identifier is treated as masked metadata,
 not as an authentication factor. Logout clears the local authority and
 best-effort revokes it server-side before another account can use the device.
-Delayed issue responses are discarded after an account switch, and stale
-failures can clear only the matching authority ID.
+Delayed issue responses are discarded after an account switch, including the
+case where a background authority started while no session was present and a
+new session appears before the response returns. Stale failures can clear only
+the matching authority ID.
 
 ## Verification and remaining gate
 

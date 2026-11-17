@@ -41,6 +41,12 @@ enum BankNotificationImportIdentity {
     }
 }
 
+enum BankNotificationShortcutAccountGuard {
+    static func sessionOwnerMatches(expectedOwnerID: String?, currentOwnerID: String?) -> Bool {
+        expectedOwnerID == currentOwnerID
+    }
+}
+
 /// Stores only the one-time secret for the owner-approved, ingestion-only
 /// authority. The item is device-bound and available after the first unlock so
 /// a supported background Shortcut can run without exporting credentials.
@@ -175,6 +181,13 @@ struct ImportBankNotificationIntent: AppIntent {
                 expectedOwnerID: authority == nil ? signedInOwnerID : nil,
                 expectedSessionOwnerID: authority == nil ? nil : signedInOwnerID
             )
+            let currentSignedInOwnerID = KeychainSessionStore().load()?.user.id
+            guard BankNotificationShortcutAccountGuard.sessionOwnerMatches(
+                expectedOwnerID: signedInOwnerID,
+                currentOwnerID: currentSignedInOwnerID
+            ) else {
+                return .result(dialog: IntentDialog(stringLiteral: "Tài khoản đã thay đổi trong lúc gửi. Hãy chạy lại phím tắt."))
+            }
             if let authority, authorityStore.load(ownerID: signedInOwnerID)?.id != authority.id {
                 return .result(dialog: IntentDialog(stringLiteral: "Quyền nhập nền đã thay đổi. Hãy chạy lại phím tắt sau khi mở MyPocket."))
             }

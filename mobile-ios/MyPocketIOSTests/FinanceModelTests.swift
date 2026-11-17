@@ -57,6 +57,13 @@ final class FinanceModelTests: XCTestCase {
         XCTAssertLessThanOrEqual(first.count, 128)
     }
 
+    func testBankNotificationShortcutRejectsAccountSwitchDuringRequest() {
+        XCTAssertTrue(BankNotificationShortcutAccountGuard.sessionOwnerMatches(expectedOwnerID: nil, currentOwnerID: nil))
+        XCTAssertTrue(BankNotificationShortcutAccountGuard.sessionOwnerMatches(expectedOwnerID: "owner-a", currentOwnerID: "owner-a"))
+        XCTAssertFalse(BankNotificationShortcutAccountGuard.sessionOwnerMatches(expectedOwnerID: nil, currentOwnerID: "owner-b"))
+        XCTAssertFalse(BankNotificationShortcutAccountGuard.sessionOwnerMatches(expectedOwnerID: "owner-a", currentOwnerID: "owner-b"))
+    }
+
     func testBankNotificationDeviceAuthorityIsOwnerBoundInKeychain() throws {
         let store = BankNotificationImportAuthorityStore(service: "com.mypocket.tests", account: UUID().uuidString)
         defer { store.clear() }
