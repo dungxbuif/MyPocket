@@ -43,6 +43,10 @@ until a terminal run event, then reloads persisted history. This removes the
 synchronous provider wait from the browser; provider latency, reconnect and
 production UAT remain open.
 
+Advisor query follow-up 2026-11-17: `get_finance_summary` now carries a bounded
+expense category breakdown and source-bound category facts, so questions about
+where spending went no longer depend on an unfiltered transaction page.
+
 ## Transaction lookup/edit/delete/duplicate — implemented locally, in_review, 2026-11-17
 
 The transaction ledger already had owner-scoped wallet/time/category filtering,

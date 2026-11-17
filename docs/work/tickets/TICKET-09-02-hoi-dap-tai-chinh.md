@@ -35,6 +35,11 @@ reloads persisted messages after a terminal event. This keeps the UI responsive
 while preserving the server as the source of truth. The synchronous endpoint is
 left intact for native/compatibility clients.
 
+`get_finance_summary` now also returns a bounded expense category breakdown
+(top five categories, uncategorized, and an explicit `Khác` bucket) plus
+owner-scoped source facts for those amounts. The aggregate and breakdown share
+the same repeatable-read query scope and canonical report predicate.
+
 Local verification: `npm run typecheck`, `npm run test:design`, and `npm run build`.
 Configured-provider browser proof, physical-device acceptance, and production
 promotion remain open.

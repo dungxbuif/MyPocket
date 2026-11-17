@@ -139,6 +139,7 @@ compile, and the shared state/error paths rather than tapping the full flow.
 |---|---|
 | Advisor HTTP route surface | PASS: focused `go test ./internal/controller/http -run 'TestAdvisor' -count=1` completed 27 tests; async submit, reset, by-request recovery, run status, cancel and replay-only SSE routes are mounted and owner-scoped. |
 | Capability catalog parity | PASS: `/capabilities` now advertises the complete bounded registry, including category reads and `revise_pending_proposal`; handler regression asserts the exact list. |
+| Summary category facts | PASS: `get_finance_summary` returns top-five/uncategorized/`Khác` expense buckets from the same owner/time/report scope and emits source-bound category facts; migrated PostgreSQL repository coverage asserts the canonical category amount. |
 | Advisor use-case contracts | PASS: focused `go test ./internal/usecase -run 'TestAdvisor' -count=1` completed 103 tests, covering bounded tools, typed proposals, cancellation, lease/generation guards and context limits. |
 | Fact-bundle transaction drilldown | PASS: persisted query scopes are owner-bound; the route rebuilds a bounded `search_transactions` query from the selected scope, returns fresh pagination metadata, and rejects unknown scope references. Handler/MCP route tests pass; full backend suite `go test ./... -count=1` reports 938 passed. |
 | Documentation/code reconciliation | PASS: `AI-ADVISOR-01-DETAIL_DESIGN.md` and the generated OpenAPI surface record the implemented route/runtime surface. |

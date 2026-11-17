@@ -47,6 +47,25 @@ func TestCategoryCursorRejectsDifferentOwnerFilterScope(t *testing.T) {
 	}
 }
 
+func TestBuildSummaryCategoriesKeepsUncategorizedAndOtherBuckets(t *testing.T) {
+	rows := make([]financeSummaryCategoryRow, 0, 7)
+	for index := 0; index < 6; index++ {
+		id := uuid.NewString()
+		rows = append(rows, financeSummaryCategoryRow{CategoryID: &id, Name: string(rune('A' + index)), Amount: int64(100 - index), Count: int64(index + 1)})
+	}
+	rows = append(rows, financeSummaryCategoryRow{Name: "Khoản chi chưa phân nhóm", Amount: 4, Count: 2})
+	items := buildSummaryCategories(rows)
+	if len(items) != 7 || items[0].Name != "A" || items[0].Bucket != "root" {
+		t.Fatalf("unexpected top categories: %+v", items)
+	}
+	if items[5].Name != "Khoản chi chưa phân nhóm" || items[5].Bucket != "uncategorized" {
+		t.Fatalf("uncategorized bucket lost: %+v", items[5])
+	}
+	if items[6].Name != "Khác" || items[6].Amount != 95 || items[6].Count != 6 || items[6].Bucket != "other" {
+		t.Fatalf("other bucket incorrect: %+v", items[6])
+	}
+}
+
 func TestFinanceQueryPostgresSummaryUsesOwnerAndReportScope(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -138,15 +157,23 @@ func TestFinanceQueryPostgresSummaryUsesOwnerAndReportScope(t *testing.T) {
 		t.Fatalf("unexpected bundle: %+v", bundle)
 	}
 	var summary struct {
-		Income  int64 `json:"income"`
-		Expense int64 `json:"expense"`
-		Net     int64 `json:"net"`
+		Income     int64 `json:"income"`
+		Expense    int64 `json:"expense"`
+		Net        int64 `json:"net"`
+		Categories []struct {
+			Name   string `json:"name"`
+			Amount int64  `json:"amount"`
+			Bucket string `json:"bucket"`
+		} `json:"categories"`
 	}
 	if err := json.Unmarshal(bundle.Results[0].View, &summary); err != nil {
 		t.Fatal(err)
 	}
 	if summary.Income != 1000 || summary.Expense != 150 || summary.Net != 850 {
 		t.Fatalf("incorrect report: %+v", summary)
+	}
+	if len(summary.Categories) != 1 || summary.Categories[0].Name != "Food" || summary.Categories[0].Amount != 150 || summary.Categories[0].Bucket != "root" {
+		t.Fatalf("summary must expose canonical category breakdown: %+v", summary.Categories)
 	}
 	detailBundle, err := reader.ReadBundle(context.Background(), owner, []entity.NormalizedQuery{{Key: "q-detail", Kind: "get_transaction", ObjectIDs: []string{transactionID}}})
 	if err != nil {

@@ -142,10 +142,26 @@ func (r *FinanceQueryPostgresRepository) ReadBundle(ctx context.Context, ownerID
 }
 
 type financeSummaryView struct {
-	Income  int64 `json:"income"`
-	Expense int64 `json:"expense"`
-	Net     int64 `json:"net"`
-	Count   int64 `json:"count"`
+	Income     int64                    `json:"income"`
+	Expense    int64                    `json:"expense"`
+	Net        int64                    `json:"net"`
+	Count      int64                    `json:"count"`
+	Categories []financeSummaryCategory `json:"categories"`
+}
+
+type financeSummaryCategory struct {
+	CategoryID *string `json:"category_id,omitempty"`
+	Name       string  `json:"name"`
+	Amount     int64   `json:"amount"`
+	Count      int64   `json:"count"`
+	Bucket     string  `json:"bucket"`
+}
+
+type financeSummaryCategoryRow struct {
+	CategoryID *string `gorm:"column:category_id"`
+	Name       string  `gorm:"column:name"`
+	Amount     int64   `gorm:"column:amount"`
+	Count      int64   `gorm:"column:count"`
 }
 
 func (r *FinanceQueryPostgresRepository) readQuery(ctx context.Context, tx *gorm.DB, ownerID string, location *time.Location, asOf time.Time, query entity.NormalizedQuery) (entity.FinanceResult, error) {
@@ -198,7 +214,11 @@ func (r *FinanceQueryPostgresRepository) readQuery(ctx context.Context, tx *gorm
 	if err := queryDB.Select(selectSQL, entity.TransactionTypeIncome, entity.TransactionTypeExpense).Scan(&aggregate).Error; err != nil {
 		return entity.FinanceResult{}, err
 	}
-	view := financeSummaryView{Income: aggregate.Income, Expense: aggregate.Expense, Net: aggregate.Income - aggregate.Expense, Count: aggregate.Count}
+	categories, err := r.summaryCategories(ctx, queryDB)
+	if err != nil {
+		return entity.FinanceResult{}, err
+	}
+	view := financeSummaryView{Income: aggregate.Income, Expense: aggregate.Expense, Net: aggregate.Income - aggregate.Expense, Count: aggregate.Count, Categories: categories}
 	encoded, err := json.Marshal(view)
 	if err != nil {
 		return entity.FinanceResult{}, err
@@ -211,7 +231,52 @@ func (r *FinanceQueryPostgresRepository) readQuery(ctx context.Context, tx *gorm
 		{ID: query.Key + ".expense", Kind: "money", Integer: int64Ptr(view.Expense), Currency: &currency, SourceRef: query.Key},
 		{ID: query.Key + ".net", Kind: "money", Integer: int64Ptr(view.Net), Currency: &currency, SourceRef: query.Key},
 	}
+	for _, category := range view.Categories {
+		key := category.Name
+		if category.CategoryID != nil {
+			key = *category.CategoryID
+		}
+		result.Facts = append(result.Facts, entity.Fact{ID: query.Key + ".category." + key + ".expense", Kind: "money", Integer: int64Ptr(category.Amount), Currency: &currency, SourceRef: query.Key})
+	}
 	return result, nil
+}
+
+func (r *FinanceQueryPostgresRepository) summaryCategories(ctx context.Context, query *gorm.DB) ([]financeSummaryCategory, error) {
+	rows := make([]financeSummaryCategoryRow, 0, 8)
+	if err := query.Session(&gorm.Session{}).
+		Joins("LEFT JOIN categories ON categories.id = transactions.category_id").
+		Where("transactions.type = ?", entity.TransactionTypeExpense).
+		Select("transactions.category_id, COALESCE(categories.name, ?) AS name, COALESCE(SUM(transactions.amount), 0) AS amount, COUNT(*) AS count", "Khoản chi chưa phân nhóm").
+		Group("transactions.category_id, categories.name").
+		Order("amount DESC, name ASC").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	return buildSummaryCategories(rows), nil
+}
+
+func buildSummaryCategories(rows []financeSummaryCategoryRow) []financeSummaryCategory {
+	if len(rows) == 0 {
+		return []financeSummaryCategory{}
+	}
+	items := make([]financeSummaryCategory, 0, minInt(6, len(rows)))
+	otherAmount, otherCount := int64(0), int64(0)
+	for index, row := range rows {
+		bucket := "root"
+		if row.CategoryID == nil {
+			bucket = "uncategorized"
+		}
+		if index < 5 || row.CategoryID == nil {
+			items = append(items, financeSummaryCategory{CategoryID: row.CategoryID, Name: row.Name, Amount: row.Amount, Count: row.Count, Bucket: bucket})
+			continue
+		}
+		otherAmount += row.Amount
+		otherCount += row.Count
+	}
+	if otherCount > 0 {
+		items = append(items, financeSummaryCategory{Name: "Khác", Amount: otherAmount, Count: otherCount, Bucket: "other"})
+	}
+	return items
 }
 
 type financeComparisonView struct {
