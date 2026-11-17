@@ -109,12 +109,17 @@ against the release database before release.
 | Archive confirmation and history preservation | PASS by implementation seam: explicit confirmation calls `POST /obligations/{id}/archive`; no repayment or transaction delete path is invoked |
 | Superseded refresh protection | PASS by implementation seam: each list load is generation-gated, so a pre-mutation refresh cannot overwrite a newer mutation reload |
 | Shortcut retry identity | PASS: `testBankNotificationShortcutIdentityIsStableAcrossRetries` proves identical payloads reuse the same bounded request/idempotency identity while changed text produces a different identity |
-| Native test target | PASS: full `MyPocketIOSTests` target passed on iPhone 16 simulator (`xcodebuild -project mobile-ios/MyPocketIOS.xcodeproj -scheme MyPocketIOS -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 16' -only-testing:MyPocketIOSTests test`); only pre-existing `MPBackgroundWrite` warning remains |
+| Native test target | PASS: full `MyPocketIOSTests` target passed 491/491 on the pinned iPhone 16 simulator with signing enabled (`CODE_SIGNING_ALLOWED=YES`, result bundle `/tmp/mypocket-native-full-proof.xcresult`); only pre-existing `MPBackgroundWrite` warnings remain. An unsigned run (`CODE_SIGNING_ALLOWED=NO`) is not a valid Keychain regression signal and returns `errSecMissingEntitlement` (`-34018`). |
 | Interest split | OPEN: no native or backend contract exists yet; this slice intentionally does not invent one |
 
 Interactive edit/archive confirmation and stale-conflict recovery remain
 simulator/device UAT items; automated proof currently covers payload encoding,
 compile, and the shared state/error paths rather than tapping the full flow.
+
+Native test harness note — 2026-11-17: Keychain-backed tests require simulator
+code signing. The signed full run passed 491/491; do not use
+`CODE_SIGNING_ALLOWED=NO` for this target because it removes the entitlement
+needed by the production Keychain paths and produces misleading failures.
 
 ## Finance Assistant runtime reliability — 2026-11-11
 

@@ -60,5 +60,7 @@ does not invent an interest transaction or alter report inclusion.
 The native `Sổ nợ` list exposes edit and archive actions, preserves the draft
 on failed saves, and handles stale-version conflicts without retrying the
 stale payload. Backend obligation routes and repayment invariants are covered
-by owner-scoped API/MCP tests. Full native and backend suites pass locally;
-physical-device UAT and production rollout remain separate gates.
+by owner-scoped API/MCP tests. The signed iPhone 16 simulator run passed
+491/491 native tests on 2026-11-17; an unsigned run is invalid for these
+Keychain-backed tests because it yields `errSecMissingEntitlement` (`-34018`).
+Physical-device UAT and production rollout remain separate gates.
