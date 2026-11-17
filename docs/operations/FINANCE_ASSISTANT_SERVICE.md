@@ -69,6 +69,16 @@ notifications missed while disconnected. PostgreSQL rows remain authoritative;
 the notification contains no owner, credential or financial data. The worker
 does not use a fixed 30-second sleep.
 
+The external service's compatibility route
+`GET /api/v1/ai/advisor/runs/{id}/events` matches the backend replay contract:
+it is authenticated, owner-scoped, emits `text/event-stream` records with
+`id`, `event` and `data` fields for terminal runs, and accepts either
+`after_seq` or `Last-Event-ID`. A cursor at or after the emitted sequence
+returns an empty replay. It never invokes the model or fabricates token
+streaming. The compatibility facade derives the terminal envelope from the
+owner-scoped durable run snapshot; queued/running runs remain observable
+through the durable run route until the terminal snapshot is available.
+
 `FINANCE_ASSISTANT_CONTEXT_BUDGET_TOKENS` (default `16000`) controls the
 conservative UTF-8 budget for the active LangGraph context. When pressure is
 reached, older completed turns are summarized into checkpoint state and recent

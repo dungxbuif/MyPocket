@@ -84,6 +84,98 @@ def test_async_submit_is_durable_idempotent_and_cancellable_before_model_work(tm
     assert api.get(f"/api/v1/ai/advisor/runs/{run_id}", headers=headers).json()["data"]["status"] == "cancelled"
 
 
+def test_async_run_events_replay_terminal_state_as_authenticated_sse(tmp_path) -> None:
+    api = client(tmp_path)
+    headers = {"Authorization": bearer("owner-a"), "X-MyPocket-Delegation": "mpa_test.secret"}
+    created = api.post(
+        "/api/v1/ai/advisor/messages/async",
+        headers=headers,
+        json={"conversation_id": "main", "client_request_id": "request-events", "text": "balance"},
+    )
+    assert created.status_code == 202
+    run_id = created.json()["data"]["run_id"]
+    cancelled = api.post(f"/api/v1/ai/advisor/runs/{run_id}/cancel", headers=headers)
+    assert cancelled.status_code == 200
+
+    events = api.get(
+        f"/api/v1/ai/advisor/runs/{run_id}/events?after_seq=0",
+        headers={**headers, "Accept": "text/event-stream"},
+    )
+    assert events.status_code == 200
+    assert events.headers["content-type"].startswith("text/event-stream")
+    body = events.text
+    assert "id: 1\nevent: run.cancelled\ndata:" in body
+    data = json.loads(next(line.removeprefix("data: ") for line in body.splitlines() if line.startswith("data:")))
+    assert data["run_id"] == run_id
+    assert data["payload"] == {"run_id": run_id, "conversation_id": "main", "status": "cancelled"}
+
+    replayed = api.get(
+        f"/api/v1/ai/advisor/runs/{run_id}/events?after_seq=   ",
+        headers={**headers, "Last-Event-ID": "1", "Accept": "text/event-stream"},
+    )
+    assert replayed.status_code == 200
+    assert replayed.text == ""
+
+    invalid_cursor = api.get(
+        f"/api/v1/ai/advisor/runs/{run_id}/events?after_seq=9223372036854775808",
+        headers=headers,
+    )
+    assert invalid_cursor.status_code == 400
+    oversized_cursor = api.get(
+        f"/api/v1/ai/advisor/runs/{run_id}/events?after_seq={'1' * 5000}",
+        headers=headers,
+    )
+    assert oversized_cursor.status_code == 400
+
+    first_duplicate = api.get(
+        f"/api/v1/ai/advisor/runs/{run_id}/events?after_seq=0&after_seq=1",
+        headers={**headers, "Accept": "text/event-stream"},
+    )
+    assert first_duplicate.status_code == 200
+    assert "event: run.cancelled" in first_duplicate.text
+
+
+def test_completed_run_events_use_a_bounded_versioned_payload_and_owner_scope(tmp_path) -> None:
+    api = client(tmp_path)
+    event_schema = api.get("/openapi.json").json()["paths"]["/api/v1/ai/advisor/runs/{run_id}/events"]["get"]
+    assert "text/event-stream" in event_schema["responses"]["200"]["content"]
+    assert {"400", "404"}.issubset(event_schema["responses"])
+    assert {parameter["name"] for parameter in event_schema["parameters"]} >= {"after_seq", "last-event-id"}
+    services = api.app.state.services
+    run_id = "run-completed"
+    asyncio.run(services.runtime.persistence.put_run("owner-a", run_id, {
+        "run_id": run_id,
+        "conversation_id": "main",
+        "status": "completed",
+        "text": "Số dư là 10.000đ",
+        "parts": [{"type": "metric_group", "data": {"total": 10000}}],
+        "action_refs": ["action-1"],
+        "created_at": datetime.now(UTC).isoformat(),
+        "updated_at": datetime.now(UTC).isoformat(),
+        "internal_secret": "must-not-leak",
+    }))
+    events = api.get(
+        f"/api/v1/ai/advisor/runs/{run_id}/events",
+        headers={"Authorization": bearer("owner-a"), "Accept": "text/event-stream"},
+    )
+    assert events.status_code == 200
+    data = json.loads(next(line.removeprefix("data: ") for line in events.text.splitlines() if line.startswith("data:")))
+    assert data["type"] == "run.completed"
+    assert data["payload"] == {
+        "run_id": run_id,
+        "conversation_id": "main",
+        "status": "completed",
+        "text": "Số dư là 10.000đ",
+        "parts": [{"type": "metric_group", "data": {"total": 10000}}],
+        "action_refs": ["action-1"],
+    }
+    foreign = api.get(
+        f"/api/v1/ai/advisor/runs/{run_id}/events",
+        headers={"Authorization": bearer("owner-b")},
+    )
+    assert foreign.status_code == 404
+
+
 def test_async_run_can_be_recovered_by_owner_scoped_request_id(tmp_path) -> None:
     api = client(tmp_path)
     headers = {"Authorization": bearer("owner-a"), "X-MyPocket-Delegation": "mpa_test.secret"}

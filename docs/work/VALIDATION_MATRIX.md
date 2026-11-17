@@ -164,10 +164,11 @@ needed by the production Keychain paths and produces misleading failures.
 | Check | Result |
 | --- | --- |
 | Backend auth/proxy/delegation | PASS: controller HTTP package 316 tests |
-| Python suite without PostgreSQL | PASS: 83; the same suite reaches 85 when the two PostgreSQL-only integration cases are enabled |
+| Python suite without PostgreSQL | PASS: 87 passed, 2 skipped, 15 dependency deprecation warnings; the two PostgreSQL-only integration cases remain environment-gated |
 | PostgreSQL 17 migration + full Python suite | PASS: 85 total: 83 local tests plus 2 PostgreSQL integration tests on a disposable PostgreSQL 17 network; both integration cases create/drop unique migrated schemas, covering restart durability, owner isolation, encrypted durable app/Telegram intake, concurrent owner memory correction, monotonic dream lease generation and official LangGraph checkpoint/store |
 | Model-selected finance tools | PASS: exact read-only catalog (`home`, `wallets`, `transactions`, `budgets`, `jars`), owner/delegation injection, invalid/write rejection, rich-part ordering and three-round cap |
 | OpenAI-compatible request contract | PASS: selected endpoint/model, bearer header and `max_completion_tokens=4096`; no live provider call |
+| External compatibility SSE parity | PASS: `pytest -q finance-assistant/tests/test_api.py -k 'events or async_run_events'` (2 passed); terminal frames use `text/event-stream`, explicit bounded payloads, trimmed `after_seq`/`Last-Event-ID` precedence, signed-64-bit cursor validation, owner isolation, and OpenAPI advertises both cursor inputs |
 | Assistant runtime image | PASS: Python 3.13 image built with pinned direct dependencies |
 | Promotion and migration preflight contracts | PASS: promotion manifest and read-only rollout preflight now require migration `000056`; production preflight still warns when backup evidence is absent |
 | Native generic simulator build and focused model/run tests | PASS: project/base/icon guards and focused `AIModelsTests` on iPhone 16 Simulator; no new physical-device UAT |

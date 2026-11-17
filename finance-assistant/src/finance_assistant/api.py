@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import timedelta
-import httpx
-from datetime import UTC, datetime
+import json
+import re
 import uuid
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+import httpx
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 
 from .agent import AgentRuntime
 from .channel_adapters import ChannelAdapterService
@@ -32,6 +34,7 @@ class Services:
 def create_app(services: Services) -> FastAPI:
     app = FastAPI(title="MyPocket Finance Assistant", version="0.1.0")
     app.state.services = services
+    terminal_event_seq = 1
 
     async def identity(
         authorization: str | None = Header(default=None),
@@ -217,7 +220,23 @@ def create_app(services: Services) -> FastAPI:
         return await services.runtime.persistence.get_run(owner_id, run_id)
 
     def compat_run_view(result: dict) -> dict:
-        return {"id": result["run_id"], "run_id": result["run_id"], "conversation_id": result["conversation_id"], "generation": 1, "status": result["status"], "error_code": result.get("error_code"), "last_event_seq": 1 if result["status"] in TERMINAL_RUN_STATUSES else 0, "created_at": result.get("created_at"), "updated_at": result.get("updated_at")}
+        return {"id": result["run_id"], "run_id": result["run_id"], "conversation_id": result["conversation_id"], "generation": 1, "status": result["status"], "error_code": result.get("error_code"), "last_event_seq": terminal_event_seq if result["status"] in TERMINAL_RUN_STATUSES else 0, "created_at": result.get("created_at"), "updated_at": result.get("updated_at")}
+
+    def compat_terminal_event_payload(result: dict) -> dict:
+        payload = {
+            "run_id": result["run_id"],
+            "conversation_id": result["conversation_id"],
+            "status": result["status"],
+        }
+        if result["status"] == "completed":
+            payload.update({
+                "text": result.get("text", ""),
+                "parts": result.get("parts", []),
+                "action_refs": result.get("action_refs", []),
+            })
+        elif result.get("error_code"):
+            payload["error_code"] = result["error_code"]
+        return payload
 
     @app.get("/api/v1/ai/advisor/runs/{run_id}")
     async def compat_run(run_id: str, actor: AssistantIdentity = Depends(require_action("assistant:chat"))):
@@ -238,15 +257,62 @@ def create_app(services: Services) -> FastAPI:
             raise HTTPException(status_code=404, detail="run not found")
         return {"data": compat_run_view(result)}
 
-    @app.get("/api/v1/ai/advisor/runs/{run_id}/events")
-    async def compat_events(run_id: str, actor: AssistantIdentity = Depends(require_action("assistant:chat"))):
+    @app.get(
+        "/api/v1/ai/advisor/runs/{run_id}/events",
+        response_class=Response,
+        responses={
+            200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}},
+            400: {"description": "Invalid event cursor"},
+            404: {"description": "Run not found"},
+        },
+    )
+    async def compat_events(
+        run_id: str,
+        request: Request,
+        after_seq: str | None = Query(default=None),
+        last_event_id: str | None = Header(default=None),
+        actor: AssistantIdentity = Depends(require_action("assistant:chat")),
+    ):
+        query_values = request.query_params.getlist("after_seq")
+        raw_cursor = (query_values[0] if query_values else after_seq or "").strip() or (last_event_id or "").strip() or "0"
+        if not re.fullmatch(r"[+-]?[0-9]+", raw_cursor):
+            raise HTTPException(status_code=400, detail="invalid event cursor")
+        sign = -1 if raw_cursor.startswith("-") else 1
+        digits = raw_cursor.lstrip("+-").lstrip("0") or "0"
+        if len(digits) > 19 or (len(digits) == 19 and digits > "9223372036854775807"):
+            raise HTTPException(status_code=400, detail="invalid event cursor")
+        cursor = sign * int(digits)
+        if cursor < 0:
+            raise HTTPException(status_code=400, detail="invalid event cursor")
+
         result = await compat_run_payload(actor.owner_id, run_id)
         if result is None:
             raise HTTPException(status_code=404, detail="run not found")
-        events = []
-        if result["status"] in TERMINAL_RUN_STATUSES:
-            events.append({"seq": 1, "run_id": run_id, "type": result["status"], "data": result, "created_at": result.get("updated_at") or datetime.now(UTC).isoformat()})
-        return {"data": events}
+
+        body = ""
+        if result["status"] in TERMINAL_RUN_STATUSES and cursor < terminal_event_seq:
+            event_type = f"run.{result['status']}"
+            event = {
+                "v": 1,
+                "run_id": run_id,
+                "seq": terminal_event_seq,
+                "type": event_type,
+                "payload": compat_terminal_event_payload(result),
+            }
+            body = (
+                f"id: {terminal_event_seq}\n"
+                f"event: {event_type}\n"
+                f"data: {json.dumps(event, ensure_ascii=False, separators=(',', ':'))}\n\n"
+            )
+        return Response(
+            content=body,
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache, no-store",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     @app.post("/api/v1/ai/advisor/runs/{run_id}/cancel")
     async def compat_cancel(run_id: str, actor: AssistantIdentity = Depends(require_action("assistant:chat"))):

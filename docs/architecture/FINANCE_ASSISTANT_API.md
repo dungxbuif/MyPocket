@@ -26,7 +26,7 @@ owner ID.
 | `POST` | `/messages/async` | Persist a durable run and return `queued` before model work |
 | `GET` | `/runs/by-request/{client_request_id}` | Recover an existing owner-scoped run after a timed-out/retried submit |
 | `GET` | `/runs/{id}` | Owner-scoped durable run state |
-| `GET` | `/runs/{id}/events` | Bounded completed-event representation; not token streaming |
+| `GET` | `/runs/{id}/events?after_seq=…` | Owner-scoped replay-only SSE; accepts `Last-Event-ID`, terminal event only, not token streaming |
 | `POST` | `/runs/{id}/cancel` | Cancel queued work or cooperatively interrupt a running provider request |
 | `GET` | `/channels` | List the owner's channel adapters |
 | `POST` | `/channels/telegram` | Validate and store one Telegram bot token under a distinct label |
@@ -35,6 +35,16 @@ owner ID.
 
 Successful channel responses are wrapped by Gin as `{ "data": ... }` for the
 native decoder. The Python service itself returns raw channel resources.
+
+The events route returns `text/event-stream` frames (`id`, `event`, `data`).
+The Python compatibility facade emits sequence `1` for a terminal run and
+returns an empty replay when `after_seq >= 1` (or `Last-Event-ID` is at least
+`1`). A nonblank `after_seq` query value takes precedence over the header; a
+blank query value falls back to `Last-Event-ID`. The versioned `data` envelope contains `v`, `run_id`, `seq`, `type` and a
+bounded terminal payload; the payload shape is service-local and is not a
+claim of token streaming or byte-for-byte parity with the legacy Go event
+payload. Invalid, negative, non-decimal or out-of-range signed-64-bit cursors
+return `400`; owner mismatches remain `404`.
 
 ## Telegram webhook
 
