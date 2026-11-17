@@ -175,6 +175,16 @@ used for the temporary production E2E at the owner's direction. It must be
 revoked/rotated and the adapter replaced before long-lived use; the token value
 is not recorded in repository evidence.
 
+### Local regression rerun — 2026-11-17
+
+`TEST_FINANCE_ASSISTANT_DATABASE_URL=postgresql://... /tmp/mypocket-finance-assistant-venv/bin/python -m pytest -q`
+ran against a disposable PostgreSQL 17 container with per-test migrated
+schemas: **87 passed**, 15 dependency deprecation warnings, 0 skipped. The
+container was stopped after the run; no production database or credentials were
+used. This strengthens local integration evidence but does not replace the
+remaining protected deployment, live provider, Telegram owner-UAT or credential
+rotation gates.
+
 ## Borrowing/lending obligations API — 2026-11-10
 
 | Check | Result |

@@ -75,6 +75,11 @@ mutation is exposed.
   preservation. Each integration case uses its own migrated schema; the
   container was isolated and removed after verification. Production
   migration/DR remains a separate gate.
+- Local rerun on 2026-11-17 executes the complete Python suite against a fresh
+  disposable PostgreSQL 17 container: 87 passed, 0 skipped. Each integration
+  test still creates and drops its own migrated schema; the temporary container
+  was stopped after the run. This is local evidence only and does not claim a
+  production DR drill or live Telegram/provider acceptance.
 - The native target now publishes one App Intent shortcut, `Ghi giao dịch bằng
   AI`, which opens the existing review-first AI entry route. It carries no
   financial identifiers and cannot approve or write a ledger row by itself;
