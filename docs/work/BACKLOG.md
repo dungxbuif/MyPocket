@@ -18,12 +18,13 @@ shared_fields:
 updated: 2026-11-17
 ---
 
-## Tag-only GitLab delivery — in progress, 2026-11-19
+## Tag-only GitLab delivery — done, 2026-11-19
 
-Deliver MyPocket API and worker using one protected source tag and the
-protected VM100 receipt pipeline. Verify schema 58, the existing public API,
-exact running digests and backup/rollback evidence.
-[Detail design](tickets/MYPOCKET-CI-20261119-DETAIL_DESIGN.md)
+`prod-0.0.2` deployed the MyPocket API and worker from one protected source
+tag. Both services run the verified digest. PostgreSQL reached clean
+schema 58, and public health and OpenAPI passed.
+[Detail design](tickets/MYPOCKET-CI-20261119-DETAIL_DESIGN.md) ·
+[Ops receipt](https://gitlab.dungxbuif.com/homelab/homelab-ops/-/pipelines/104)
 
 ## Bank notification import via Apple Shortcut — implemented locally, device gate open, 2026-11-17
 

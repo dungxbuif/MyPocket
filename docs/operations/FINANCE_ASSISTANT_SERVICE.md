@@ -1,7 +1,7 @@
 ---
 artifact_type: operational_runbook
 id: FINANCE-ASSISTANT-SERVICE
-status: active
+status: deprecated
 owner: shared
 ---
 
@@ -12,19 +12,12 @@ owner: shared
 > and historical reference.
 
 
-## Release authority
+## Legacy release authority
 
-Production follows the frozen homelab contract. After reviewed changes are on
-MyPocket `main`, the owner creates exactly one `prod-<semver>` source tag. The
-app pipeline on the Mac runner tests/builds/pushes immutable API and assistant
-digests, writes them to `homelab-ops/main`, and creates the internal
-`mypocket-prod-<semver>` receipt tag. Only the homelab-ops pipeline on the
-protected `homelab-vm100-deploy` runner migrates, deploys, checks health and
-rolls back. Do not deploy through Portainer, SSH, an app job or a second tag.
-
-Before tagging verify the Mac app runner assignment, protected source tag rule,
-masked/protected `HOMELAB_OPS_PUSH_TOKEN`, protected ops receipt tags and the
-app-specific CI rules. Shared ops jobs must not select every app tag.
+The existing `mypocket-assistant` Swarm stack is retained for historical
+reference and recovery. The current [MyPocket release](../releases/README.md)
+covers the Go API and worker. The legacy stack has no current CI/CD release
+authority.
 
 ## Required production secrets
 

@@ -1,5 +1,26 @@
 # Local release gate
 
+## API and worker production preflight
+
+From the repository root, run the Go suite, build the Linux amd64 runtime
+images, then verify the Go API, worker, schema and local web proxy on
+disposable PostgreSQL and Redis. Match the smoke schema version to the
+`MYPOCKET_MIGRATION_VERSION` declared in `.gitlab-ci.yml`. The web image is
+used by local preflight. The production route serves the Go API directly.
+
+```sh
+(cd backend && go test ./... -count=1)
+docker build --platform linux/amd64 -f backend/Dockerfile -t mypocket-preflight/api .
+docker build --platform linux/amd64 -f app/Dockerfile -t mypocket-preflight/web .
+sh scripts/mypocket-smoke-images.sh mypocket-preflight/api mypocket-preflight/web 58
+sh scripts/mypocket-promotion-contract.test.sh
+```
+
+Create the protected source tag after preflight and
+[release readiness](../releases/README.md) pass.
+
+## Web and PWA checks
+
 The web release gate is intentionally runnable without production credentials
 or a live AI provider:
 

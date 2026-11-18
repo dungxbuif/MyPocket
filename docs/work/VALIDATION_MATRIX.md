@@ -24,7 +24,8 @@ updated: 2026-11-17
 | Linux amd64 build | `docker build --pull --platform linux/amd64` passed for `backend/Dockerfile` and `app/Dockerfile`. |
 | Runtime smoke | `sh scripts/mypocket-smoke-images.sh mypocket-release-check/api:local mypocket-release-check/web:local 58` passed with disposable PostgreSQL and Redis, clean schema 58, API and OpenAPI, a worker pass and the nginx proxy. |
 | Promotion contract | `sh scripts/mypocket-promotion-contract.test.sh` passed for the one-digest manifest, atomic main and receipt push, idempotent retry, and rejection of conflicts or mutable refs. |
-| Production readiness | Verify CI, live deployment and public health in the matching ops receipt. Product interface UAT is outside the delivery change. |
+| Production delivery | PASS. [App CI #103](https://gitlab.dungxbuif.com/homelab/mypocket/-/pipelines/103) and [ops CI #104](https://gitlab.dungxbuif.com/homelab/homelab-ops/-/pipelines/104) completed. Both VM100 roles run the exact digest at `1/1`. Public health and OpenAPI return HTTP 200. Schema 55 → 58 was verified after an isolated full restore of the pre-migration backup. |
+| Runtime scope | Independent comparison confirmed the dormant web and legacy Finance Assistant service IDs and specs matched before and after. Product-interface UAT was outside the delivery change. |
 
 [Detail design](tickets/MYPOCKET-CI-20261119-DETAIL_DESIGN.md)
 

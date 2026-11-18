@@ -1,6 +1,6 @@
 ---
 artifact_type: detail_design
-status: in_progress
+status: done
 ---
 
 # MyPocket tag-only production delivery
@@ -32,8 +32,8 @@ networks and replicas. Database restore requires a separate recovery
 decision.
 
 [App pipeline 39](https://gitlab.dungxbuif.com/homelab/mypocket/-/pipelines/39)
-failed during backend image compilation. The Alpine package index
-available to the build did not provide `tzdata`. The Go toolchain ships
+failed during backend image compilation. DNS resolution failed when the nested builder fetched the Alpine package
+indexes, so `apk` could not resolve `tzdata`. The Go toolchain ships
 the necessary IANA timezone archive. Copy that archive into the image and
 verify both Linux builds and the disposable runtime smoke.
 
@@ -43,3 +43,19 @@ and [migration ADR](../../decisions/ADR-001-versioned-database-migrations.md).
 The ops enrollment note owns VM100 and backup details. Product API,
 user-facing setup, and OpenAPI generation are outside this delivery
 change. Verify the existing public OpenAPI route after deployment.
+
+## Verification and reconciliation
+
+The first release attempt failed in ops before deployment because Python
+`Path.open` lacked the `opener` keyword. A filesystem regression test proved
+the error and verified the supported built-in `open` fix on Python 3.12 Alpine.
+`prod-0.0.2` then passed every source and ops job. VM100 runs the exact promoted
+digest for API and worker at 1/1. Public API and OpenAPI work, direct
+PostgreSQL verified clean version 58 and existing data, and an isolated full
+restore validated the pre-migration archive.
+
+The release guide, deployment runbook, preflight, validation matrix,
+backlog, changelog and legacy Finance Assistant runbook reflect the rollout.
+Product-facing documentation and OpenAPI generation required no release
+workflow edits. Public OpenAPI was verified on the deployed image.
+[App pipeline](https://gitlab.dungxbuif.com/homelab/mypocket/-/pipelines/103), [ops pipeline](https://gitlab.dungxbuif.com/homelab/homelab-ops/-/pipelines/104).

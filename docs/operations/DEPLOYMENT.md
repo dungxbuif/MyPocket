@@ -1,5 +1,14 @@
 # Deployment
 
+## Current production delivery
+
+The protected `prod-<semver>` source tag starts the
+[tag-only release flow](../releases/README.md). The protected ops runner
+backs up and verifies PostgreSQL before a declared schema change, then
+updates `mypocket-api` and `mypocket-worker` on VM100 to the promoted digest.
+The existing API route serves mobile clients and OpenAPI. The dated entries
+below record earlier releases and recovery evidence.
+
 ## Production database migration — 2026-11-02
 
 The protected GitLab pipeline `#764` ran `migrate:production #2546` on the

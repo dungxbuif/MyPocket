@@ -10,13 +10,15 @@ shared_fields: [status]
 
 # Changelog
 
-## Unreleased — tag-only GitLab delivery, 2026-11-19
+## prod-0.0.2 — VM100 delivery, 2026-11-19
 
 - Publish the shared MyPocket API and worker image from a protected source
   tag on the current `main` tip. The protected `homelab-ops` receipt
   validates, applies declared migration, deploys and verifies production.
 - Package the IANA timezone archive bundled with Go. This removes the
   Alpine package-index dependency from the production build.
+- Verified API and worker at one replica each, clean schema 58, and the
+  existing public health and OpenAPI routes. [Ops receipt](https://gitlab.dungxbuif.com/homelab/homelab-ops/-/pipelines/104)
 
 ## Unreleased — Portfolio wallet settlement, 2026-11-17
 

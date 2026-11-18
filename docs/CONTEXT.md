@@ -22,12 +22,14 @@ shared_fields:
 updated: 2026-11-17
 ---
 
-## Tag-only GitLab delivery — 2026-11-19
+## Tag-only GitLab delivery — verified, 2026-11-19
 
 The protected MyPocket source tag flow publishes a shared API/worker/migrate
 image. The matching protected ops pipeline owns VM100 rollout for the API and
 worker. The existing money API route stays on the Go service. Finance Assistant
-is deprecated and outside this release scope. See the
+is deprecated and outside this release scope. `prod-0.0.2` deployed both
+services on VM100 with clean schema 58, verified PostgreSQL restore evidence,
+and HTTP 200 for health and OpenAPI. See the
 [delivery design](work/tickets/MYPOCKET-CI-20261119-DETAIL_DESIGN.md) and
 [release guide](releases/README.md).
 
