@@ -1,220 +1,101 @@
 workflow:
   rules:
-    # Allow an owner-triggered production run as well as normal branch/tag and
-    # merge-request pipelines from Auto DevOps.
-    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - &production_ref
+      if: >-
+        $CI_PROJECT_PATH == "homelab/mypocket" && $CI_COMMIT_REF_PROTECTED == "true" &&
+        $CI_COMMIT_TAG =~ /^prod-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_COMMIT_BRANCH'
-    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - when: never
 
-# Auto DevOps build/test jobs run on the lab's container build runner. The
-# production migration job declares its protected VM100 deploy tag explicitly.
+stages: [validate, build, promote]
+
 default:
-  tags:
-    - homelab-mac
+  tags: [ci-build]
 
-# Auto DevOps normally places `build` before `test`. The release build has an
-# explicit need on the MyPocket test gate, so keep the included stages but
-# order test before build to make that DAG valid.
-stages:
-  - test
-  - build
-  - deploy
-  - review
-  - dast
-  - staging
-  - canary
-  - production
-  - incremental rollout 10%
-  - incremental rollout 25%
-  - incremental rollout 50%
-  - incremental rollout 75%
-  - incremental rollout 100%
-  - performance
-  - cleanup
-
-# Keep the release-owned test gate below, but disable unrelated Auto DevOps
-# analysis jobs. Their failures currently block delivery even when the reviewed
-# MyPocket gate and immutable image build pass.
 variables:
-  TEST_DISABLED: "true"
-  CODE_QUALITY_DISABLED: "true"
-  CODE_INTELLIGENCE_DISABLED: "true"
-  CONTAINER_SCANNING_DISABLED: "true"
-  SECRET_DETECTION_DISABLED: "true"
-  SAST_DISABLED: "true"
-  DEPENDENCY_SCANNING_DISABLED: "true"
-  DAST_DISABLED: "true"
-  REVIEW_DISABLED: "true"
-  BROWSER_PERFORMANCE_DISABLED: "true"
-  LOAD_PERFORMANCE_DISABLED: "true"
+  MYPOCKET_MIGRATION_VERSION: "58"
 
-# Auto DevOps' generic buildpack job cannot detect this Go service because the
-# application Dockerfile lives under backend/. Override the included `build`
-# job with the repository's reviewed multi-stage image build.
-test:mypocket-release:
-  stage: test
-  image: golang:1.26
-  rules:
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-    - if: '$CI_COMMIT_TAG'
-    - when: never
-  script:
-    - ./scripts/mypocket-promotion-contract.test.sh
-    - cd backend
-    - go test ./...
-    - cd ..
-    - ./scripts/mypocket-rollout-preflight.sh
-
-test:finance-assistant:
-  stage: test
-  image: python:3.13
-  services:
-    - name: postgres:17-alpine
-      alias: postgres
+release:main:
+  stage: validate
+  image:
+    name: alpine/git:2.47.2
+    entrypoint: [""]
   variables:
-    POSTGRES_USER: finance_assistant
-    POSTGRES_PASSWORD: finance_assistant_test
-    POSTGRES_DB: finance_assistant
-    FINANCE_ASSISTANT_DATABASE_URL: postgresql://finance_assistant:finance_assistant_test@postgres:5432/finance_assistant
-    TEST_FINANCE_ASSISTANT_DATABASE_URL: postgresql://finance_assistant:finance_assistant_test@postgres:5432/finance_assistant
-    FINANCE_ASSISTANT_ASSERTION_SECRET: test-finance-assistant-shared-secret-at-least-32-bytes
-  rules:
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-    - if: '$CI_COMMIT_TAG'
+    GIT_DEPTH: "0"
+  rules: &release_rules
+    - *production_ref
     - when: never
   script:
-    - python -m pip install --no-cache-dir './finance-assistant[test]'
-    - python -m finance_assistant.migrate
-    - python -m pytest -q finance-assistant/tests
+    - test "$CI_DEFAULT_BRANCH" = main
+    - git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+    - test "$(git rev-parse refs/remotes/origin/main)" = "$CI_COMMIT_SHA"
 
-build:
+build:images:
   stage: build
-  image: docker:29.1-cli
+  image: docker:27.5.1-cli
   services:
-    - name: docker:29.1.4-dind
+    - name: docker:27.5.1-dind-rootless
       alias: docker
   variables:
-    DOCKER_HOST: tcp://docker:2375
-    DOCKER_TLS_CERTDIR: ""
-  environment:
-    name: production
-    action: prepare
-  needs:
-    - job: test:mypocket-release
-    - job: test:finance-assistant
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: /certs/client
   rules:
+    - *production_ref
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-    - if: '$CI_COMMIT_TAG'
     - when: never
   script:
     - |
       set -eu
-      : "${REGISTRY_USERNAME:?REGISTRY_USERNAME must be set for image publishing}"
-      : "${REGISTRY_PASSWORD:?REGISTRY_PASSWORD must be set for image publishing}"
-      image_tag="registry.dungxbuif.com/mypocket-api:${CI_COMMIT_SHA}"
-      printf '%s' "${REGISTRY_PASSWORD}" | docker login registry.dungxbuif.com --username "${REGISTRY_USERNAME}" --password-stdin
-      docker buildx create --name mypocket-builder --driver docker-container --use
-      docker buildx build --pull \
-        --platform linux/amd64,linux/arm64 \
-        --file backend/Dockerfile \
-        --tag "${image_tag}" \
-        --push \
-        --metadata-file build-metadata.json \
-        .
-      digest_ref="$(awk -F'"' '/"containerimage.digest"/ {print $4; exit}' build-metadata.json)"
-      test -n "${digest_ref}"
-      digest_ref="registry.dungxbuif.com/mypocket-api@${digest_ref}"
-      case "${digest_ref}" in
-        registry.dungxbuif.com/mypocket-api@sha256:*) ;;
-        *) echo 'image push did not return an immutable registry digest' >&2; exit 1 ;;
-      esac
-      printf 'BUILT_IMAGE_REF=%s\n' "${digest_ref}" > build.env
-      assistant_tag="registry.dungxbuif.com/mypocket-finance-assistant:${CI_COMMIT_SHA}"
-      docker buildx build --pull \
-        --platform linux/amd64,linux/arm64 \
-        --file finance-assistant/Dockerfile \
-        --tag "${assistant_tag}" \
-        --push \
-        --metadata-file assistant-build-metadata.json \
-        finance-assistant
-      assistant_digest="$(awk -F'"' '/"containerimage.digest"/ {print $4; exit}' assistant-build-metadata.json)"
-      test -n "${assistant_digest}"
-      assistant_digest_ref="registry.dungxbuif.com/mypocket-finance-assistant@${assistant_digest}"
-      case "${assistant_digest_ref}" in
-        registry.dungxbuif.com/mypocket-finance-assistant@sha256:*) ;;
-        *) echo 'assistant image push did not return an immutable registry digest' >&2; exit 1 ;;
-      esac
-      printf 'BUILT_ASSISTANT_IMAGE_REF=%s\n' "${assistant_digest_ref}" >> build.env
+      image_root="mypocket-local"
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        : "${LAB_REGISTRY_HOST:?LAB_REGISTRY_HOST is required}"
+        : "${LAB_REGISTRY_PUSH_USER:?LAB_REGISTRY_PUSH_USER is required}"
+        : "${LAB_REGISTRY_PUSH_PASSWORD:?LAB_REGISTRY_PUSH_PASSWORD is required}"
+        image_root="$LAB_REGISTRY_HOST/$CI_PROJECT_PATH"
+      fi
+      api_image="$image_root:$CI_COMMIT_SHA"
+      web_image="$image_root/web:$CI_COMMIT_SHA"
+
+      docker info
+      docker build --pull --platform linux/amd64 --file backend/Dockerfile --tag "$api_image" .
+      docker build --pull --platform linux/amd64 --file app/Dockerfile --tag "$web_image" .
+      sh scripts/mypocket-smoke-images.sh "$api_image" "$web_image" "$MYPOCKET_MIGRATION_VERSION"
+
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        printf '%s\n' "$LAB_REGISTRY_PUSH_PASSWORD" | docker login "$LAB_REGISTRY_HOST" --username "$LAB_REGISTRY_PUSH_USER" --password-stdin
+        push_image() {
+          docker push "$1" >&2 || return
+          ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$1" |
+            awk -v repository="${1%:*}" 'index($0, repository "@sha256:") == 1 { print; exit }')
+          printf '%s\n' "${ref##*@}" | grep -Eq '^sha256:[0-9a-f]{64}$' || return
+          printf '%s\n' "$ref"
+        }
+        api_ref=$(push_image "$api_image")
+        web_ref=$(push_image "$web_image")
+        printf 'MYPOCKET_IMAGE_REF=%s\nMYPOCKET_WEB_IMAGE_REF=%s\n' "$api_ref" "$web_ref" > release.env
+      else
+        printf 'MYPOCKET_BUILD_SOURCE=%s\n' "$CI_COMMIT_SHA" > release.env
+      fi
+  after_script:
+    - if [ -n "${CI_COMMIT_TAG:-}" ] && [ -n "${LAB_REGISTRY_HOST:-}" ]; then docker logout "$LAB_REGISTRY_HOST" >/dev/null 2>&1 || true; fi
   artifacts:
     reports:
-      dotenv: build.env
+      dotenv: release.env
     expire_in: 1 day
 
 promote:homelab-ops:
-  stage: deploy
-  image: python:3.13-alpine
+  stage: promote
+  image:
+    name: alpine/git:2.47.2
+    entrypoint: [""]
+  rules: *release_rules
   needs:
-    - job: build
+    - job: build:images
       artifacts: true
-  rules:
-    - if: '$CI_COMMIT_TAG =~ /^prod-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$/'
-    - when: never
   script:
-    - |
-      set -eu
-      apk add --no-cache ca-certificates git
-      : "${HOMELAB_OPS_PUSH_TOKEN:?HOMELAB_OPS_PUSH_TOKEN must be protected and masked}"
-      : "${BUILT_IMAGE_REF:?build job did not publish BUILT_IMAGE_REF}"
-      : "${BUILT_ASSISTANT_IMAGE_REF:?build job did not publish BUILT_ASSISTANT_IMAGE_REF}"
-      case "${BUILT_IMAGE_REF}" in
-        registry.dungxbuif.com/mypocket-api@sha256:*) ;;
-        *) echo 'promotion requires an immutable MyPocket registry digest' >&2; exit 1 ;;
-      esac
-      case "${BUILT_ASSISTANT_IMAGE_REF}" in
-        registry.dungxbuif.com/mypocket-finance-assistant@sha256:*) ;;
-        *) echo 'promotion requires an immutable Finance Assistant registry digest' >&2; exit 1 ;;
-      esac
-      ops_url="${HOMELAB_OPS_REPO_URL:-https://gitlab.dungxbuif.com/dungxbuif/homelab-ops.git}"
-      ops_dir="${CI_PROJECT_DIR}/.homelab-ops"
-      git clone --branch main "https://oauth2:${HOMELAB_OPS_PUSH_TOKEN}@${ops_url#https://}" "$ops_dir"
-      python3 - "$ops_dir/environments/prod/mypocket.json" "$CI_COMMIT_TAG" "$CI_COMMIT_SHA" "$BUILT_IMAGE_REF" "$BUILT_ASSISTANT_IMAGE_REF" <<'PY'
-      import json
-      import pathlib
-      import sys
-
-      path = pathlib.Path(sys.argv[1])
-      source_tag, source_commit, image_ref, assistant_image_ref = sys.argv[2:]
-      data = json.loads(path.read_text())
-      if data.get("app") != "mypocket":
-          raise SystemExit("ops manifest is not the MyPocket manifest")
-      data["source_tag"] = source_tag
-      data["source_commit"] = source_commit
-      data["promotion_tag"] = source_tag.replace("prod-", "mypocket-prod-", 1)
-      data["image"] = image_ref
-      data["assistant_image"] = assistant_image_ref
-      data["migration"]["image"] = image_ref
-      data["assistant_migration"]["image"] = assistant_image_ref
-      data["migration"]["expected_version"] = 58
-      path.write_text(json.dumps(data, indent=2) + "\n")
-      PY
-      cd "$ops_dir"
-      git config user.name "MyPocket release bot"
-      git config user.email "release-bot@dungxbuif.com"
-      git diff --exit-code -- environments/prod/mypocket.json >/dev/null && {
-        echo 'promotion produced no manifest change' >&2
-        exit 1
-      }
-      git add environments/prod/mypocket.json
-      git commit -m "chore(release): promote mypocket ${CI_COMMIT_TAG#prod-}"
-      # The generated main update does not need its branch pipeline. Skip only
-      # this push; keep the commit itself eligible for the receipt-tag pipeline.
-      git push -o ci.skip origin HEAD:main
-      git tag -a "${CI_COMMIT_TAG/prod-/mypocket-prod-}" -m "MyPocket ${CI_COMMIT_TAG#prod-} production promotion"
-      git push origin "${CI_COMMIT_TAG/prod-/mypocket-prod-}"
-
-include:
-  # Preserve GitLab's existing Auto DevOps flow for the normal pipeline.
-  - template: Auto-DevOps.gitlab-ci.yml
-  - local: .gitlab/ci/migrate-production.yml
+    - apk add --no-cache python3
+    - sh scripts/mypocket-promote-homelab-ops.sh

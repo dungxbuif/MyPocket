@@ -18,6 +18,14 @@ shared_fields:
 updated: 2026-11-17
 ---
 
+## GitLab CI/CD preparation — in review, 2026-11-19
+
+Initial MyPocket source candidate for the clean GitLab project. The build and
+fixture smoke cover the Go API, worker, migrate and web image. Production
+remains gated on MyPocket manifest and receipt jobs in `homelab-ops/main`
+and protected runner/tag/credential readiness.
+[Detail design](tickets/MYPOCKET-CI-20261119-DETAIL_DESIGN.md)
+
 ## Bank notification import via Apple Shortcut — implemented locally, device gate open, 2026-11-17
 
 Added owner-scoped notification inbox/mapping tables (`000058`), conservative

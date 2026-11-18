@@ -22,6 +22,14 @@ shared_fields:
 updated: 2026-11-17
 ---
 
+## GitLab CI/CD preparation — candidate, 2026-11-19
+
+The clean `homelab/mypocket` project is empty. The local `main` candidate
+builds and smokes a shared Go API/worker/migrate image and a web image, then
+promotes protected release tags to the ops project. Finance Assistant has its
+own project. The ops manifest and production receipt jobs are open.
+[Detail design and scope](work/tickets/MYPOCKET-CI-20261119-DETAIL_DESIGN.md).
+
 ## Travel event wallet scope — implemented locally, 2026-11-17
 
 Travel Mode now matches the supplied screens: multiple active events are

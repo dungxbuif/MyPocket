@@ -10,6 +10,12 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased — GitLab CI/CD preparation, 2026-11-19
+
+- Build and smoke the two MyPocket runtime images on `ci-build`. A protected
+  source tag on the current `main` tip promotes immutable digests. Production
+  deployment depends on MyPocket enrollment in `homelab-ops`.
+
 ## Unreleased — Portfolio wallet settlement, 2026-11-17
 
 - Add migration `000057_portfolio_trade_wallet_settlement` and generated

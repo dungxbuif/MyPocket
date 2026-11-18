@@ -2,9 +2,8 @@ FROM node:24-alpine AS build
 WORKDIR /app
 COPY app/package.json app/package-lock.json ./
 RUN npm ci
-COPY docs /docs
 COPY app/ .
-RUN npm run build
+RUN npm run typecheck && npm exec -- vite build
 
 FROM nginx:1.29-alpine
 COPY --from=build /app/dist /usr/share/nginx/html
