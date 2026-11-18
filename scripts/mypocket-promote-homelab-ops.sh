@@ -8,7 +8,6 @@ set -eu
 : "${CI_PROJECT_PATH:?CI_PROJECT_PATH is required}"
 : "${LAB_REGISTRY_HOST:?LAB_REGISTRY_HOST is required}"
 : "${MYPOCKET_IMAGE_REF:?MYPOCKET_IMAGE_REF is required}"
-: "${MYPOCKET_WEB_IMAGE_REF:?MYPOCKET_WEB_IMAGE_REF is required}"
 : "${MYPOCKET_MIGRATION_VERSION:?MYPOCKET_MIGRATION_VERSION is required}"
 
 ops_dir=$(mktemp -d)
@@ -42,7 +41,6 @@ source_commit = os.environ["CI_COMMIT_SHA"]
 version = os.environ["MYPOCKET_MIGRATION_VERSION"]
 image_root = f'{os.environ["LAB_REGISTRY_HOST"]}/{project}'
 base_ref = os.environ["MYPOCKET_IMAGE_REF"]
-web_ref = os.environ["MYPOCKET_WEB_IMAGE_REF"]
 
 if project != "homelab/mypocket" or not re.fullmatch(r"[a-z0-9.-]+(?::[0-9]+)?/homelab/mypocket", image_root):
     raise SystemExit("MyPocket release requires its canonical GitLab registry path.")
@@ -50,23 +48,25 @@ if not re.fullmatch(r"prod-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0
     raise SystemExit("MyPocket release requires a valid production tag.")
 if not re.fullmatch(r"[0-9a-f]{40}", source_commit) or not re.fullmatch(r"[1-9][0-9]*", version):
     raise SystemExit("MyPocket release requires a valid source commit and migration version.")
-for image_ref, repository in ((base_ref, image_root), (web_ref, f"{image_root}/web")):
-    if not re.fullmatch(re.escape(repository) + r"@sha256:[a-f0-9]{64}", image_ref):
-        raise SystemExit(f"An immutable digest is required for {repository}.")
+if not re.fullmatch(re.escape(image_root) + r"@sha256:[a-f0-9]{64}", base_ref) or base_ref.endswith("0" * 64):
+    raise SystemExit("An immutable MyPocket digest is required.")
 
 if not path.is_file():
     raise SystemExit("The MyPocket production manifest must first be enrolled in homelab-ops/main.")
 data = json.loads(path.read_text())
-if data.get("app") != "mypocket" or set(data.get("services", {})) != {"api", "worker", "web"}:
-    raise SystemExit("The MyPocket ops manifest must declare API, worker and web services.")
-if any(key in data for key in ("assistant", "assistant_image", "assistant_migration")):
-    raise SystemExit("Finance Assistant must have a separate ops manifest.")
-if data.get("migration", {}).get("enabled") is not True:
-    raise SystemExit("The MyPocket ops manifest must enable its database migration.")
+if data.get("app") != "mypocket" or set(data.get("services", {})) != {"api", "worker"}:
+    raise SystemExit("The MyPocket ops manifest must declare API and worker services.")
+if any(key in data for key in ("web_image", "assistant", "assistant_image", "assistant_migration")):
+    raise SystemExit("Web and Finance Assistant are outside the MyPocket production release.")
+migration = data.get("migration", {})
+if type(migration.get("enabled")) is not bool:
+    raise SystemExit("The MyPocket ops manifest must explicitly declare migration policy.")
 
 data.update(source_tag=source_tag, source_commit=source_commit, promotion_tag=sys.argv[2],
-            image=base_ref, web_image=web_ref)
-data["migration"].update(image=base_ref, expected_version=int(version))
+            image=base_ref)
+migration.update(expected_version=int(version))
+if migration["enabled"]:
+    migration.update(image=base_ref)
 path.write_text(json.dumps(data, indent=2) + "\n")
 PY
 

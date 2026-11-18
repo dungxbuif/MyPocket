@@ -2,7 +2,8 @@ workflow:
   rules:
     - &production_ref
       if: >-
-        $CI_PROJECT_PATH == "homelab/mypocket" && $CI_COMMIT_REF_PROTECTED == "true" &&
+        $CI_PROJECT_PATH == "homelab/mypocket" && $CI_PIPELINE_SOURCE == "push" &&
+        $CI_COMMIT_REF_PROTECTED == "true" &&
         $CI_COMMIT_TAG =~ /^prod-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/
     - when: never
 
@@ -29,7 +30,7 @@ release:main:
     - git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
     - test "$(git rev-parse refs/remotes/origin/main)" = "$CI_COMMIT_SHA"
 
-build:images:
+build:image:
   stage: build
   image: docker:27.5.1-cli
   services:
@@ -46,38 +47,26 @@ build:images:
   script:
     - |
       set -eu
-      image_root="mypocket-local"
-      if [ -n "${CI_COMMIT_TAG:-}" ]; then
-        : "${LAB_REGISTRY_HOST:?LAB_REGISTRY_HOST is required}"
-        : "${LAB_REGISTRY_PUSH_USER:?LAB_REGISTRY_PUSH_USER is required}"
-        : "${LAB_REGISTRY_PUSH_PASSWORD:?LAB_REGISTRY_PUSH_PASSWORD is required}"
-        image_root="$LAB_REGISTRY_HOST/$CI_PROJECT_PATH"
-      fi
-      api_image="$image_root:$CI_COMMIT_SHA"
-      web_image="$image_root/web:$CI_COMMIT_SHA"
+      : "${LAB_REGISTRY_HOST:?LAB_REGISTRY_HOST is required}"
+      : "${LAB_REGISTRY_PUSH_USER:?LAB_REGISTRY_PUSH_USER is required}"
+      : "${LAB_REGISTRY_PUSH_PASSWORD:?LAB_REGISTRY_PUSH_PASSWORD is required}"
+      repository="$LAB_REGISTRY_HOST/$CI_PROJECT_PATH"
+      image="$repository:$CI_COMMIT_SHA"
 
       docker info
-      docker build --pull --platform linux/amd64 --file backend/Dockerfile --tag "$api_image" .
-      docker build --pull --platform linux/amd64 --file app/Dockerfile --tag "$web_image" .
-      sh scripts/mypocket-smoke-images.sh "$api_image" "$web_image" "$MYPOCKET_MIGRATION_VERSION"
-
-      if [ -n "${CI_COMMIT_TAG:-}" ]; then
-        printf '%s\n' "$LAB_REGISTRY_PUSH_PASSWORD" | docker login "$LAB_REGISTRY_HOST" --username "$LAB_REGISTRY_PUSH_USER" --password-stdin
-        push_image() {
-          docker push "$1" >&2 || return
-          ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$1" |
-            awk -v repository="${1%:*}" 'index($0, repository "@sha256:") == 1 { print; exit }')
-          printf '%s\n' "${ref##*@}" | grep -Eq '^sha256:[0-9a-f]{64}$' || return
-          printf '%s\n' "$ref"
-        }
-        api_ref=$(push_image "$api_image")
-        web_ref=$(push_image "$web_image")
-        printf 'MYPOCKET_IMAGE_REF=%s\nMYPOCKET_WEB_IMAGE_REF=%s\n' "$api_ref" "$web_ref" > release.env
-      else
-        printf 'MYPOCKET_BUILD_SOURCE=%s\n' "$CI_COMMIT_SHA" > release.env
-      fi
+      docker build --pull --platform linux/amd64 --file backend/Dockerfile \
+        --label "org.opencontainers.image.source=$CI_PROJECT_URL" \
+        --label "org.opencontainers.image.revision=$CI_COMMIT_SHA" \
+        --label "org.opencontainers.image.version=$CI_COMMIT_TAG" \
+        --tag "$image" .
+      printf '%s' "$LAB_REGISTRY_PUSH_PASSWORD" | docker login "$LAB_REGISTRY_HOST" --username "$LAB_REGISTRY_PUSH_USER" --password-stdin
+      docker push "$image"
+      ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" |
+        awk -v repository="$repository" 'index($0, repository "@sha256:") == 1 { print; exit }')
+      printf '%s\n' "${ref##*@}" | grep -Eq '^sha256:[0-9a-f]{64}$'
+      printf 'MYPOCKET_IMAGE_REF=%s\n' "$ref" > release.env
   after_script:
-    - if [ -n "${CI_COMMIT_TAG:-}" ] && [ -n "${LAB_REGISTRY_HOST:-}" ]; then docker logout "$LAB_REGISTRY_HOST" >/dev/null 2>&1 || true; fi
+    - if [ -n "${LAB_REGISTRY_HOST:-}" ]; then docker logout "$LAB_REGISTRY_HOST" >/dev/null 2>&1 || true; fi
   artifacts:
     reports:
       dotenv: release.env
@@ -90,7 +79,7 @@ promote:homelab-ops:
     entrypoint: [""]
   rules: *release_rules
   needs:
-    - job: build:images
+    - job: build:image
       artifacts: true
   script:
     - apk add --no-cache python3

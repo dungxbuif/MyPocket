@@ -18,12 +18,11 @@ shared_fields:
 updated: 2026-11-17
 ---
 
-## GitLab CI/CD preparation — in review, 2026-11-19
+## Tag-only GitLab delivery — in progress, 2026-11-19
 
-Initial MyPocket source candidate for the clean GitLab project. The build and
-fixture smoke cover the Go API, worker, migrate and web image. Production
-remains gated on MyPocket manifest and receipt jobs in `homelab-ops/main`
-and protected runner/tag/credential readiness.
+Deliver MyPocket API and worker using one protected source tag and the
+protected VM100 receipt pipeline. Verify schema 58, the existing public API,
+exact running digests and backup/rollback evidence.
 [Detail design](tickets/MYPOCKET-CI-20261119-DETAIL_DESIGN.md)
 
 ## Bank notification import via Apple Shortcut — implemented locally, device gate open, 2026-11-17

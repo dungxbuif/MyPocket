@@ -22,13 +22,14 @@ shared_fields:
 updated: 2026-11-17
 ---
 
-## GitLab CI/CD preparation — candidate, 2026-11-19
+## Tag-only GitLab delivery — 2026-11-19
 
-The clean `homelab/mypocket` project is empty. The local `main` candidate
-builds and smokes a shared Go API/worker/migrate image and a web image, then
-promotes protected release tags to the ops project. Finance Assistant has its
-own project. The ops manifest and production receipt jobs are open.
-[Detail design and scope](work/tickets/MYPOCKET-CI-20261119-DETAIL_DESIGN.md).
+The protected MyPocket source tag flow publishes a shared API/worker/migrate
+image. The matching protected ops pipeline owns VM100 rollout for the API and
+worker. The existing money API route stays on the Go service. Finance Assistant
+is deprecated and outside this release scope. See the
+[delivery design](work/tickets/MYPOCKET-CI-20261119-DETAIL_DESIGN.md) and
+[release guide](releases/README.md).
 
 ## Travel event wallet scope — implemented locally, 2026-11-17
 

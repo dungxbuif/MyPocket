@@ -7,6 +7,11 @@ owner: shared
 
 # Finance Assistant service operations
 
+> Finance Assistant is deprecated and outside current homelab CI/CD scope.
+> The remainder of this runbook describes the legacy runtime for recovery
+> and historical reference.
+
+
 ## Release authority
 
 Production follows the frozen homelab contract. After reviewed changes are on

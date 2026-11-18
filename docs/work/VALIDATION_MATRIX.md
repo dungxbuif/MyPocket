@@ -16,14 +16,15 @@ shared_fields:
 updated: 2026-11-17
 ---
 
-## GitLab CI/CD preparation — 2026-11-19
+## Tag-only GitLab delivery — 2026-11-19
 
 | Check | Result |
 | --- | --- |
-| Image compilation | PASS locally: `docker build --platform linux/amd64 -f backend/Dockerfile` and `docker build --platform linux/amd64 -f app/Dockerfile` produced the shared Go image and the web image. |
-| Runtime smoke | PASS locally: `sh scripts/mypocket-smoke-images.sh mypocket-prep/api:prepared mypocket-prep/web:prepared 58` exercised real disposable PostgreSQL 17 and Redis 7.4, migration from empty to clean version 58, API health and OpenAPI, a worker pass, nginx index and its API proxy. External market calls used a deliberately closed local endpoint. |
-| Promotion | PASS locally: `sh scripts/mypocket-promotion-contract.test.sh` verified both immutable refs, migration version, atomic main/receipt updates, idempotent retry, and rejection of conflicts and mutable refs against a temporary Git remote. |
-| Production readiness | OPEN: ops manifest, receipt rules and protected runner access, variable and tag settings, applied migration and backup/restore/rollback evidence. Product UAT is not required for the CI-only change. |
+| Go regressions | `go test -json ./... -count=1` passed with 946 passing and 161 skipped test/subtest events. Integration and provider options require explicit fixtures. |
+| Linux amd64 build | `docker build --pull --platform linux/amd64` passed for `backend/Dockerfile` and `app/Dockerfile`. |
+| Runtime smoke | `sh scripts/mypocket-smoke-images.sh mypocket-release-check/api:local mypocket-release-check/web:local 58` passed with disposable PostgreSQL and Redis, clean schema 58, API and OpenAPI, a worker pass and the nginx proxy. |
+| Promotion contract | `sh scripts/mypocket-promotion-contract.test.sh` passed for the one-digest manifest, atomic main and receipt push, idempotent retry, and rejection of conflicts or mutable refs. |
+| Production readiness | Verify CI, live deployment and public health in the matching ops receipt. Product interface UAT is outside the delivery change. |
 
 [Detail design](tickets/MYPOCKET-CI-20261119-DETAIL_DESIGN.md)
 

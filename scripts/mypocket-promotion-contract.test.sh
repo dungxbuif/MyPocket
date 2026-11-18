@@ -19,7 +19,7 @@ manifest=environments/prod/mypocket.json
 cat > "$ops_checkout/$manifest" <<'EOF'
 {
   "app": "mypocket",
-  "services": {"api": "mypocket-api", "worker": "mypocket-worker", "web": "mypocket-web"},
+  "services": {"api": "mypocket-api", "worker": "mypocket-worker"},
   "migration": {"enabled": true, "expected_version": 55, "network": "data-net"},
   "health": {"url": "https://app.example.invalid/api/v1/health"},
   "rollback": {"policy": "docker-service-update-rollback"}
@@ -34,7 +34,6 @@ export CI_PROJECT_PATH=homelab/mypocket CI_COMMIT_TAG=prod-0.0.1 LAB_REGISTRY_HO
 export CI_COMMIT_SHA=0123456789012345678901234567890123456789 MYPOCKET_MIGRATION_VERSION=58
 image_root="$LAB_REGISTRY_HOST/$CI_PROJECT_PATH"
 export MYPOCKET_IMAGE_REF="$image_root@sha256:$(printf '%064d' 1)"
-export MYPOCKET_WEB_IMAGE_REF="$image_root/web@sha256:$(printf '%064d' 2)"
 
 promotion() {
   sh "$repo_root/scripts/mypocket-promote-homelab-ops.sh"
@@ -52,13 +51,13 @@ assert data["source_tag"] == os.environ["CI_COMMIT_TAG"]
 assert data["source_commit"] == os.environ["CI_COMMIT_SHA"]
 assert data["promotion_tag"] == "mypocket-prod-0.0.1"
 assert data["image"] == data["migration"]["image"] == os.environ["MYPOCKET_IMAGE_REF"]
-assert data["web_image"] == os.environ["MYPOCKET_WEB_IMAGE_REF"]
+assert "web_image" not in data
 assert data["migration"]["expected_version"] == 58
 assert data["migration"]["network"] == "data-net"
 assert data["rollback"]["policy"] == "docker-service-update-rollback"
 '
 promotion
-if MYPOCKET_WEB_IMAGE_REF="$image_root/web@sha256:$(printf '%064d' 3)" promotion; then
+if MYPOCKET_IMAGE_REF="$image_root@sha256:$(printf '%064d' 3)" promotion; then
   echo 'Conflicting receipt was accepted.' >&2
   exit 1
 fi

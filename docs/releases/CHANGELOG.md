@@ -10,11 +10,13 @@ shared_fields: [status]
 
 # Changelog
 
-## Unreleased — GitLab CI/CD preparation, 2026-11-19
+## Unreleased — tag-only GitLab delivery, 2026-11-19
 
-- Build and smoke the two MyPocket runtime images on `ci-build`. A protected
-  source tag on the current `main` tip promotes immutable digests. Production
-  deployment depends on MyPocket enrollment in `homelab-ops`.
+- Publish the shared MyPocket API and worker image from a protected source
+  tag on the current `main` tip. The protected `homelab-ops` receipt
+  validates, applies declared migration, deploys and verifies production.
+- Package the IANA timezone archive bundled with Go. This removes the
+  Alpine package-index dependency from the production build.
 
 ## Unreleased — Portfolio wallet settlement, 2026-11-17
 
