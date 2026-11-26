@@ -26,6 +26,7 @@ updated: 2026-11-27
 | Cross-asset review regression | PASS: independent review reproduced overflow when two valid 50-billion-unit assets were validated together; `TestPortfolioSummaryProjectsRevisionsPerAsset` passes after per-asset projection. |
 | Focused race | PASS: `TEST_DATABASE_URL=<disposable> go test -race ./internal/infrastructure/repository -run 'TestPortfolio' -count=1`. |
 | Full backend | PASS: `go test ./... -count=1` and `go test -race ./... -count=1`, 946 tests in 20 packages; `go vet ./...` reports no issues. |
+| Local production preflight | PASS: fresh Linux/amd64 API and web builds; disposable smoke reached clean schema 58 and passed API, OpenAPI, worker, web and nginx proxy; promotion contract passed atomic push, idempotent replay and conflict/mutable-ref rejection. |
 | Docs review | PASS: API/database/iOS guide/page already require immutable revision replay. No API, schema, migration or ADR change; bug, design, plan, context, backlog, validation and changelog were reconciled. |
 | Production acceptance | OPEN: merge/tag/pipeline/deploy/health and authenticated read-only gold readback. No second correction is permitted. |
 | Release readiness | PASS: online `ci-build` group runner and protected `cd-production` ops runner; protected/masked/hidden ops push token; protected app `prod-*` and ops `*-prod-*` patterns; tag-only app rules and cleared promotion image entrypoint. Candidate: `prod-0.0.3`. |

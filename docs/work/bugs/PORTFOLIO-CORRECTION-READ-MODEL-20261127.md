@@ -98,5 +98,7 @@ unchanged.
 - `go test ./... -count=1`: PASS, 946 tests across 20 packages.
 - `go test -race ./... -count=1`: PASS, 946 tests across 20 packages.
 - `go vet ./...`: PASS.
+- Linux/amd64 API/web image build, migration-58 runtime smoke and local
+  promotion contract: PASS.
 - Production release/readback remains open.
 

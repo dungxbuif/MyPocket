@@ -26,6 +26,9 @@ revision audit rows remain immutable.
 - Focused repository race tests pass against disposable migration-58
   PostgreSQL; full normal and race suites pass with 946 tests in 20 packages;
   `go vet ./...` reports no issues.
+- Local production preflight built fresh Linux/amd64 API and web images, reached
+  clean schema 58, and passed API, OpenAPI, worker, web, nginx-proxy smoke plus
+  the atomic/idempotent promotion contract fixture.
 - Independent review found the cross-asset validation defect; the regression
   reproduced it before the per-asset projection fix and passes afterwards.
 - GitLab release prerequisites were inspected on 2026-11-27: online
