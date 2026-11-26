@@ -234,6 +234,93 @@ func TestPortfolioCorrectionVersionGuard(t *testing.T) {
 	}
 }
 
+func TestPortfolioCorrectionProjectsIntoTradeHistoryAndSummary(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("requires migrated local TEST_DATABASE_URL")
+	}
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := uuid.NewString()
+	if err = db.Create(&entity.User{ID: owner, Email: owner + "@portfolio-read-model.test", GoogleSubject: owner, Timezone: "UTC"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Where("id = ?", owner).Delete(&entity.User{}).Error })
+
+	repo := NewPortfolioPostgresRepository(db)
+	asset, err := repo.CreateAsset(owner, contract.PortfolioAssetInput{Symbol: "READMODEL", Name: "Correction projection"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trade, err := repo.CreateTrade(owner, asset.ID, contract.PortfolioTradeInput{
+		Side: entity.PortfolioTradeBuy, QuantityScaled: 5 * entity.QuantityScale,
+		UnitPrice: 0, Fee: 17_110_000, OccurredAt: time.Date(2026, 4, 7, 5, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := contract.PortfolioTradeCorrectionInput{
+		SourceTradeID: trade.ID, ExpectedAssetVersion: asset.Version,
+		Operation: entity.PortfolioTradeRevisionReplace, Reason: "correct unit price",
+		Replacement: &contract.PortfolioTradeInput{
+			Side: entity.PortfolioTradeBuy, QuantityScaled: 5 * entity.QuantityScale,
+			UnitPrice: 17_110_000, Fee: 0, OccurredAt: trade.OccurredAt,
+		},
+	}
+	if _, replayed, err := repo.CorrectTrade(owner, asset.ID, replacement, "read-model-replace", contract.PortfolioCorrectionRequestHash(asset.ID, replacement)); err != nil || replayed {
+		t.Fatalf("replace replayed=%v err=%v", replayed, err)
+	}
+
+	trades, err := repo.ListTrades(owner, asset.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(trades) != 1 || trades[0].ID != trade.ID || trades[0].Quantity != "5" || trades[0].UnitPrice != 17_110_000 || trades[0].Fee != 0 {
+		t.Fatalf("projected trades=%+v, want source ID with quantity 5, unit price 17110000 and fee 0", trades)
+	}
+	summary, err := repo.Summary(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(summary.Positions) != 1 || summary.Positions[0].CostBasis != 85_550_000 || summary.TotalCostBasis != 85_550_000 {
+		t.Fatalf("projected summary=%+v, want cost basis 85550000", summary)
+	}
+
+	var current entity.PortfolioAsset
+	if err := db.First(&current, "id = ?", asset.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	void := contract.PortfolioTradeCorrectionInput{
+		SourceTradeID: trade.ID, ExpectedAssetVersion: current.Version,
+		Operation: entity.PortfolioTradeRevisionVoid, Reason: "void corrected trade",
+	}
+	if _, replayed, err := repo.CorrectTrade(owner, asset.ID, void, "read-model-void", contract.PortfolioCorrectionRequestHash(asset.ID, void)); err != nil || replayed {
+		t.Fatalf("void replayed=%v err=%v", replayed, err)
+	}
+	trades, err = repo.ListTrades(owner, asset.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(trades) != 0 {
+		t.Fatalf("voided trade still projected: %+v", trades)
+	}
+	summary, err = repo.Summary(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(summary.Positions) != 1 || summary.Positions[0].QuantityScaled != 0 || summary.TotalCostBasis != 0 {
+		t.Fatalf("voided summary=%+v, want zero position and cost basis", summary)
+	}
+	if _, err := repo.CreateTrade(owner, asset.ID, contract.PortfolioTradeInput{
+		Side: entity.PortfolioTradeSell, QuantityScaled: entity.QuantityScale,
+		UnitPrice: 20_000_000, OccurredAt: time.Date(2026, 4, 8, 5, 0, 0, 0, time.UTC),
+	}); !errors.Is(err, contract.ErrPortfolioInsufficientQuantity) {
+		t.Fatalf("sell after effective void error=%v, want insufficient quantity", err)
+	}
+}
+
 func TestPortfolioTradeSettlementIsAtomicAndIdempotent(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {

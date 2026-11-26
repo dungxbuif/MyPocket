@@ -313,6 +313,10 @@ func (r *PortfolioPostgresRepository) ListTrades(ownerID, assetID string) ([]ent
 	if err := r.db.Where("owner_id = ? AND asset_id = ?", ownerID, assetID).Order("occurred_at ASC, created_at ASC, id ASC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
+	rows, err := projectPortfolioTradeRevisions(r.db, ownerID, rows)
+	if err != nil {
+		return nil, err
+	}
 	for i := range rows {
 		rows[i].Quantity = entity.FormatPortfolioQuantity(rows[i].QuantityScaled)
 		if settlement, err := loadTradeSettlement(r.db, ownerID, rows[i].ID); err != nil {
@@ -341,6 +345,11 @@ func (r *PortfolioPostgresRepository) CreateTrade(ownerID, assetID string, input
 		if err := tx.Where("owner_id = ? AND asset_id = ?", ownerID, assetID).Order("occurred_at ASC, created_at ASC, id ASC").Find(&existing).Error; err != nil {
 			return err
 		}
+		effective, err := projectPortfolioTradeRevisions(tx, ownerID, existing)
+		if err != nil {
+			return err
+		}
+		existing = effective
 		candidate := entity.PortfolioTrade{ID: uuid.NewString(), OwnerID: ownerID, AssetID: assetID, Side: input.Side, QuantityScaled: input.QuantityScaled, UnitPrice: input.UnitPrice, Fee: input.Fee, OccurredAt: input.OccurredAt.UTC(), Note: input.Note, CreatedAt: time.Now().UTC()}
 		_, computeErr := entity.ComputePortfolioPosition(append(existing, candidate))
 		if errors.Is(computeErr, entity.ErrPortfolioInsufficientQuantity) {
@@ -376,6 +385,10 @@ func (r *PortfolioPostgresRepository) Summary(ownerID string) (*entity.Portfolio
 	}
 	trades := make([]entity.PortfolioTrade, 0)
 	if err := r.db.Where("owner_id = ?", ownerID).Order("occurred_at ASC, created_at ASC, id ASC").Find(&trades).Error; err != nil {
+		return nil, err
+	}
+	trades, err = projectPortfolioTradeRevisions(r.db, ownerID, trades)
+	if err != nil {
 		return nil, err
 	}
 	byAsset := make(map[string][]entity.PortfolioTrade, len(assets))
@@ -477,6 +490,26 @@ func (r *PortfolioPostgresRepository) Summary(ownerID string) (*entity.Portfolio
 		result.TotalUnrealizedPnL = &totalUnrealized
 	}
 	return result, nil
+}
+
+func projectPortfolioTradeRevisions(db *gorm.DB, ownerID string, trades []entity.PortfolioTrade) ([]entity.PortfolioTrade, error) {
+	if len(trades) == 0 {
+		return trades, nil
+	}
+	assetIDs := make([]string, 0)
+	seen := make(map[string]struct{})
+	for _, trade := range trades {
+		if _, exists := seen[trade.AssetID]; exists {
+			continue
+		}
+		seen[trade.AssetID] = struct{}{}
+		assetIDs = append(assetIDs, trade.AssetID)
+	}
+	var revisions []entity.PortfolioTradeRevision
+	if err := db.Where("owner_id = ? AND asset_id IN ?", ownerID, assetIDs).Order("source_trade_id ASC, revision ASC").Find(&revisions).Error; err != nil {
+		return nil, err
+	}
+	return entity.ApplyPortfolioTradeRevisions(trades, revisions)
 }
 
 func (r *PortfolioPostgresRepository) ensureAsset(ownerID, assetID string) error {
