@@ -10,7 +10,7 @@ shared_fields: [status]
 
 # Changelog
 
-## Unreleased — Portfolio correction read-model, 2026-11-27
+## prod-0.0.3 candidate — Portfolio correction read-model, 2026-11-27
 
 - Apply immutable trade replace/void revisions before returning portfolio
   history or calculating summary positions.
@@ -18,6 +18,8 @@ shared_fields: [status]
   history, preventing a sell after a void or quantity reduction.
 - Preserve source audit rows, owner scope, public routes and migration 58; the
   existing correction becomes visible after deployment without another write.
+- Release only through protected source tag `prod-0.0.3` and the generated
+  `mypocket-prod-0.0.3` ops receipt.
 
 ## prod-0.0.2 — VM100 delivery, 2026-11-19
 
