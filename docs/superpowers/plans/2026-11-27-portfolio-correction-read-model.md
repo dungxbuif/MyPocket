@@ -37,6 +37,7 @@
 - [x] Add PostgreSQL repository tests for committed replace and void readback.
 - [x] Run focused tests and record RED against stale source rows.
 - [x] Add the smallest owner/asset-scoped revision projection helper and wire both read paths.
+- [x] Address review finding by projecting each asset independently and add a multi-asset overflow regression.
 - [x] Run focused tests, full backend tests, race tests and `go vet`.
 
 ### Task 2: Reconciliation and production release

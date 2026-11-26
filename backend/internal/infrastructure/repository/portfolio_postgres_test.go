@@ -321,6 +321,44 @@ func TestPortfolioCorrectionProjectsIntoTradeHistoryAndSummary(t *testing.T) {
 	}
 }
 
+func TestPortfolioSummaryProjectsRevisionsPerAsset(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("requires migrated local TEST_DATABASE_URL")
+	}
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := uuid.NewString()
+	if err = db.Create(&entity.User{ID: owner, Email: owner + "@portfolio-multi-asset.test", GoogleSubject: owner, Timezone: "UTC"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Where("id = ?", owner).Delete(&entity.User{}).Error })
+
+	repo := NewPortfolioPostgresRepository(db)
+	for _, symbol := range []string{"MULTI-A", "MULTI-B"} {
+		asset, createErr := repo.CreateAsset(owner, contract.PortfolioAssetInput{Symbol: symbol, Name: symbol})
+		if createErr != nil {
+			t.Fatal(createErr)
+		}
+		if _, createErr = repo.CreateTrade(owner, asset.ID, contract.PortfolioTradeInput{
+			Side: entity.PortfolioTradeBuy, QuantityScaled: 50_000_000_000 * entity.QuantityScale,
+			UnitPrice: 1, OccurredAt: time.Date(2026, 4, 7, 5, 0, 0, 0, time.UTC),
+		}); createErr != nil {
+			t.Fatal(createErr)
+		}
+	}
+
+	summary, err := repo.Summary(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(summary.Positions) != 2 || summary.TotalCostBasis != 100_000_000_000 {
+		t.Fatalf("summary=%+v, want two independent positions and total cost basis 100000000000", summary)
+	}
+}
+
 func TestPortfolioTradeSettlementIsAtomicAndIdempotent(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {

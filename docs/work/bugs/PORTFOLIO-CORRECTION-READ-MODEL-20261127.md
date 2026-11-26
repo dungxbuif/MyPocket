@@ -59,8 +59,12 @@ consistency.
 
 Load owner/asset-scoped revisions and call `ApplyPortfolioTradeRevisions`
 before hydrating settlements in `ListTrades` and before grouping trades in
-`Summary`. Add PostgreSQL repository regressions proving a replacement changes
-both history and cost basis and a void removes the trade from both projections.
+`Summary`. Project each asset independently because the domain projector also
+validates one asset position; validating all owner trades as one position can
+overflow even when every asset is valid. Add PostgreSQL repository regressions
+proving a replacement changes both history and cost basis, a void removes the
+trade from both projections, and two individually valid large positions remain
+independent.
 
 Verification: focused RED/GREEN repository tests, full backend `go test ./...`,
 race suite, `go vet`, production pipeline health check, and authenticated
@@ -83,6 +87,12 @@ unchanged.
   sell after an effective void.
 - GREEN: the same PostgreSQL test now projects replacement/void in history,
   summary and future inventory validation.
+- REVIEW RED: `TestPortfolioSummaryProjectsRevisionsPerAsset` returned
+  `portfolio calculation overflow` when two valid 50-billion-unit assets were
+  projected together.
+- REVIEW GREEN: revisions are partitioned and validated per asset, then the
+  effective rows are restored to deterministic global chronology; the focused
+  PostgreSQL race test passes.
 - `TEST_DATABASE_URL=<disposable migration-58 database> go test -race
   ./internal/infrastructure/repository -run 'TestPortfolio' -count=1`: PASS.
 - `go test ./... -count=1`: PASS, 946 tests across 20 packages.

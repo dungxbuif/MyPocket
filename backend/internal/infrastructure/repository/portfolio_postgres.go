@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -509,7 +510,32 @@ func projectPortfolioTradeRevisions(db *gorm.DB, ownerID string, trades []entity
 	if err := db.Where("owner_id = ? AND asset_id IN ?", ownerID, assetIDs).Order("source_trade_id ASC, revision ASC").Find(&revisions).Error; err != nil {
 		return nil, err
 	}
-	return entity.ApplyPortfolioTradeRevisions(trades, revisions)
+	tradesByAsset := make(map[string][]entity.PortfolioTrade, len(assetIDs))
+	for _, trade := range trades {
+		tradesByAsset[trade.AssetID] = append(tradesByAsset[trade.AssetID], trade)
+	}
+	revisionsByAsset := make(map[string][]entity.PortfolioTradeRevision, len(assetIDs))
+	for _, revision := range revisions {
+		revisionsByAsset[revision.AssetID] = append(revisionsByAsset[revision.AssetID], revision)
+	}
+	effective := make([]entity.PortfolioTrade, 0, len(trades))
+	for _, assetID := range assetIDs {
+		projected, err := entity.ApplyPortfolioTradeRevisions(tradesByAsset[assetID], revisionsByAsset[assetID])
+		if err != nil {
+			return nil, err
+		}
+		effective = append(effective, projected...)
+	}
+	sort.SliceStable(effective, func(i, j int) bool {
+		if !effective[i].OccurredAt.Equal(effective[j].OccurredAt) {
+			return effective[i].OccurredAt.Before(effective[j].OccurredAt)
+		}
+		if !effective[i].CreatedAt.Equal(effective[j].CreatedAt) {
+			return effective[i].CreatedAt.Before(effective[j].CreatedAt)
+		}
+		return effective[i].ID < effective[j].ID
+	})
+	return effective, nil
 }
 
 func (r *PortfolioPostgresRepository) ensureAsset(ownerID, assetID string) error {
