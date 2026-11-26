@@ -28,8 +28,10 @@ updated: 2026-11-27
 | Full backend | PASS: `go test ./... -count=1` and `go test -race ./... -count=1`, 946 tests in 20 packages; `go vet ./...` reports no issues. |
 | Local production preflight | PASS: fresh Linux/amd64 API and web builds; disposable smoke reached clean schema 58 and passed API, OpenAPI, worker, web and nginx proxy; promotion contract passed atomic push, idempotent replay and conflict/mutable-ref rejection. |
 | Docs review | PASS: API/database/iOS guide/page already require immutable revision replay. No API, schema, migration or ADR change; bug, design, plan, context, backlog, validation and changelog were reconciled. |
-| Production acceptance | OPEN: merge/tag/pipeline/deploy/health and authenticated read-only gold readback. No second correction is permitted. |
-| Release readiness | PASS: online `ci-build` group runner and protected `cd-production` ops runner; protected/masked/hidden ops push token; protected app `prod-*` and ops `*-prod-*` patterns; tag-only app rules and cleared promotion image entrypoint. Candidate: `prod-0.0.3`. |
+| Production acceptance | PASS: source `prod-0.0.3` at `0d1af5de` passed app pipeline `#147`; ops commit `40407600`, receipt `mypocket-prod-0.0.3` and pipeline `#148` deployed and independently verified API/worker 1/1, clean schema 58, public health and OpenAPI at digest `sha256:d70dd99e0cc5e61fc750e3d282d258e4b3a08b646cf06919a3ae5e4f9f978b07`. |
+| Release readiness | PASS: online `ci-build` group runner and protected `cd-production` ops runner; protected/masked/hidden ops push token; protected app `prod-*` and ops `*-prod-*` patterns; tag-only app rules and cleared promotion image entrypoint. Released tag: `prod-0.0.3`. |
+| Authenticated owner readback | PASS, read-only: `NHANTRON-BTMC` version 2; trade `f6be0cc2-70c1-424c-9d63-2ebabe029f9e`, quantity 5, unit price 17,110,000 VND, fee 0; summary quantity 5 and cost basis 85,550,000 VND. No mutation called. |
+| Pipeline retry audit | PASS: app job `#467` failed on transient DinD DNS to `storage.googleapis.com`; retry `#469` passed in the same pipeline/tag. No second source or receipt tag was created. |
 
 [Bug](bugs/PORTFOLIO-CORRECTION-READ-MODEL-20261127.md)
 

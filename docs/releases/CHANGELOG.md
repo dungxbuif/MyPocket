@@ -10,7 +10,7 @@ shared_fields: [status]
 
 # Changelog
 
-## prod-0.0.3 candidate — Portfolio correction read-model, 2026-11-27
+## prod-0.0.3 — Portfolio correction read-model, 2026-11-27
 
 - Apply immutable trade replace/void revisions before returning portfolio
   history or calculating summary positions.
@@ -18,8 +18,11 @@ shared_fields: [status]
   history, preventing a sell after a void or quantity reduction.
 - Preserve source audit rows, owner scope, public routes and migration 58; the
   existing correction becomes visible after deployment without another write.
-- Release only through protected source tag `prod-0.0.3` and the generated
-  `mypocket-prod-0.0.3` ops receipt.
+- Released through protected source tag `prod-0.0.3`, app pipeline `#147`, and
+  generated `mypocket-prod-0.0.3` ops pipeline `#148`. API and worker run the
+  promoted immutable digest at 1/1; schema 58, public health and OpenAPI passed.
+  Authenticated read-only production reads now return the corrected gold trade
+  at 17,110,000 VND per chi, fee 0 and cost basis 85,550,000 VND.
 
 ## prod-0.0.2 — VM100 delivery, 2026-11-19
 

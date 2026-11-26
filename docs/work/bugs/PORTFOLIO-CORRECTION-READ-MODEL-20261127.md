@@ -1,7 +1,7 @@
 ---
 artifact_type: bug
 id: PORTFOLIO-CORRECTION-READ-MODEL-20261127
-status: in_review
+status: verified
 owner: shared
 created: 2026-11-27
 updated: 2026-11-27
@@ -100,5 +100,13 @@ unchanged.
 - `go vet ./...`: PASS.
 - Linux/amd64 API/web image build, migration-58 runtime smoke and local
   promotion contract: PASS.
-- Production release/readback remains open.
+- Source commit `0d1af5de7e8a64fde401aaab2317a1b4f5cbcc7e` was released once as
+  `prod-0.0.3`; app pipeline `#147` and ops pipeline `#148` passed. VM100 API
+  and worker use digest
+  `sha256:d70dd99e0cc5e61fc750e3d282d258e4b3a08b646cf06919a3ae5e4f9f978b07`
+  at 1/1 with clean schema 58 and healthy public API/OpenAPI.
+- Authenticated read-only production readback returned asset version 2, trade
+  `f6be0cc2-70c1-424c-9d63-2ebabe029f9e`, quantity 5, unit price 17,110,000
+  VND, fee 0 and summary cost basis 85,550,000 VND. No financial mutation was
+  issued during acceptance.
 

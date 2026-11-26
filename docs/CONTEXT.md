@@ -22,17 +22,18 @@ shared_fields:
 updated: 2026-11-27
 ---
 
-## Portfolio correction read-model — verified locally, release pending, 2026-11-27
+## Portfolio correction read-model — released and verified, 2026-11-27
 
-Production has one committed gold-trade replacement at asset version 2, but
-history and summary still show its immutable source row because repository read
-paths omitted `portfolio_trade_revisions`. The local fix now applies the shared
-domain projector to trade history, summary and future trade inventory
-validation. Disposable PostgreSQL RED/GREEN, focused race, full 946-test normal
-and race suites, and `go vet` pass. No migration, API change, direct database
-edit or second correction is needed. Next: review, integrate current main,
-create one protected source tag, follow app→ops deployment, then perform only
-authenticated read-only production readback.
+The repository read paths omitted `portfolio_trade_revisions`, so the committed
+gold replacement at asset version 2 was hidden behind its immutable source row.
+The fix applies the shared projector to trade history, summary and future trade
+inventory validation. Disposable PostgreSQL RED/GREEN, focused race, full
+946-test normal/race suites and `go vet` passed. Source `prod-0.0.3` deployed
+through app pipeline `#147` and ops pipeline `#148`; VM100 now runs the promoted
+digest with clean schema 58 and healthy API/worker. Authenticated read-only
+production reads return quantity 5, unit price 17,110,000 VND, fee 0 and cost
+basis 85,550,000 VND. No migration, API change, direct database edit, second
+tag or second financial correction was used.
 [Bug and evidence](work/bugs/PORTFOLIO-CORRECTION-READ-MODEL-20261127.md).
 
 ## Tag-only GitLab delivery — verified, 2026-11-19

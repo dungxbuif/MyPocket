@@ -50,8 +50,8 @@
 - Modify: `docs/releases/CHANGELOG.md`
 
 - [x] Record RED/GREEN commands and docs-review outcome; add release version after deployment.
-- [ ] Review the branch, commit, integrate into current `main`, and push.
-- [ ] Verify protected runner/token/tag prerequisites and create one next `prod-<semver>` tag.
-- [ ] Follow app and ops pipelines through deploy/health/rollback gates.
-- [ ] Perform authenticated read-only production readback of the existing gold correction.
+- [x] Review the branch, commit, integrate into current `main`, and push.
+- [x] Verify protected runner/token/tag prerequisites and create one next `prod-<semver>` tag.
+- [x] Follow app and ops pipelines through deploy/health/rollback gates.
+- [x] Perform authenticated read-only production readback of the existing gold correction.
 
