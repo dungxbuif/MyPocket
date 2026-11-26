@@ -10,6 +10,15 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased — Portfolio correction read-model, 2026-11-27
+
+- Apply immutable trade replace/void revisions before returning portfolio
+  history or calculating summary positions.
+- Validate future buy/sell inventory against the same effective revised
+  history, preventing a sell after a void or quantity reduction.
+- Preserve source audit rows, owner scope, public routes and migration 58; the
+  existing correction becomes visible after deployment without another write.
+
 ## prod-0.0.2 — VM100 delivery, 2026-11-19
 
 - Publish the shared MyPocket API and worker image from a protected source

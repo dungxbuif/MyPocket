@@ -19,8 +19,21 @@ shared_fields:
   - active_phase
   - active_ticket
   - active_bug
-updated: 2026-11-17
+updated: 2026-11-27
 ---
+
+## Portfolio correction read-model — verified locally, release pending, 2026-11-27
+
+Production has one committed gold-trade replacement at asset version 2, but
+history and summary still show its immutable source row because repository read
+paths omitted `portfolio_trade_revisions`. The local fix now applies the shared
+domain projector to trade history, summary and future trade inventory
+validation. Disposable PostgreSQL RED/GREEN, focused race, full 946-test normal
+and race suites, and `go vet` pass. No migration, API change, direct database
+edit or second correction is needed. Next: review, integrate current main,
+create one protected source tag, follow app→ops deployment, then perform only
+authenticated read-only production readback.
+[Bug and evidence](work/bugs/PORTFOLIO-CORRECTION-READ-MODEL-20261127.md).
 
 ## Tag-only GitLab delivery — verified, 2026-11-19
 

@@ -13,8 +13,22 @@ ai_fields:
 shared_fields:
   - matrix_rows
   - validation_status
-updated: 2026-11-17
+updated: 2026-11-27
 ---
+
+## Portfolio correction read-model — 2026-11-27
+
+| Check | Result |
+| --- | --- |
+| Production reproduction | PASS: correction receipt advanced the asset from version 1 to 2, while fresh trade/summary reads still returned source unit price 0, fee 17,110,000 VND and cost basis 17,110,000 VND. |
+| RED regression | PASS: `TestPortfolioCorrectionProjectsIntoTradeHistoryAndSummary` reproduced stale history/summary and acceptance of a sell after an effective void against a disposable migration-58 PostgreSQL database. |
+| GREEN repository proof | PASS: replacement now returns quantity 5, unit price 17,110,000 VND, fee 0 and cost basis 85,550,000 VND; void removes the effective trade and future sell validation sees zero inventory. |
+| Focused race | PASS: `TEST_DATABASE_URL=<disposable> go test -race ./internal/infrastructure/repository -run 'TestPortfolio' -count=1`. |
+| Full backend | PASS: `go test ./... -count=1` and `go test -race ./... -count=1`, 946 tests in 20 packages; `go vet ./...` reports no issues. |
+| Docs review | PASS: API/database/iOS guide/page already require immutable revision replay. No API, schema, migration or ADR change; bug, design, plan, context, backlog, validation and changelog were reconciled. |
+| Production acceptance | OPEN: merge/tag/pipeline/deploy/health and authenticated read-only gold readback. No second correction is permitted. |
+
+[Bug](bugs/PORTFOLIO-CORRECTION-READ-MODEL-20261127.md)
 
 ## Tag-only GitLab delivery — 2026-11-19
 

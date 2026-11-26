@@ -15,8 +15,21 @@ ai_fields:
 shared_fields:
   - queue_items
   - status
-updated: 2026-11-17
+updated: 2026-11-27
 ---
+
+## Portfolio correction read-model — in review, 2026-11-27
+
+Production committed an immutable trade replacement and advanced the asset
+version, but `ListTrades` and `Summary` still read only source trade rows. The
+owner requested an immediate fix and production release. No additional
+financial mutation or migration is needed.
+Local PostgreSQL RED/GREEN, focused race, full 946-test normal/race suites and
+vet pass. Remaining: branch review, current-main integration, protected
+release tag, ops deployment/health and read-only production readback.
+[Bug](bugs/PORTFOLIO-CORRECTION-READ-MODEL-20261127.md) ·
+[Design](../superpowers/specs/2026-11-27-portfolio-correction-read-model-design.md) ·
+[Plan](../superpowers/plans/2026-11-27-portfolio-correction-read-model.md)
 
 ## Tag-only GitLab delivery — done, 2026-11-19
 
