@@ -2569,9 +2569,21 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/httpapi.creditEntryInput"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Reuse the same key and body to retry safely; a replay answers 200",
+                        "name": "Idempotency-Key",
+                        "in": "header"
                     }
                 ],
                 "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entity.Transaction"
+                        }
+                    },
                     "201": {
                         "description": "Created",
                         "schema": {
@@ -2592,6 +2604,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/httpapi.Problem"
                         }
@@ -2632,9 +2650,24 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/httpapi.creditPaymentInput"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Reuse the same key and body to retry safely; a replay answers 200",
+                        "name": "Idempotency-Key",
+                        "in": "header"
                     }
                 ],
                 "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/entity.Transaction"
+                            }
+                        }
+                    },
                     "201": {
                         "description": "Created",
                         "schema": {
@@ -2658,6 +2691,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/httpapi.Problem"
                         }
@@ -5782,6 +5821,48 @@ const docTemplate = `{
                         "description": "Jar UUID or unassigned",
                         "name": "jar_id",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Inclusive RFC3339 lower bound",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exclusive RFC3339 upper bound",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Wallet filter",
+                        "name": "wallet_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Category filter",
+                        "name": "category_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "income, expense or adjustment",
+                        "name": "type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size 1-500; without paging or filter parameters the whole ledger is returned",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "meta.next_cursor of the previous page, with the same filters",
+                        "name": "cursor",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -6336,6 +6417,12 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
+                    "200": {
+                        "description": "Short-lived private object URL when Accept is application/json",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Response"
+                        }
+                    },
                     "302": {
                         "description": "Redirect to a short-lived private object URL"
                     },
@@ -9207,6 +9294,10 @@ const docTemplate = `{
         "httpapi.SyncCapabilitiesResponse": {
             "type": "object",
             "properties": {
+                "client_ids": {
+                    "description": "ClientIDs: transaction creates honour client generated identifiers.",
+                    "type": "boolean"
+                },
                 "contract_version": {
                     "type": "integer"
                 },
@@ -9230,6 +9321,10 @@ const docTemplate = `{
                 },
                 "transaction_create_context": {
                     "type": "string"
+                },
+                "versioned_writes": {
+                    "description": "VersionedWrites: Mutation-Contract 2 edits and deletes are replay-safe and version checked.",
+                    "type": "boolean"
                 }
             }
         },
@@ -9240,6 +9335,9 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "direction": {
+                    "type": "string"
+                },
+                "id": {
                     "type": "string"
                 },
                 "note": {
@@ -10191,6 +10289,10 @@ const docTemplate = `{
                 "expected_version": {
                     "type": "integer"
                 },
+                "id": {
+                    "description": "ID lets an offline client reference the row before it syncs; requires Idempotency-Key.",
+                    "type": "string"
+                },
                 "included_in_reports": {
                     "type": "boolean"
                 },
@@ -10255,6 +10357,9 @@ const docTemplate = `{
                 "amount": {
                     "type": "integer"
                 },
+                "destination_id": {
+                    "type": "string"
+                },
                 "destination_wallet_id": {
                     "type": "string"
                 },
@@ -10264,7 +10369,13 @@ const docTemplate = `{
                 "occurred_at": {
                     "type": "string"
                 },
+                "source_id": {
+                    "type": "string"
+                },
                 "source_wallet_id": {
+                    "type": "string"
+                },
+                "transfer_id": {
                     "type": "string"
                 }
             }

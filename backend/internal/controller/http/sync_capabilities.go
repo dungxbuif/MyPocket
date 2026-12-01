@@ -13,6 +13,10 @@ type SyncCapabilitiesResponse struct {
 	IdempotencyKeyRequiredForOffline bool     `json:"idempotency_key_required_for_offline"`
 	LegacyUnkeyedOnline              bool     `json:"legacy_unkeyed_online"`
 	TransactionCreateContext         string   `json:"transaction_create_context"`
+	// ClientIDs: transaction creates honour client generated identifiers.
+	ClientIDs bool `json:"client_ids"`
+	// VersionedWrites: Mutation-Contract 2 edits and deletes are replay-safe and version checked.
+	VersionedWrites bool `json:"versioned_writes"`
 }
 
 // SyncCapabilities godoc
@@ -38,6 +42,11 @@ func (h *TransactionHandler) SyncCapabilities(c *gin.Context) {
 			response.Enabled = true
 			response.TransactionCreateContext = "explicit_travel_v1"
 			response.Operations = []string{"transaction.create", "transfer.create"}
+			response.ClientIDs = true
+			if _, versioned := h.Transactions.(transactionrepo.MutationReceiptRepository); versioned {
+				response.VersionedWrites = true
+				response.Operations = append(response.Operations, versionedOperations...)
+			}
 		}
 	}
 	OK(c, response)

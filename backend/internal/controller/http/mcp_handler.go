@@ -22,7 +22,7 @@ import (
 
 const (
 	mcpImplementationName          = "mypocket"
-	mcpImplementationVersion       = "1.0.0"
+	mcpImplementationVersion       = "2.0.0"
 	mcpDefaultRequestBytes   int64 = 140 << 20 // Includes base64 overhead for the REST multipart limit.
 	mcpDefaultResponseBytes  int64 = 8 << 20
 	mcpDefaultRequestTimeout       = 2 * time.Minute
@@ -184,12 +184,13 @@ func NewMCPHandler(catalog *ExternalOperationCatalog, dispatcher http.Handler, o
 	if options.RequestTimeout <= 0 {
 		options.RequestTimeout = mcpDefaultRequestTimeout
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: mcpImplementationName, Version: mcpImplementationVersion}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: mcpImplementationName, Version: mcpImplementationVersion}, &mcp.ServerOptions{Instructions: mcpInstructions})
+	registerMCPResources(server)
 	if options.Audit != nil {
 		server.AddReceivingMiddleware(mcpAuditMiddleware(catalog, &mcpAuditQueue{sink: options.Audit}, options.MaxRequestBytes))
 	}
 	for _, operation := range catalog.List() {
-		server.AddTool(&mcp.Tool{Name: operation.Name, Description: operation.Description, InputSchema: operation.InputSchema}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		server.AddTool(mcpTool(operation), func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			ctx, cancel := context.WithTimeout(ctx, options.RequestTimeout)
 			defer cancel()
 			// Older SDK-negotiated protocols intentionally detach HTTP cancellation.
@@ -220,6 +221,10 @@ func NewMCPHandler(catalog *ExternalOperationCatalog, dispatcher http.Handler, o
 				default:
 					metadata[key] = value
 				}
+			}
+			if _, given := arguments["limit"]; operation.Name == "transactions.list" && !given {
+				// Agents page by default; the REST route stays unpaged without parameters.
+				arguments["limit"] = json.Number(strconv.Itoa(mcpDefaultListLimit))
 			}
 			inner, err := operation.Encode(arguments, metadata)
 			if err != nil {

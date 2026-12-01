@@ -16,7 +16,7 @@ func TestMCPOwnerCoverageQueryAndBodyDispatch(t *testing.T) {
 		name, method, path, query string
 		args                      map[string]any
 	}{
-		{"transactions.list", "GET", "/api/v1/transactions", "jar_id=unassigned", map[string]any{"jar_id": "unassigned"}},
+		{"transactions.list", "GET", "/api/v1/transactions", "jar_id=unassigned&limit=100", map[string]any{"jar_id": "unassigned"}},
 		{"reports.monthly", "GET", "/api/v1/reports/monthly", "granularity=day&month=2026-11&wallet_id=wallet", map[string]any{"month": "2026-11", "wallet_id": "wallet", "granularity": "day"}},
 		{"reports.monthly.transactions", "GET", "/api/v1/reports/monthly/transactions", "limit=10&offset=2&snapshot_id=snapshot&target_id=target", map[string]any{"snapshot_id": "snapshot", "target_id": "target", "limit": 10, "offset": 2}},
 		{"reports.analysis.latest", "GET", "/api/v1/reports/analyses/latest", "snapshot_id=snapshot", map[string]any{"snapshot_id": "snapshot"}},
