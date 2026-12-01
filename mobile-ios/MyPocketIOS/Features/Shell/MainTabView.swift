@@ -22,6 +22,8 @@ struct MainTabView: View {
     @State private var assistantDraft = ""
     @State private var assistantReportHandoff: ReportAssistantHandoff?
     @State private var assistantPendingMessage: AdvisorPendingMessageModel?
+    @State private var transactionSearchRequested = false
+    @State private var reportsPresented = false
     @State private var assistantPresented = false
     @State private var footerClearance: CGFloat = 0
     @State private var addHiddenByRoute = false
@@ -52,7 +54,7 @@ struct MainTabView: View {
         ZStack(alignment: .bottomTrailing) {
             VStack(spacing: 0) {
             VStack(spacing: 0) {
-                MPTabKeepAlive(selection: selection, tabs: ["overview", "transactions", "reports", "account"], preload: ["transactions", "reports"]) { tab in
+                MPTabKeepAlive(selection: selection, tabs: ["overview", "transactions", "budgets", "account"], preload: ["transactions", "budgets"]) { tab in
                     switch tab {
                     case "overview":
                         NavigationStack(path: $overviewPath) {
@@ -64,8 +66,13 @@ struct MainTabView: View {
                             onOpenTransactions: { selection = "transactions" },
                             onOpenWallets: { overviewPath.append(.wallets) },
                             onOpenMonth: { overviewPath.append(.months) },
+                            onOpenReports: { reportsPresented = true },
                             onOpenJars: { overviewPath.append(.jars) },
-                            onOpenNotifications: { overviewPath.append(.notifications) }
+                            onOpenNotifications: { overviewPath.append(.notifications) },
+                            onSearch: {
+                                selection = "transactions"
+                                transactionSearchRequested = true
+                            }
                         )
                         .navigationDestination(for: MoreDestination.self) { destination in
                             SecondaryScreen(
@@ -98,16 +105,14 @@ struct MainTabView: View {
                             ownerID: authenticatedUserID,
                             snapshotCache: auth.financialCache,
                             addRequested: $addTransactionRequested,
+                            searchRequested: $transactionSearchRequested,
                             onAIEntry: {
                                 transactionReturnTab = nil
                                 addTransactionRequested = false
                                 requestedAccountDestination = .aiEntry
                                 selection = "account"
                             },
-                            onOpenReports: {
-                                requestedAccountDestination = .reports
-                                selection = "account"
-                            },
+                            onOpenReports: { reportsPresented = true },
                             onEditorDismissed: {
                                 if let returnTab = transactionReturnTab {
                                     transactionReturnTab = nil
@@ -116,14 +121,13 @@ struct MainTabView: View {
                             }
                         )
                         .id(scopedWalletID ?? "all-wallets")
-                    case "reports":
-                        MonthlyReportsView(
+                    case "budgets":
+                        BudgetsView(
                             api: auth.financeAPI,
                             onBack: {},
                             masked: masked,
                             ownerID: authenticatedUserID,
-                            showsBack: false,
-                            onChatHandoff: presentAssistant
+                            showsBack: false
                         )
                     case "account":
                         MoreView(
@@ -246,6 +250,20 @@ struct MainTabView: View {
             assistantDraft = ""; assistantReportHandoff = nil; assistantPendingMessage = nil
             assistantPresented = false
         }
+        // Reports have no tab: they open over the screen that asked for them, as in the reference app.
+        .mpFullScreenCover(isPresented: $reportsPresented) {
+            MonthlyReportsView(
+                api: auth.financeAPI,
+                onBack: { reportsPresented = false },
+                masked: masked,
+                ownerID: authenticatedUserID,
+                onChatHandoff: { message in
+                    reportsPresented = false
+                    presentAssistant(message)
+                }
+            )
+            .environment(\.mpFinancialValuesMasked, masked)
+        }
         .mpFullScreenCover(isPresented: $assistantPresented) {
             AssistantView(
                 api: auth.financeAPI,
@@ -318,8 +336,9 @@ struct MainTabView: View {
             selection = "account"
         case .budgets:
             requestedWalletID = nil
-            requestedAccountDestination = .budgets
-            selection = "account"
+            requestedAccountDestination = nil
+            reportsPresented = false
+            selection = "budgets"
         case .categories:
             requestedWalletID = nil
             requestedAccountDestination = .categories
@@ -343,7 +362,7 @@ struct MainTabView: View {
         case .reports:
             requestedWalletID = nil
             requestedAccountDestination = nil
-            selection = "reports"
+            reportsPresented = true
         case .portfolio:
             requestedWalletID = nil
             requestedAccountDestination = .portfolio

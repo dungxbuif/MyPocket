@@ -230,6 +230,58 @@ final class FinanceAPI: @unchecked Sendable {
         let _: ReportAnalysisModel = try await client.send(APIRequest(path: "/reports/analyses/\(escaped)/cancel", method: .post))
     }
 
+    func applyOutboxReceipt(_ mutation: OutboxMutation) async throws -> OutboxReceipt {
+        guard case .change(let change) = mutation.payload else {
+            return OutboxReceipt(resourceIDs: try await applyOutbox(mutation))
+        }
+        guard mutation.state == .sending, mutation.leaseID != nil,
+              let expires = mutation.leaseExpiresAt, expires > Date() else {
+            throw OutboxAcknowledgementError.invalidLease
+        }
+        try mutation.payload.validate()
+        var request = try contractRequest(change, mutation: mutation)
+        request.usesMutationContract = true
+        do {
+            let response: APIEnvelope<JSONValue> = try await client.sendEnvelope(request)
+            return try OutboxAcknowledgement.receipt(mutation, change: change, meta: response.meta)
+        } catch let error as APIError where change.kind.removesRows && error.httpStatus == 404 {
+            // Already gone: the owner's intent is satisfied.
+            return OutboxReceipt(resourceIDs: change.rows.isEmpty ? [change.targetID] : change.rows.map(\.id))
+        }
+    }
+
+    private func contractRequest(_ change: LedgerChange, mutation: OutboxMutation) throws -> APIRequest<JSONValue> {
+        struct Version: Encodable { let expectedVersion: Int64 }
+        struct Travel: Encodable { let eventID: String?; let expectedVersion: Int64 }
+        struct Transfer: Encodable { let amount: Int64; let occurredAt: String; let note: String?; let expectedVersion: Int64 }
+        let target = change.targetID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? change.targetID
+        func version() throws -> Int64 {
+            guard let value = change.expectedVersion else { throw OutboxStoreError.invalidPayload }
+            return value
+        }
+        let path: String, method: HTTPMethod, payload: Data
+        switch change.kind {
+        case .update:
+            guard var input = change.update else { throw OutboxStoreError.invalidPayload }
+            input.expectedVersion = try version(); input.id = nil
+            (path, method, payload) = ("/transactions/\(target)", .patch, try outboxBody(input))
+        case .delete:
+            (path, method, payload) = ("/transactions/\(target)", .delete, try outboxBody(Version(expectedVersion: version())))
+        case .travel:
+            (path, method, payload) = ("/transactions/\(target)/travel", .patch, try outboxBody(Travel(eventID: change.travelEventID, expectedVersion: version())))
+        case .transferUpdate:
+            guard let input = change.transfer else { throw OutboxStoreError.invalidPayload }
+            (path, method, payload) = ("/transactions/transfer/\(target)", .patch,
+                try outboxBody(Transfer(amount: input.amount, occurredAt: input.occurredAt, note: input.note, expectedVersion: version())))
+        case .transferDelete:
+            (path, method, payload) = ("/transactions/transfer/\(target)", .delete, try outboxBody(Version(expectedVersion: version())))
+        case .adjustment:
+            guard let input = change.adjustment else { throw OutboxStoreError.invalidPayload }
+            (path, method, payload) = ("/transactions/adjustment", .post, try outboxBody(input))
+        }
+        return APIRequest(path: path, method: method, body: payload, idempotencyKey: mutation.idempotencyKey, expectedOwnerID: mutation.accountID)
+    }
+
     func applyOutbox(_ mutation: OutboxMutation) async throws -> [String] {
         guard mutation.state == .sending, mutation.leaseID != nil,
               let expires = mutation.leaseExpiresAt, expires > Date() else {
@@ -237,6 +289,8 @@ final class FinanceAPI: @unchecked Sendable {
         }
         try mutation.payload.validate()
         switch mutation.payload {
+        case .change:
+            return try await applyOutboxReceipt(mutation).resourceIDs
         case .transaction(let input):
             guard input.autoLinkTravel == false else { throw OutboxStoreError.invalidPayload }
             let response: APIEnvelope<TransactionModel> = try await client.sendEnvelope(APIRequest(
@@ -577,12 +631,24 @@ final class FinanceAPI: @unchecked Sendable {
         return try await client.send(APIRequest(path: "/credit/wallets/\(walletID)/statement\(suffix)"))
     }
 
-    func createCreditEntry(walletID: String, input: CreditEntryInputModel) async throws -> TransactionModel {
-        try await client.send(APIRequest(path: "/credit/wallets/\(walletID)/entries", method: .post, body: try body(input), idempotencyKey: UUID().uuidString))
+    /// The key belongs to the owner's intent, not to one attempt: pass the same one when retrying.
+    /// Returns true when the server had already recorded this intent and created nothing.
+    func createCreditEntry(walletID: String, input: CreditEntryInputModel, idempotencyKey: String) async throws -> Bool {
+        let response: APIEnvelope<TransactionModel> = try await client.sendEnvelope(APIRequest(
+            path: "/credit/wallets/\(walletID)/entries", method: .post, body: try body(input), idempotencyKey: idempotencyKey))
+        return Self.wasReplayed(response.meta)
     }
 
-    func createCreditPayment(walletID: String, input: CreditPaymentInputModel) async throws -> [TransactionModel] {
-        try await client.send(APIRequest(path: "/credit/wallets/\(walletID)/payments", method: .post, body: try body(input), idempotencyKey: UUID().uuidString))
+    func createCreditPayment(walletID: String, input: CreditPaymentInputModel, idempotencyKey: String) async throws -> Bool {
+        let response: APIEnvelope<[TransactionModel]> = try await client.sendEnvelope(APIRequest(
+            path: "/credit/wallets/\(walletID)/payments", method: .post, body: try body(input), idempotencyKey: idempotencyKey))
+        return Self.wasReplayed(response.meta)
+    }
+
+    static func wasReplayed(_ meta: JSONValue?) -> Bool {
+        guard case .object(let fields) = meta, case .object(let mutation) = fields["mutation"],
+              case .bool(let replayed) = mutation["replayed"] else { return false }
+        return replayed
     }
 
     func feedback() async throws -> [FeedbackModel] {

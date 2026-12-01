@@ -36,14 +36,14 @@ enum MoreDestination: String, CaseIterable, Identifiable, Hashable {
         case .reports: return MPIconCatalog.assetName(for: .report)
         case .categories: return MPIconCatalog.assetName(for: .tag)
         case .jars: return MPIconCatalog.assetName(for: .group)
-        case .months: return "calendar"
+        case .months: return MPReferenceIcon.months
         case .recurring: return MPReferenceIcon.recurring
         case .travel: return MPIconCatalog.assetName(for: .travel)
-        case .obligations: return "person.crop.circle.badge.dollar"
+        case .obligations: return MPIconCatalog.assetName(for: .debt)
         case .portfolio: return MPIconCatalog.assetName(for: .investment)
         case .credit: return MPIconCatalog.assetName(for: .credit)
         case .notifications: return MPIconCatalog.assetName(for: .bell)
-        case .bankImports: return "bell.badge"
+        case .bankImports: return MPIconCatalog.assetName(for: .income)
         case .assistant: return MPIconCatalog.assetName(for: .assistant)
         case .aiEntry: return MPIconCatalog.assetName(for: .ledger)
         case .feedback: return MPReferenceIcon.feedback
@@ -63,11 +63,13 @@ enum MoreReferencePresentation {
     }
 
     static let sections: [Section] = [
-        Section(title: "Phản hồi", items: [.feedback]),
-        Section(title: "Tài sản", items: [.wallets, .credit, .portfolio]),
-        Section(title: "Kế hoạch", items: [.budgets, .jars, .months]),
-        Section(title: "Giao dịch", items: [.categories, .recurring, .travel, .obligations, .reports, .bankImports]),
-        Section(title: "Trợ lý", items: [.assistant, .aiEntry])
+        // Shared features follow the reference app's order; MyPocket's own features come after them.
+        Section(title: "Ví", items: [.wallets, .categories]),
+        Section(title: "Ghi giao dịch thông minh", items: [.aiEntry, .bankImports]),
+        Section(title: "Định kì", items: [.recurring]),
+        Section(title: "Tiện ích", items: [.obligations, .travel]),
+        Section(title: "Riêng của MyPocket", items: [.jars, .months, .portfolio, .credit, .assistant]),
+        Section(title: "Hỗ trợ", items: [.feedback])
     ]
 
     static let surfaceStyle: MPSurfaceCardStyle = .grouped
@@ -133,7 +135,6 @@ struct MoreView: View {
                     }
                     ForEach(MoreReferencePresentation.sections) { section in
                         VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
-                            MPText(section.title, style: .secondary)
                             MPSurfaceCard(style: MoreReferencePresentation.surfaceStyle) {
                                 VStack(alignment: .leading, spacing: MoreReferencePresentation.rowSpacing) {
                                     ForEach(Array(section.items.enumerated()), id: \.element) { index, item in
@@ -368,18 +369,14 @@ struct BankNotificationImportsView: View {
                 }
                 MPText(item.amount.map { "\($0) ₫ · \(item.type == "income" ? "Thu" : "Chi")" } ?? "Chưa đọc được số tiền", style: .body)
                 if item.status == "pending_review" {
-                    Picker("Ví", selection: walletBinding(for: item)) {
-                        Text("Chọn ví").tag("")
-                        ForEach(wallets.filter { $0.type != "credit" }) { wallet in
-                            Text(wallet.name).tag(wallet.id)
-                        }
-                    }
-                    Picker("Danh mục", selection: categoryBinding(for: item)) {
-                        Text("Chọn danh mục").tag("")
-                        ForEach(categories.filter { $0.kind == (item.type ?? "expense") && $0.isActive != false }) { category in
-                            Text(category.name).tag(category.id)
-                        }
-                    }
+                    MPWalletField(title: "Ví", wallets: wallets.filter { $0.type != "credit" }, selectionID: walletBinding(for: item), isInGroup: true)
+                    MPOptionSelector(
+                        title: "Danh mục",
+                        options: categories.filter { $0.kind == (item.type ?? "expense") && $0.isActive != false }.map { MPSelectionOption(id: $0.id, label: $0.name) },
+                        selectionID: categoryBinding(for: item),
+                        emptyLabel: "Chọn danh mục",
+                        iconName: "tag"
+                    )
                     HStack {
                         MPButton("Duyệt", style: .primary, isLoading: busyID == item.id, isDisabled: busyID != nil || walletBinding(for: item).wrappedValue.isEmpty || categoryBinding(for: item).wrappedValue.isEmpty, fullWidth: false) {
                             Task { await approve(item) }
@@ -414,6 +411,13 @@ struct BankNotificationImportsView: View {
         loading = true
         defer { loading = false }
         authority = authorityStore.load(ownerID: ownerID)
+        if imports.isEmpty {
+            await APIClient.paintFromDevice {
+                imports = try await api.bankNotificationImports()
+                wallets = try await api.wallets()
+                categories = try await api.categories()
+            }
+        }
         do {
             async let importRows = api.bankNotificationImports()
             async let walletRows = api.wallets()

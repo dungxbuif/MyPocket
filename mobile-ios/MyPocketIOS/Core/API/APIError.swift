@@ -52,3 +52,14 @@ struct ProblemDetails: Codable, Equatable, Sendable {
     }
 
 }
+
+extension APIError {
+    var httpStatus: Int? {
+        switch self {
+        case .http(let status): status
+        case .problem(let problem): problem.status
+        case .unauthorized: 401
+        default: nil
+        }
+    }
+}

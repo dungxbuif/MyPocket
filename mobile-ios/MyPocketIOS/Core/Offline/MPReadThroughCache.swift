@@ -8,7 +8,9 @@ actor MPReadThroughCache {
     /// Server-derived reads that are safe to show as "last known" until refreshed.
     static func allows(path: String) -> Bool {
         let prefixes = ["/reports/monthly?", "/reports/savings", "/reports/insider", "/budgets", "/budget-series",
-                        "/jars", "/months/", "/portfolio/summary", "/portfolio/assets", "/recurring", "/travel/events"]
+                        "/jars", "/months/", "/portfolio/summary", "/portfolio/assets", "/portfolio/catalog-config",
+                        "/recurring", "/travel/events", "/wallets", "/categories", "/transactions", "/auth/profile",
+                        "/obligations", "/notifications", "/notification-imports?", "/credit/wallets/"]
         return prefixes.contains { path.hasPrefix($0) }
     }
 

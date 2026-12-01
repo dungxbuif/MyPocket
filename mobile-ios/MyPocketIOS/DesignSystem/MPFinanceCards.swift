@@ -296,10 +296,9 @@ struct MPSectionHeader: View {
             MPText(title, style: .section)
             Spacer(minLength: 8)
             if let actionTitle, let action {
-                MPButton(actionTitle, style: .plain, fullWidth: false, action: action)
-                    .font(MPFont.bodySmall.weight(.semibold))
-                    .foregroundStyle(MPColor.action)
-                    .frame(minHeight: MPMetrics.hitTarget)
+                MPButton(style: .plain, fullWidth: false, action: action) {
+                    Text(actionTitle).foregroundStyle(MPColor.action)
+                }
             }
         }
     }
@@ -1074,6 +1073,124 @@ enum PortfolioReferenceCopy {
     static let saveTradeActionAccessibilityID = "portfolio-save-trade"
 }
 
+/// The one number a screen is about, with its change underneath.
+struct MPHeroValueCard: View {
+    let label: String
+    let value: String
+    var change: String? = nil
+    var changeTone: MPTransactionAmountTone = .neutral
+    var footnote: String? = nil
+
+    var body: some View {
+        MPSurfaceCard(style: .reference) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(label).font(MPFont.bodySmall).foregroundStyle(MPColor.secondary)
+                Text(value).font(MPFont.balance).foregroundStyle(MPColor.ink)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .contentTransition(.numericText())
+                if let change {
+                    Text(change).font(MPFont.bodyEmphasis).foregroundStyle(MPHoldingRow.color(changeTone))
+                }
+                if let footnote {
+                    Text(footnote).font(MPFont.bodySmall).foregroundStyle(MPColor.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.vertical, 8)
+        }
+    }
+}
+
+/// Money in, money out and what is left, readable at a glance in one compact block.
+struct MPCashflowSummary: View {
+    let income: Int64
+    let expense: Int64
+    let masked: Bool
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                column("Tiền vào", MPFormat.signedMoney(income), MPColor.income, .leading)
+                column("Tiền ra", MPFormat.signedMoney(-expense), MPColor.expense, .trailing)
+            }
+            Rectangle().fill(MPColor.separator).frame(height: MPMetrics.inputBorderWidth)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Chênh lệch").font(MPFont.bodySmall).foregroundStyle(MPColor.secondary)
+                Spacer(minLength: 8)
+                amount("Chênh lệch", MPFormat.signedMoney(income - expense), MPColor.ink)
+            }
+        }
+    }
+
+    private func column(_ title: String, _ value: String, _ color: Color, _ alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
+            Text(title).font(MPFont.bodySmall).foregroundStyle(MPColor.secondary)
+            amount(title, value, color)
+        }
+        .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .trailing)
+    }
+
+    private func amount(_ title: String, _ value: String, _ color: Color) -> some View {
+        Text(masked ? MPFormat.maskedValue : value)
+            .font(MPFont.amount)
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .contentTransition(.numericText())
+            .accessibilityLabel("\(title): \(masked ? "Đã ẩn số tiền" : value)")
+    }
+}
+
+/// One tappable holding: what it is on the left, what it is worth on the right.
+struct MPHoldingRow: View {
+    let title: String
+    let subtitle: String
+    let value: String
+    let detail: String
+    var detailTone: MPTransactionAmountTone = .neutral
+    let accessibilityIdentifier: String
+    let action: () -> Void
+
+    static func color(_ tone: MPTransactionAmountTone) -> Color {
+        switch tone {
+        case .income: return MPColor.income
+        case .expense: return MPColor.expense
+        default: return MPColor.secondary
+        }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
+                    Text(title).font(MPFont.bodyEmphasis).foregroundStyle(MPColor.ink).lineLimit(2)
+                    Text(subtitle).font(MPFont.bodySmall).foregroundStyle(MPColor.secondary)
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: MPMetrics.rowSpacing) {
+                    Text(value).font(MPFont.amount).foregroundStyle(MPColor.ink).lineLimit(1)
+                    Text(detail).font(MPFont.bodySmall).foregroundStyle(Self.color(detailTone)).lineLimit(1)
+                }
+                .multilineTextAlignment(.trailing)
+                Image(systemName: "chevron.right").font(MPFont.labelSmall).foregroundStyle(MPColor.muted)
+            }
+            .padding(.horizontal, MPMetrics.groupedRowHorizontalPadding)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MPPressableRowStyle())
+        .accessibilityIdentifier(accessibilityIdentifier)
+    }
+}
+
+/// Immediate pressed feedback so a tappable row never feels dead.
+struct MPPressableRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? MPColor.row : Color.clear)
+    }
+}
+
 /// Stable labels and identity rules for the immutable portfolio correction
 /// flow. The editor uses the same overflow/menu and action vocabulary across
 /// asset cards; feature code must not invent one-off correction controls.
@@ -1114,8 +1231,11 @@ struct MPOverviewReportCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 MPSectionHeader(title: "Báo cáo tháng này", actionTitle: "Xem báo cáo", action: onOpen)
                 MPSegmentedControl(options: [(id: "week", title: "Tuần"), (id: "month", title: "Tháng")], selection: $period)
-                let maxValue = max(max(values.income, values.expense), 1)
-                MPChart(values: [(label: "Thu", value: Double(values.income) / Double(maxValue) * 100), (label: "Chi", value: Double(values.expense) / Double(maxValue) * 100)])
+                if values.income == 0 && values.expense == 0 {
+                    MPText(period == "month" ? "Chưa có thu chi trong tháng." : "Chưa có thu chi trong tuần này.", style: .secondary)
+                } else {
+                    MPReportComparisonChart(income: masked ? 0 : values.income, expense: masked ? 0 : values.expense)
+                }
                 HStack(spacing: 10) {
                     reportMetric(label: "Thu", value: values.income, color: MPColor.action)
                     reportMetric(label: "Chi", value: values.expense, color: MPColor.danger)

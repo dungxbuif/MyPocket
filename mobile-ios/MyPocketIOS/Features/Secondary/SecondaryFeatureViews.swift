@@ -40,6 +40,8 @@ struct BudgetsView: View {
     let onBack: () -> Void
     let masked: Bool
     var ownerID: String? = nil
+    /// False when budgets are a root tab with nothing to go back to.
+    var showsBack = true
     @State private var summary: BudgetSummaryModel?
     @State private var loading = false
     @State private var error: String?
@@ -86,7 +88,11 @@ struct BudgetsView: View {
             }
         }
         .mpConfirmDialog(isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }), title: "Xóa ngân sách?", message: "Các giao dịch không bị xóa.", confirmTitle: "Xóa") {
-            if let target = deleteTarget { Task { do { try await api.deleteBudget(id: target.id); await load() } catch { self.error = "Không thể xóa ngân sách." } } }
+            if let target = deleteTarget {
+                let previous = summary
+                summary?.items.removeAll { $0.id == target.id }
+                Task { do { try await api.deleteBudget(id: target.id); await load() } catch { summary = previous; self.error = "Không thể xóa ngân sách." } }
+            }
             deleteTarget = nil
         }
         .mpFormBottomSheet(
@@ -114,7 +120,7 @@ struct BudgetsView: View {
     private var listContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: BudgetReferencePresentation.sectionSpacing) {
-                MPScreenHeader(title: "Ngân sách", leading: { MPIconButton(systemName: "chevron.left", label: "Quay lại", action: onBack) }, trailing: {
+                MPScreenHeader(title: "Ngân sách", leading: { if showsBack { MPIconButton(systemName: "chevron.left", label: "Quay lại", action: onBack) } }, trailing: {
                     MPButton(BudgetReferenceCopy.addAction, style: .secondary, fullWidth: false) { beginCreating() }
                         .accessibilityIdentifier(BudgetReferenceCopy.addActionAccessibilityID)
                         .disabled(saving || loading)
@@ -241,7 +247,7 @@ struct BudgetsView: View {
                     MPDateField(title: "Ngày bắt đầu", date: $startDate, timeZone: accountTimezone)
                     MPDateField(title: "Ngày kết thúc", date: $endDate, timeZone: accountTimezone)
                 }
-                MPOptionSelector(title: "Phạm vi ví", options: [MPSelectionOption(id: "__all__", label: "Tất cả ví")] + wallets.map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: $walletScopeID, emptyLabel: "Tất cả ví")
+                MPWalletField(title: "Phạm vi ví", wallets: wallets, selectionID: $walletScopeID, allOption: MPSelectionOption(id: "__all__", label: "Tất cả ví"), emptyLabel: "Tất cả ví")
                 MPFormRow(
                     title: "Phạm vi danh mục",
                     iconName: "tag",
@@ -271,7 +277,14 @@ struct BudgetsView: View {
         guard !loading else { return }
         let firstLoad = summary == nil
         loading = true; defer { loading = false }
-        if firstLoad, let stored = await api.cachedBudgets(ownerID: ownerID) { summary = stored }
+        if firstLoad {
+            await APIClient.paintFromDevice {
+                summary = try await api.budgets(ownerID: ownerID)
+                wallets = try await api.wallets(ownerID: ownerID).filter { $0.type != "credit" }
+                categories = try await api.categories(ownerID: ownerID).filter { $0.kind == "expense" }
+                series = try await api.budgetSeries(ownerID: ownerID).items
+            }
+        }
         do {
             async let summaryResult = api.budgets(ownerID: ownerID)
             async let walletResult = api.wallets(ownerID: ownerID)
@@ -766,13 +779,7 @@ struct CategoriesView: View {
                             selection: $listKind,
                             accessibilityIdentifier: CategoriesReferenceCopy.kindFilterAccessibilityID
                         )
-                        MPOptionSelector(
-                            title: "Phạm vi ví",
-                            options: [MPSelectionOption(id: "__all__", label: "Tất cả ví")] + wallets.map { MPSelectionOption(id: $0.id, label: $0.name) },
-                            selectionID: $walletScopeID,
-                            emptyLabel: "Tất cả ví",
-                            accessibilityIdentifier: CategoriesReferenceCopy.walletFilterAccessibilityID
-                        )
+                        MPWalletScopeSelector(wallets: wallets, selectionID: $walletScopeID, allLabel: "Tất cả ví", accessibilityIdentifier: CategoriesReferenceCopy.walletFilterAccessibilityID)
                         MPTextField(
                             title: "Tìm danh mục",
                             text: $searchText,
@@ -918,7 +925,18 @@ struct CategoriesView: View {
         }
         return excluded
     }
-    private func load() async { loading = true; defer { loading = false }; do { async let categoryResult = api.categories(); async let walletResult = api.wallets(); items = try await categoryResult; wallets = try await walletResult; self.error = nil } catch { self.error = "Không thể tải danh mục." } }
+    private func load() async {
+        loading = true; defer { loading = false }
+        if items.isEmpty { await APIClient.paintFromDevice { try await fetch() } }
+        do { try await fetch(); self.error = nil } catch { self.error = "Không thể tải danh mục." }
+    }
+
+    private func fetch() async throws {
+        async let categoryResult = api.categories()
+        async let walletResult = api.wallets()
+        let loaded = try await (categoryResult, walletResult)
+        (items, wallets) = loaded
+    }
     private func selectCategory(_ id: String) {
         guard let item = items.first(where: { $0.id == id }) else { return }
         beginEditing(item)
@@ -1222,7 +1240,15 @@ struct JarsView: View {
         guard !loading else { return }
         loading = true; defer { loading = false }
         let wasEmpty = summary == nil
-        if wasEmpty, let stored = await api.cachedJarMonth(month: month) { summary = stored }
+        if currentSummary == nil {
+            await APIClient.paintFromDevice {
+                if wasEmpty, let profile = try? await api.profile() {
+                    accountTimezone = profile.timezone
+                    month = MPFormat.currentMonth(timeZone: TimeZone(identifier: accountTimezone) ?? .current)
+                }
+                summary = try await api.jarMonth(month: month)
+            }
+        }
         do {
             let firstLoad = wasEmpty
             if let profile = try? await api.profile() {
@@ -1259,10 +1285,13 @@ struct JarsView: View {
         removalTarget = nil
         error = nil
         defer { removingJarID = nil }
+        let previous = summary
+        summary?.items.removeAll { $0.jarID == item.jarID }
         do {
             try await api.removeJarMonth(jarID: item.jarID, month: month)
             await load()
         } catch {
+            summary = previous
             self.error = "Không thể gỡ hũ khỏi tháng. Hũ và giao dịch vẫn được giữ."
         }
     }
@@ -1446,6 +1475,17 @@ struct MonthsView: View {
         guard !loading else { return }
         loading = true
         defer { loading = false }
+        if summary == nil {
+            await APIClient.paintFromDevice {
+                if let profile = try? await api.profile() {
+                    accountTimezone = profile.timezone
+                    month = MPFormat.currentMonth(timeZone: TimeZone(identifier: accountTimezone) ?? .current)
+                }
+                summary = try await api.monthSummary(month: month)
+                note = summary?.note ?? ""
+                savedNote = note
+            }
+        }
         do {
             let firstLoad = summary == nil
             if let profile = try? await api.profile() {
@@ -1473,12 +1513,16 @@ struct MonthsView: View {
     }
 
     private func deleteNote() async {
+        let previous = (note, savedNote)
+        note = ""
+        savedNote = ""
         do {
             try await api.deleteMonthNote(month: month)
-            note = ""
-            savedNote = ""
             error = nil
-        } catch { self.error = "Không thể xóa ghi chú." }
+        } catch {
+            (note, savedNote) = previous
+            self.error = "Không thể xóa ghi chú."
+        }
     }
 }
 
@@ -1690,7 +1734,7 @@ struct RecurringView: View {
         MPEditorScaffold(title: editTarget == nil ? "Tạo lịch" : "Sửa lịch", isBusy: saving, onCancel: { editorSession.cancel() }) {
             MPTextField(title: "Tên", text: $name, accessibilityIdentifier: "recurring-name")
             MPAmountField(title: "Số tiền", text: $amount)
-            MPOptionSelector(title: "Ví", options: wallets.map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: $walletID)
+            MPWalletField(title: "Ví", wallets: wallets, selectionID: $walletID)
             MPWalletSelector(title: "Loại", options: ["expense", "income"], selection: $type)
             MPFormRow(
                 title: "Danh mục",
@@ -1714,7 +1758,12 @@ struct RecurringView: View {
         }
     }
 
-    private func load() async { do { async let schedules = api.recurring(); async let walletList = api.wallets(); async let categoryList = api.categories(); async let profile = api.profile(); items = try await schedules; wallets = (try await walletList).filter { $0.type != "credit" }; categories = try await categoryList; if let profile = try? await profile { accountTimezone = profile.timezone }; if walletID.isEmpty { walletID = wallets.first?.id ?? "" }; categoryID = TransactionEditorPolicy.requiredCategoryID(type: type, walletID: walletID, walletType: wallets.first(where: { $0.id == walletID })?.type ?? "basic", categories: categories, currentID: categoryID); self.error = nil } catch { self.error = "Không thể tải lịch định kỳ." } }
+    private func load() async {
+        if items.isEmpty { await APIClient.paintFromDevice { try await fetch() } }
+        do { try await fetch(); self.error = nil } catch { self.error = "Không thể tải lịch định kỳ." }
+    }
+
+    private func fetch() async throws { async let schedules = api.recurring(); async let walletList = api.wallets(); async let categoryList = api.categories(); async let profile = api.profile(); items = try await schedules; wallets = (try await walletList).filter { $0.type != "credit" }; categories = try await categoryList; if let profile = try? await profile { accountTimezone = profile.timezone }; if walletID.isEmpty { walletID = wallets.first?.id ?? "" }; categoryID = TransactionEditorPolicy.requiredCategoryID(type: type, walletID: walletID, walletType: wallets.first(where: { $0.id == walletID })?.type ?? "basic", categories: categories, currentID: categoryID) }
     private func runDue() async { do { let response = try await api.runDueRecurring(); result = "Đã tạo \(response.created) giao dịch."; await load() } catch { self.error = "Không thể chạy giao dịch đến hạn." } }
     private func resetEditor() { name = ""; amount = ""; walletID = wallets.first?.id ?? ""; frequency = "monthly"; type = "expense"; categoryID = TransactionEditorPolicy.requiredCategoryID(type: "expense", walletID: wallets.first?.id ?? "", walletType: wallets.first?.type ?? "basic", categories: categories, currentID: ""); interval = "1"; note = ""; nextRunDate = Date(); endsAtDate = Date(); endsAtEnabled = "Không"; active = "Có" }
     private func beginEditing(_ item: RecurringModel) {
@@ -1768,7 +1817,12 @@ struct RecurringView: View {
         resetEditor()
         writes.submit(failure: "Không thể lưu lịch định kỳ.", request: { if let targetID { _ = try await api.updateRecurring(id: targetID, input: input) } else { _ = try await api.createRecurring(input) } }, onSuccess: { Task { await load() } })
     }
-    private func delete(_ item: RecurringModel) async { do { try await api.deleteRecurring(id: item.id); await load() } catch { self.error = "Không thể xóa lịch định kỳ." } }
+    private func delete(_ item: RecurringModel) async {
+        let previous = items
+        items.removeAll { $0.id == item.id }
+        do { try await api.deleteRecurring(id: item.id); await load() }
+        catch { items = previous; self.error = "Không thể xóa lịch định kỳ." }
+    }
 }
 
 enum TravelReferencePresentation {
@@ -1910,7 +1964,7 @@ struct TravelView: View {
             MPText("Chỉ giao dịch thu/chi tạo mới mới tự nhận chuyến đang bật. Giao dịch định kỳ, chuyển ví và điều chỉnh số dư không tự gắn.", style: .secondary)
             MPTextField(title: "Tên", text: $name)
             MPTextEditor(title: "Mô tả", text: $context)
-            MPOptionSelector(title: "Phạm vi ví", options: [MPSelectionOption(id: TravelWalletScope.all, label: "Tất cả ví")] + wallets.map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: $walletScopeID, emptyLabel: "Tất cả ví")
+            MPWalletField(title: "Phạm vi ví", wallets: wallets, selectionID: $walletScopeID, allOption: MPSelectionOption(id: TravelWalletScope.all, label: "Tất cả ví"), emptyLabel: "Tất cả ví")
             MPOptionalDateField(title: "Ngày bắt đầu", value: $startsOn, timeZone: accountTimezone, accessibilityIdentifier: "travel-start")
             MPOptionalDateField(title: "Ngày kết thúc", value: $endsOn, timeZone: accountTimezone, accessibilityIdentifier: "travel-end")
             if let error { MPStatusMessage(text: error, tone: .danger) }
@@ -1920,7 +1974,12 @@ struct TravelView: View {
     }
 
     private func load() async {
-        do {
+        if events.isEmpty { await APIClient.paintFromDevice { try await fetch() } }
+        do { try await fetch(); self.error = nil }
+        catch { self.error = "Không thể tải sự kiện du lịch." }
+    }
+
+    private func fetch() async throws {
             async let eventList = api.travelEvents(ownerID: ownerID)
             async let walletList = api.wallets()
             async let profile = api.profile()
@@ -1929,16 +1988,19 @@ struct TravelView: View {
             if let owner = try? await profile { accountTimezone = owner.timezone }
             if let ownerID {
                 await TravelEventContextCache.shared.store(ownerID: ownerID, events: events)
-                await persistTravelEvents(events)
+                if !APIClient.readsDeviceOnly { await persistTravelEvents(events) }
             }
-            self.error = nil
-        } catch { self.error = "Không thể tải sự kiện du lịch." }
     }
     private func persistTravelEvents(_ events: [TravelEventModel]) async {
         guard let ownerID, let snapshotCache else { return }
         try? await snapshotCache.mergeTravelEvents(ownerID: ownerID, events: events, timezone: accountTimezone)
     }
-    private func toggle(_ event: TravelEventModel) async { do { _ = try await api.setTravelEventActive(id: event.id, active: !event.active); await load() } catch { self.error = "Không thể cập nhật chế độ du lịch." } }
+    private func toggle(_ event: TravelEventModel) async {
+        let previous = events
+        if let index = events.firstIndex(where: { $0.id == event.id }) { events[index].active = !event.active }
+        do { _ = try await api.setTravelEventActive(id: event.id, active: !event.active); await load() }
+        catch { events = previous; self.error = "Không thể cập nhật chế độ du lịch." }
+    }
     private func resetEditor() { name = ""; context = ""; startsOn = ""; endsOn = ""; walletScopeID = TravelWalletScope.all }
     private func beginEditing(_ event: TravelEventModel) {
         if editTarget?.id == event.id {
@@ -1989,7 +2051,12 @@ struct TravelView: View {
             self.error = "Không thể lưu chuyến đi."
         }
     }
-    private func remove(_ event: TravelEventModel) async { do { try await api.deleteTravelEvent(id: event.id); await load() } catch { self.error = "Không thể xóa chuyến đi." } }
+    private func remove(_ event: TravelEventModel) async {
+        let previous = events
+        events.removeAll { $0.id == event.id }
+        do { try await api.deleteTravelEvent(id: event.id); await load() }
+        catch { events = previous; self.error = "Không thể xóa chuyến đi." }
+    }
 }
 
 enum TravelEventDraftValidator {
@@ -2277,10 +2344,13 @@ struct ObligationsView: View {
             saving = false
             archiveTarget = nil
         }
+        let previous = obligations
+        obligations.removeAll { $0.id == obligation.id }
         do {
             try await api.archiveObligation(id: obligation.id, expectedVersion: obligation.version)
             await load()
         } catch {
+            obligations = previous
             self.error = "Không thể lưu trữ khoản vay/nợ. Dữ liệu có thể đã thay đổi; hãy tải lại rồi thử lại."
         }
     }
@@ -2289,6 +2359,15 @@ struct ObligationsView: View {
         loadGeneration &+= 1
         let generation = loadGeneration
         loading = true
+        if obligations.isEmpty {
+            await APIClient.paintFromDevice {
+                let rows = try await api.obligations()
+                let ledger = (try? await api.transactions()) ?? []
+                guard generation == loadGeneration else { return }
+                obligations = rows
+                transactions = ledger
+            }
+        }
         do {
             async let obligationRows = api.obligations()
             async let transactionRows = api.transactions()
@@ -2324,6 +2403,57 @@ struct ObligationsView: View {
 }
 
 enum PortfolioReferencePresentation {
+    /// "1.50000000" -> "1,5": quantities read the way a person says them.
+    static func quantity(_ raw: String?) -> String {
+        guard var text = raw, !text.isEmpty else { return "0" }
+        if text.contains(".") {
+            while text.hasSuffix("0") { text.removeLast() }
+            if text.hasSuffix(".") { text.removeLast() }
+        }
+        return text.replacingOccurrences(of: ".", with: ",")
+    }
+
+    static func tone(_ value: Int64?) -> MPTransactionAmountTone {
+        guard let value, value != 0 else { return .neutral }
+        return value > 0 ? .income : .expense
+    }
+
+    /// "Lãi 1.200.000 ₫ (+4,2%)". The percentage is omitted without a positive cost.
+    static func change(_ pnl: Int64, cost: Int64, masked: Bool) -> String {
+        let word = pnl > 0 ? "Lãi" : (pnl < 0 ? "Lỗ" : "Hòa vốn")
+        let amount = pnl == 0 ? "" : " " + MPFormat.money(pnl == Int64.min ? Int64.max : abs(pnl), masked: masked)
+        guard cost > 0, pnl != 0 else { return word + amount }
+        let percent = String(format: "%+.1f%%", Double(pnl) / Double(cost) * 100).replacingOccurrences(of: ".", with: ",")
+        return "\(word)\(amount) (\(percent))"
+    }
+
+    struct Hero: Equatable {
+        var label: String
+        var value: String
+        var change: String?
+        var changeValue: Int64?
+        var footnote: String?
+    }
+
+    /// Totals only compare holdings that actually have a price; unknown is never zero.
+    static func hero(_ summary: PortfolioSummaryModel, masked: Bool) -> Hero {
+        let held = summary.positions.filter { quantity($0.quantity) != "0" }
+        let priced = held.filter { $0.marketValue != nil }
+        let missing = held.count - priced.count
+        guard !priced.isEmpty else {
+            return Hero(label: "Tiền vốn đang giữ", value: MPFormat.money(summary.totalCostBasis, masked: masked),
+                        footnote: held.isEmpty ? nil : "Nhập giá hôm nay cho từng tài sản để biết đang lãi hay lỗ.")
+        }
+        let value = priced.reduce(Int64(0)) { $0 + ($1.marketValue ?? 0) }
+        let cost = priced.reduce(Int64(0)) { $0 + $1.costBasis }
+        let pnl = value - cost
+        return Hero(label: missing == 0 ? "Giá trị hôm nay" : "Giá trị hôm nay (phần đã có giá)",
+                    value: MPFormat.money(value, masked: masked),
+                    change: change(pnl, cost: cost, masked: masked), changeValue: pnl,
+                    footnote: missing == 0 ? "Tiền vốn \(MPFormat.money(cost, masked: masked))"
+                        : "Còn \(missing) tài sản chưa có giá nên chưa được tính vào tổng.")
+    }
+
     static func summaryItems(_ summary: PortfolioSummaryModel, masked: Bool) -> [MPMetricItem] {
         [
             MPMetricItem(title: "Giá vốn", value: MPFormat.money(summary.totalCostBasis), masked: masked),
@@ -2400,57 +2530,20 @@ struct PortfolioView: View {
     @State private var tradeCreateFingerprint: String?
     @State private var saving = false
     @State private var accountTimezone = TimeZone.current.identifier
+    @State private var detailAssetID: String?
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: MPMetrics.sectionSpacing) {
-                MPScreenHeader(title: "Tài sản tích lũy", leading: { MPIconButton(systemName: "chevron.left", label: "Quay lại", action: onBack) }, trailing: {
-                    MPButton(PortfolioReferenceCopy.refreshAction, style: .secondary, fullWidth: false) { Task { await load() } }
-                        .accessibilityIdentifier(PortfolioReferenceCopy.refreshActionAccessibilityID)
-                })
-                MPText(PortfolioReferenceCopy.subtitle, style: .secondary)
-                    .accessibilityIdentifier("portfolio-subtitle")
-                HStack(spacing: MPMetrics.sectionSpacing) {
-                    MPButton("Thêm tài sản", style: .secondary) {
-                        error = nil
-                        Task {
-                            await loadMarketCatalog()
-                            assetEditorPresented = true
-                        }
-                    }
-                        .accessibilityIdentifier("portfolio-open-asset-editor")
-                    MPButton("Ghi giao dịch", style: .secondary, isDisabled: summary?.assets.isEmpty != false) {
-                        error = nil
-                        Task {
-                            await loadLedgerOptions()
-                            tradeEditorPresented = true
-                        }
-                    }
-                        .accessibilityIdentifier("portfolio-open-trade-editor")
-                }
-                if let error, summary != nil { MPStatusMessage(text: error, tone: .danger) }
-                if let summary {
-                    MPSurfaceCard(style: .reference) {
-                        VStack(alignment: .leading, spacing: MPMetrics.sectionSpacing) {
-                            MPSectionHeader(title: PortfolioReferenceCopy.summaryTitle)
-                            MPMetricGrid(items: PortfolioReferencePresentation.summaryItems(summary, masked: masked))
-                                if let unknown = summary.unknownAssetCount, unknown > 0 {
-                                    MPStatusMessage(text: "Chưa đủ dữ liệu định giá cho \(unknown) tài sản; tổng hiện tại chưa phải toàn bộ danh mục.", tone: .info)
-                                }
-                        }
-                    }
-                    .accessibilityIdentifier("portfolio-summary")
-                    ForEach(summary.assets) { asset in
-                        portfolioAssetCard(asset, position: summary.positions.first(where: { $0.assetID == asset.id }), trades: tradeHistory)
-                    }
-                } else if let error {
-                    MPErrorView(title: "Không tải được đầu tư", detail: error) { Task { await load() } }
+            VStack(alignment: .leading, spacing: MPMetrics.sectionSpacing * 2) {
+                if let asset = detailAsset {
+                    assetDetail(asset)
                 } else {
-                    MPEmptyView(title: "Chưa có danh mục đầu tư", detail: "Giá chưa biết được hiển thị là chưa định giá, không phải bằng 0.")
+                    holdingsList
                 }
             }
             .padding(MPMetrics.pagePadding)
         }
+        .refreshable { await load() }
         .background(MPColor.canvas.ignoresSafeArea())
         .environment(\.timeZone, TimeZone(identifier: accountTimezone) ?? .current)
         .task { await load() }
@@ -2476,8 +2569,8 @@ struct PortfolioView: View {
                 } else {
                     MPStatusMessage(text: "Chưa tải được danh mục loại tài sản.", tone: .danger)
                 }
-                MPTextField(title: "Mã", text: $symbol, placeholder: "VN30F")
-                MPTextField(title: "Tên", text: $assetName, placeholder: "Quỹ chỉ số")
+                MPTextField(title: "Tên", text: $assetName, placeholder: "Vàng nhẫn 9999")
+                MPTextField(title: "Mã", text: $symbol, placeholder: "Viết tắt, ví dụ SJC")
                 if let error { MPStatusMessage(text: error, tone: .danger) }
             } footer: {
                 MPButton(PortfolioReferenceCopy.addAssetAction, isLoading: saving, isDisabled: PortfolioAssetDraftValidator.normalized(symbol: symbol, name: assetName) == nil || assetUnitCode.isEmpty) { Task { await createAsset() } }
@@ -2509,11 +2602,11 @@ struct PortfolioView: View {
                 MPAmountField(title: "Đơn giá (đ/\(selectedTradeAsset?.unitLabel ?? "đơn vị"))", text: $tradePrice, groupsDigits: true)
                 MPAmountField(title: "Phí", text: $tradeFee, groupsDigits: true)
                 MPDateField(title: "Ngày", date: $tradeDate, timeZone: accountTimezone)
-                Toggle("Ghi dòng tiền vào ví", isOn: $settleTradeToWallet)
+                Toggle(tradeSide == "buy" ? "Trừ tiền từ ví" : "Cộng tiền vào ví", isOn: $settleTradeToWallet)
                     .tint(MPColor.primaryAccent)
                     .accessibilityIdentifier("portfolio-trade-settlement-toggle")
                 if settleTradeToWallet {
-                    MPOptionSelector(title: "Ví VND", options: ledgerWallets.filter { $0.type != "credit" && $0.currency == "VND" }.map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: $settlementWalletID, emptyLabel: "Chọn ví", accessibilityIdentifier: "portfolio-trade-settlement-wallet")
+                    MPWalletField(title: "Ví VND", wallets: ledgerWallets.filter { $0.type != "credit" && $0.currency == "VND" }, selectionID: $settlementWalletID, emptyLabel: "Chọn ví", accessibilityIdentifier: "portfolio-trade-settlement-wallet")
                     MPOptionSelector(title: tradeSide == "buy" ? "Danh mục vốn mua" : "Danh mục tiền bán", options: settlementPrincipalCategories.map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: $settlementPrincipalCategoryID, emptyLabel: "Chọn danh mục", accessibilityIdentifier: "portfolio-trade-settlement-principal-category")
                     Toggle("Tính dòng vốn vào báo cáo", isOn: $settlementPrincipalIncludedInReports)
                         .tint(MPColor.primaryAccent)
@@ -2630,94 +2723,192 @@ struct PortfolioView: View {
         }
     }
 
+    private var detailAsset: PortfolioAssetModel? {
+        summary?.assets.first(where: { $0.id == detailAssetID })
+    }
+
+    private func openAssetEditor() {
+        error = nil
+        Task {
+            await loadMarketCatalog()
+            assetEditorPresented = true
+        }
+    }
+
+    private func openTrade(_ asset: PortfolioAssetModel, side: String) {
+        tradeAssetID = asset.id
+        tradeSide = side
+        tradeQuantity = ""
+        tradePrice = asset.latestPrice.map(String.init) ?? ""
+        tradeFee = ""
+        tradeDate = Date()
+        error = nil
+        Task {
+            await loadLedgerOptions()
+            tradeEditorPresented = true
+        }
+    }
+
     @ViewBuilder
-    private func portfolioAssetCard(_ asset: PortfolioAssetModel, position: PortfolioPositionModel?, trades: [PortfolioTradeModel]) -> some View {
-        let assetTrades = Self.tradesForAsset(trades, assetID: asset.id)
-        MPSurfaceCard(style: .reference) {
-            HStack(alignment: .top, spacing: MPMetrics.sectionSpacing) {
-                MPTransactionGlyph(systemName: MPIconCatalog.assetName(for: .investment), tone: "categoryIncome", size: 32)
-                VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
-                    MPText("\(asset.symbol) · \(asset.name)", style: .emphasis).lineLimit(2)
-                    MPText("Số lượng: \(position?.quantity ?? "0") · Đơn vị: \(asset.unitLabel ?? position?.unitLabel ?? "chưa xác nhận")", style: .secondary)
-                    MPText(position?.latestPrice.map { "Giá / đơn vị: \(MPFormat.money($0, masked: masked))" } ?? "Chưa có giá / đơn vị", style: .secondary)
-                    if let source = position?.priceSource, !source.isEmpty {
-                        MPText("Nguồn: \(source) · \(position?.priceStatus ?? "chưa xác định")", style: .secondary)
-                    } else {
-                        MPText("Nguồn giá: Nhập thủ công", style: .secondary)
+    private var holdingsList: some View {
+        MPScreenHeader(title: "Tài sản tích lũy", leading: { MPIconButton(systemName: "chevron.left", label: "Quay lại", action: onBack) }, trailing: {
+            MPIconButton(systemName: "plus", label: PortfolioReferenceCopy.addAssetAction, action: openAssetEditor)
+                .accessibilityIdentifier("portfolio-open-asset-editor")
+        })
+        if let error, summary != nil { MPStatusMessage(text: error, tone: .danger) }
+        if let summary {
+            if summary.assets.isEmpty {
+                MPEmptyView(title: "Chưa theo dõi tài sản nào", detail: "Dành cho vàng, cổ phiếu, quỹ… 1. Thêm tài sản. 2. Ghi lần mua. 3. Nhập giá hôm nay để biết lãi hay lỗ. Số ở đây không làm thay đổi số dư ví.")
+                MPButton(PortfolioReferenceCopy.addAssetAction, action: openAssetEditor)
+            } else {
+                let hero = PortfolioReferencePresentation.hero(summary, masked: masked)
+                MPHeroValueCard(label: hero.label, value: hero.value, change: hero.change,
+                                changeTone: PortfolioReferencePresentation.tone(hero.changeValue), footnote: hero.footnote)
+                    .accessibilityIdentifier("portfolio-summary")
+                MPSurfaceCard(style: .grouped) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(summary.assets.enumerated()), id: \.element.id) { index, asset in
+                            if index > 0 { MPInsetDivider(leadingInset: MPMetrics.groupedRowHorizontalPadding) }
+                            holdingRow(asset, position: summary.positions.first(where: { $0.assetID == asset.id }))
+                        }
                     }
                 }
-                Spacer(minLength: MPMetrics.rowSpacing)
-                MPButton("Giao dịch", style: .secondary, fullWidth: false) {
-                    tradeAssetID = asset.id
-                    tradeSide = "buy"
-                    tradeQuantity = ""
-                    tradePrice = asset.latestPrice.map(String.init) ?? ""
-                    tradeFee = ""
-                    tradeDate = Date()
-                    error = nil
-                    tradeEditorPresented = true
+            }
+        } else if let error {
+            MPErrorView(title: "Không tải được tài sản", detail: error) { Task { await load() } }
+        } else {
+            MPLoadingView(label: "Đang tải tài sản…")
+        }
+    }
+
+    private func holdingRow(_ asset: PortfolioAssetModel, position: PortfolioPositionModel?) -> some View {
+        let quantity = PortfolioReferencePresentation.quantity(position?.quantity)
+        let unit = asset.unitLabel ?? position?.unitLabel ?? "đơn vị"
+        let value: String
+        let detail: String
+        var tone: MPTransactionAmountTone = .neutral
+        if quantity == "0" {
+            value = "—"
+            detail = (position?.realizedPnL ?? 0) == 0 ? "Chưa mua" : "Đã bán hết"
+        } else if let market = position?.marketValue {
+            value = MPFormat.money(market, masked: masked)
+            let pnl = position?.unrealizedPnL ?? (market - (position?.costBasis ?? 0))
+            detail = PortfolioReferencePresentation.change(pnl, cost: position?.costBasis ?? 0, masked: masked)
+            tone = PortfolioReferencePresentation.tone(pnl)
+        } else {
+            value = MPFormat.money(position?.costBasis ?? 0, masked: masked)
+            detail = "Tiền vốn · chưa có giá"
+        }
+        return MPHoldingRow(title: asset.name, subtitle: "\(quantity) \(unit) · \(asset.symbol)",
+                            value: value, detail: detail, detailTone: tone,
+                            accessibilityIdentifier: "portfolio-asset-\(asset.id)") {
+            error = nil
+            detailAssetID = asset.id
+        }
+    }
+
+    private func overflowActions(_ asset: PortfolioAssetModel, canDelete: Bool) -> [MPOverflowAction] {
+        var actions = [
+            MPOverflowAction(title: "Sửa tên và mã") {
+                editSymbol = asset.symbol
+                editName = asset.name
+                editError = nil
+                assetEditTarget = asset
+            },
+            MPOverflowAction(title: "Đơn vị và nguồn giá") {
+                unitSourceError = nil
+                selectedUnitCode = asset.unitLabel ?? ""
+                sourceMode = asset.priceMode == "automatic" ? "automatic" : "manual"
+                sourceProductID = asset.marketProductID ?? ""
+                unitTarget = asset
+                Task { await loadMarketCatalog() }
+            }
+        ]
+        if canDelete {
+            actions.append(MPOverflowAction(title: "Xóa tài sản") { error = nil; deleteTarget = asset })
+        }
+        return actions
+    }
+
+    @ViewBuilder
+    private func assetDetail(_ asset: PortfolioAssetModel) -> some View {
+        let position = summary?.positions.first(where: { $0.assetID == asset.id })
+        let trades = Self.tradesForAsset(tradeHistory, assetID: asset.id)
+        let quantity = PortfolioReferencePresentation.quantity(position?.quantity)
+        let unit = asset.unitLabel ?? position?.unitLabel ?? "đơn vị"
+        let isHeld = quantity != "0"
+
+        MPScreenHeader(title: asset.symbol, leading: {
+            MPIconButton(systemName: "chevron.left", label: "Về danh sách tài sản") { error = nil; detailAssetID = nil }
+        }, trailing: {
+            MPOverflowMenu(label: "Tùy chọn tài sản", actions: overflowActions(asset, canDelete: trades.isEmpty))
+                .accessibilityIdentifier("portfolio-asset-menu-\(asset.id)")
+        })
+        if let error { MPStatusMessage(text: error, tone: .danger) }
+
+        if !isHeld {
+            MPHeroValueCard(label: asset.name, value: "0 \(unit)",
+                            footnote: trades.isEmpty ? "Ghi lần mua đầu tiên để bắt đầu theo dõi." : "Bạn đã bán hết tài sản này.")
+        } else if let market = position?.marketValue {
+            let pnl = position?.unrealizedPnL ?? (market - (position?.costBasis ?? 0))
+            MPHeroValueCard(label: "\(asset.name) · giá trị hôm nay", value: MPFormat.money(market, masked: masked),
+                            change: PortfolioReferencePresentation.change(pnl, cost: position?.costBasis ?? 0, masked: masked),
+                            changeTone: PortfolioReferencePresentation.tone(pnl))
+        } else {
+            MPHeroValueCard(label: "\(asset.name) · tiền vốn", value: MPFormat.money(position?.costBasis ?? 0, masked: masked),
+                            footnote: "Chưa có giá hôm nay nên chưa tính được lãi hay lỗ.")
+        }
+
+        HStack(spacing: MPMetrics.sectionSpacing) {
+            MPButton(trades.isEmpty ? "Ghi lần mua đầu tiên" : "Mua thêm") { openTrade(asset, side: "buy") }
+                .accessibilityIdentifier("portfolio-open-trade-editor")
+            if isHeld {
+                MPButton("Bán", style: .secondary) { openTrade(asset, side: "sell") }
+                    .accessibilityIdentifier("portfolio-sell-\(asset.id)")
+            }
+        }
+        if asset.priceMode != "automatic" {
+            MPButton(position?.latestPrice == nil ? "Nhập giá hôm nay" : "Cập nhật giá", style: .secondary) { error = nil; priceTarget = asset }
+                .accessibilityIdentifier("portfolio-price-update-\(asset.id)")
+        }
+
+        MPSurfaceCard(style: .reference) {
+            VStack(alignment: .leading, spacing: 12) {
+                MPMetricRow(title: "Đang giữ", value: "\(quantity) \(unit)")
+                if isHeld {
+                    MPMetricRow(title: "Giá mua trung bình / \(unit)", value: MPFormat.money(position?.averageCost ?? 0), masked: masked)
+                    MPMetricRow(title: "Giá hôm nay / \(unit)", value: position?.latestPrice.map(MPFormat.money) ?? "Chưa có", masked: masked && position?.latestPrice != nil)
+                    MPMetricRow(title: "Tiền vốn", value: MPFormat.money(position?.costBasis ?? 0), masked: masked)
+                }
+                if let realized = position?.realizedPnL, realized != 0 {
+                    MPMetricRow(title: "Lãi/lỗ đã chốt khi bán", value: MPFormat.signedMoney(realized), masked: masked, tone: PortfolioReferencePresentation.tone(realized))
+                }
+                if let source = position?.priceSource, !source.isEmpty {
+                    MPText("Nguồn giá: \(source) · \(position?.priceStatus ?? "chưa xác định")", style: .secondary)
                 }
             }
-            MPMetricGrid(items: [
-                MPMetricItem(title: "Giá vốn", value: MPFormat.money(position?.costBasis ?? 0), masked: masked),
-                MPMetricItem(title: "Bình quân", value: MPFormat.money(position?.averageCost ?? 0), masked: masked),
-                MPMetricItem(title: "Đã thực hiện", value: MPFormat.signedMoney(position?.realizedPnL ?? 0), masked: masked),
-                MPMetricItem(
-                    title: "Giá trị hiện tại",
-                    value: position?.marketValue.map(MPFormat.money) ?? "Chưa có giá",
-                    masked: masked && position?.marketValue != nil
-                ),
-                MPMetricItem(
-                    title: "Lãi/lỗ chưa thực hiện",
-                    value: position?.unrealizedPnL.map(MPFormat.signedMoney) ?? "Chưa có giá",
-                    masked: masked && position?.unrealizedPnL != nil
-                )
-            ], masked: false)
-            HStack(spacing: MPMetrics.sectionSpacing) {
-                MPButton("Sửa tài sản", style: .secondary, fullWidth: false) {
-                    editSymbol = asset.symbol
-                    editName = asset.name
-                    editError = nil
-                    assetEditTarget = asset
-                }
-                .accessibilityIdentifier("portfolio-edit-\(asset.id)")
-                if asset.priceMode != "automatic" {
-                    MPButton("Cập nhật giá", style: .secondary, fullWidth: false) { error = nil; priceTarget = asset }
-                        .accessibilityIdentifier("portfolio-price-update-\(asset.id)")
-                }
-                MPButton("Đơn vị / nguồn", style: .secondary, fullWidth: false) {
-                    unitSourceError = nil
-                    selectedUnitCode = asset.unitLabel ?? ""
-                    sourceMode = asset.priceMode == "automatic" ? "automatic" : "manual"
-                    sourceProductID = asset.marketProductID ?? ""
-                    unitTarget = asset
-                }
-                .accessibilityIdentifier("portfolio-unit-source-\(asset.id)")
+            .padding(.vertical, 8)
+        }
+        .accessibilityIdentifier("portfolio-position-detail")
+
+        if !trades.isEmpty {
+            HStack(alignment: .firstTextBaseline) {
+                MPText("Lịch sử mua bán", style: .emphasis)
+                Spacer(minLength: MPMetrics.sectionSpacing)
+                MPText(PortfolioTradePresentation.countLabel(trades.count), style: .secondary)
             }
-            if assetTrades.isEmpty {
-                MPButton("Xóa tài sản", style: .destructive, fullWidth: false) { error = nil; deleteTarget = asset }
-                    .accessibilityIdentifier("portfolio-delete-\(asset.id)")
-            }
-            VStack(alignment: .leading, spacing: MPMetrics.sectionSpacing) {
-                HStack(alignment: .firstTextBaseline) {
-                    MPText("Lịch sử mua bán", style: .emphasis)
-                    Spacer(minLength: MPMetrics.sectionSpacing)
-                    MPText(PortfolioTradePresentation.countLabel(assetTrades.count), style: .secondary)
-                }
-                if assetTrades.isEmpty {
-                    MPText("Chưa có giao dịch mua bán.", style: .secondary)
-                } else {
-                    ForEach(assetTrades) { trade in
-                        VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
-                            MPTransactionRow(
-                                title: "\(Self.tradeSideLabel(trade.side)) · \(trade.quantity)",
-                                subtitle: Self.tradeSubtitle(trade, timeZone: TimeZone(identifier: accountTimezone) ?? .current, masked: masked),
-                                amount: PortfolioTradePresentation.totalAmount(trade).map { MPFormat.money($0, masked: masked) } ?? MPFormat.maskedValue,
-                                isIncome: trade.side == "sell"
-                            )
+            MPSurfaceCard(style: .grouped) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(trades.enumerated()), id: \.element.id) { index, trade in
+                        if index > 0 { MPInsetDivider(leadingInset: MPMetrics.groupedRowHorizontalPadding) }
+                        MPGroupedRow {
                             HStack(spacing: MPMetrics.rowSpacing) {
-                                MPButton("Sửa giao dịch", style: .plain, fullWidth: false) { beginCorrection(trade, operation: "replace") }
-                                    .accessibilityIdentifier("portfolio-edit-trade-\(trade.id)")
+                                MPTransactionRow(
+                                    title: "\(Self.tradeSideLabel(trade.side)) \(PortfolioReferencePresentation.quantity(trade.quantity)) \(unit)",
+                                    subtitle: Self.tradeSubtitle(trade, timeZone: TimeZone(identifier: accountTimezone) ?? .current, masked: masked),
+                                    amount: PortfolioTradePresentation.totalAmount(trade).map { MPFormat.money($0, masked: masked) } ?? MPFormat.maskedValue,
+                                    isIncome: trade.side == "sell"
+                                )
                                 MPOverflowMenu(
                                     label: "Tác vụ giao dịch \(trade.quantity)",
                                     actions: [
@@ -2732,7 +2923,6 @@ struct PortfolioView: View {
                 }
             }
         }
-        .accessibilityIdentifier("portfolio-asset-\(asset.id)")
     }
 
     enum PortfolioTradePresentation {
@@ -2785,12 +2975,11 @@ struct PortfolioView: View {
     }
 
     static func tradeSubtitle(_ trade: PortfolioTradeModel, timeZone: TimeZone, masked: Bool = false) -> String {
-        let date = MPFormat.shortDateTime(trade.occurredAt, timeZone: timeZone)
-        let fee = MPFormat.money(trade.fee, masked: masked)
-        if let note = trade.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
-            return "Đơn giá \(MPFormat.money(trade.unitPrice, masked: masked)) · Phí \(fee) · \(date) · \(note)"
-        }
-        return "Đơn giá \(MPFormat.money(trade.unitPrice, masked: masked)) · Phí \(fee) · \(date)"
+        let date = MPFormat.shortDate(trade.occurredAt, timeZone: timeZone)
+        var parts = [date, "giá \(MPFormat.money(trade.unitPrice, masked: masked))"]
+        if trade.fee != 0 { parts.append("phí \(MPFormat.money(trade.fee, masked: masked))") }
+        if let note = trade.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty { parts.append(note) }
+        return parts.joined(separator: " · ")
     }
 
     @ViewBuilder
@@ -2914,20 +3103,31 @@ struct PortfolioView: View {
     }
 
     private func load() async {
+        if summary == nil { await APIClient.paintFromDevice { try await fetch() } }
         do {
-            async let summaryResult = api.portfolioSummary()
-            async let profile = api.profile()
-            let loadedSummary = try await summaryResult
-            var loadedTrades: [PortfolioTradeModel] = []
-            for asset in loadedSummary.assets {
-                loadedTrades.append(contentsOf: try await api.portfolioTrades(assetID: asset.id))
-            }
-            summary = loadedSummary
-            tradeHistory = loadedTrades
-            if let profile = try? await profile { accountTimezone = profile.timezone }
-            if unitCatalog == nil { unitCatalog = try? await api.marketCatalog() }
+            try await fetch()
             self.error = nil
         } catch { self.error = "Không thể tải danh mục đầu tư." }
+    }
+
+    private func fetch() async throws {
+        async let summaryResult = api.portfolioSummary()
+        async let profile = api.profile()
+        let loadedSummary = try await summaryResult
+        let api = api
+        let loadedTrades = try await withThrowingTaskGroup(of: [PortfolioTradeModel].self) { group in
+            for asset in loadedSummary.assets {
+                let id = asset.id
+                group.addTask { try await api.portfolioTrades(assetID: id) }
+            }
+            var all: [PortfolioTradeModel] = []
+            for try await page in group { all.append(contentsOf: page) }
+            return all
+        }
+        summary = loadedSummary
+        tradeHistory = loadedTrades
+        if let profile = try? await profile { accountTimezone = profile.timezone }
+        if unitCatalog == nil { unitCatalog = try? await api.marketCatalog() }
     }
 
     private func loadMarketCatalog() async {
@@ -3020,7 +3220,8 @@ struct PortfolioView: View {
             let fingerprint = [draft.symbol, draft.name, assetUnitCode].joined(separator: "|")
             if assetCreateFingerprint != fingerprint { assetCreateKey = UUID().uuidString; assetCreateFingerprint = fingerprint }
             let created = try await api.createPortfolioAsset(symbol: draft.symbol, name: draft.name, unitLabel: assetUnitCode, idempotencyKey: assetCreateKey ?? UUID().uuidString)
-            if tradeAssetID.isEmpty { tradeAssetID = created.id }
+            tradeAssetID = created.id
+            detailAssetID = created.id
             symbol = ""
             assetName = ""
             assetUnitCode = ""
@@ -3070,10 +3271,14 @@ struct PortfolioView: View {
         saving = true
         error = nil
         defer { saving = false }
+        let previous = summary
+        summary?.assets.removeAll { $0.id == asset.id }
+        summary?.positions.removeAll { $0.assetID == asset.id }
         do {
             try await api.deletePortfolioAsset(assetID: asset.id)
             await load()
         } catch {
+            summary = previous
             self.error = "Không thể xóa tài sản. Tài sản đã có giao dịch sẽ được giữ nguyên."
         }
     }
@@ -3254,6 +3459,7 @@ struct CreditView: View {
     @State private var selectedID = ""
     @State private var statement: CreditStatementModel?
     @State private var error: String?
+    @State private var notice: String?
     @State private var action: String?
     @State private var isChoosingEntryCategory = false
     @State private var saving = false
@@ -3276,7 +3482,7 @@ struct CreditView: View {
             MPScreenHeader(title: "Sổ tín dụng", leading: { MPIconButton(systemName: "chevron.left", label: "Quay lại", action: onBack) }, trailing: { EmptyView() })
             if wallets.isEmpty { MPEmptyView(title: "Chưa có ví tín dụng", detail: "Tạo ví loại tín dụng trong mục Ví.") }
             else {
-                MPOptionSelector(title: "Ví tín dụng", options: wallets.map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: Binding(get: { selectedID }, set: { selectedID = $0; categoryID = ""; Task { await loadStatement() } }))
+                MPWalletScopeSelector(wallets: wallets, selectionID: Binding(get: { selectedID }, set: { selectedID = $0; categoryID = ""; Task { await loadStatement() } }), allLabel: nil, accessibilityIdentifier: "form-row-Ví tín dụng")
                 if let statement {
                     MPFinanceSummaryCard(
                         title: "Tổng quan tín dụng",
@@ -3335,6 +3541,7 @@ struct CreditView: View {
                     }
                 }
             }
+            if let notice { MPStatusMessage(text: notice, tone: .info).accessibilityIdentifier("credit-notice") }
             if let error { MPStatusMessage(text: error, tone: .danger) }
         }.padding(MPMetrics.pagePadding) }
         .background(MPColor.canvas.ignoresSafeArea())
@@ -3373,7 +3580,7 @@ struct CreditView: View {
                                     accessibilityIdentifier: "credit-entry-category"
                                 ) { isChoosingEntryCategory = true }
                             } else {
-                                MPOptionSelector(title: "Ví thanh toán", options: sourceWallets.map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: $sourceWalletID, emptyLabel: "Chọn ví thanh toán")
+                                MPWalletField(title: "Ví thanh toán", wallets: sourceWallets, selectionID: $sourceWalletID, emptyLabel: "Chọn ví thanh toán")
                             }
                             MPAmountField(title: "Số tiền", text: $entryAmount)
                             MPTextField(title: "Ghi chú", text: $note, placeholder: "Không bắt buộc")
@@ -3427,6 +3634,11 @@ struct CreditView: View {
     }
 
     private func loadWallets() async {
+        if wallets.isEmpty { await APIClient.paintFromDevice { await fetchWallets() } }
+        await fetchWallets()
+    }
+
+    private func fetchWallets() async {
         do {
             let all = try await api.wallets()
             wallets = all.filter { $0.type == "credit" }
@@ -3478,8 +3690,48 @@ struct CreditView: View {
             eligibleSourceWalletIDs: Set(sourceWallets.map(\.id))
         )
     }
-    private func addEntry() async { guard !selectedID.isEmpty, let amount = MPFormat.parsePositiveInteger(entryAmount) else { error = "Chọn ví tín dụng và nhập số tiền."; return }; guard let category = categoriesForEntry.first(where: { $0.id == categoryID }) else { error = "Hãy chọn nhóm cho bút toán tín dụng."; return }; do { _ = try await api.createCreditEntry(walletID: selectedID, input: CreditEntryInputModel(kind: entryKind, categoryID: category.id, amount: amount, occurredAt: MPFormat.instantString(Date()), note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.trimmingCharacters(in: .whitespacesAndNewlines))); cancelAction(); await loadStatement() } catch { self.error = "Không thể ghi nhận bút toán tín dụng." } }
-    private func pay() async { guard !selectedID.isEmpty, let amount = MPFormat.parsePositiveInteger(entryAmount), !sourceWalletID.isEmpty else { error = "Chọn nguồn thanh toán và nhập số tiền."; return }; do { _ = try await api.createCreditPayment(walletID: selectedID, input: CreditPaymentInputModel(sourceWalletID: sourceWalletID, amount: amount, occurredAt: MPFormat.instantString(Date()), note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.trimmingCharacters(in: .whitespacesAndNewlines))); cancelAction(); await loadStatement() } catch { self.error = "Không thể tạo thanh toán tín dụng." } }
+    private func addEntry() async {
+        guard !selectedID.isEmpty, let amount = MPFormat.parsePositiveInteger(entryAmount) else { error = "Chọn ví tín dụng và nhập số tiền."; return }
+        guard let category = categoriesForEntry.first(where: { $0.id == categoryID }) else { error = "Hãy chọn nhóm cho bút toán tín dụng."; return }
+        let walletID = selectedID, kind = entryKind, text = trimmedNote
+        await submit(["entry", walletID, kind, category.id, String(amount), text ?? ""], failure: "Không thể ghi nhận bút toán tín dụng.") { submission in
+            try await api.createCreditEntry(walletID: walletID, input: CreditEntryInputModel(kind: kind, categoryID: category.id, amount: amount, occurredAt: submission.occurredAt, note: text), idempotencyKey: submission.key)
+        }
+    }
+
+    private func pay() async {
+        guard !selectedID.isEmpty, let amount = MPFormat.parsePositiveInteger(entryAmount), !sourceWalletID.isEmpty else { error = "Chọn nguồn thanh toán và nhập số tiền."; return }
+        let walletID = selectedID, source = sourceWalletID, text = trimmedNote
+        await submit(["payment", walletID, source, String(amount), text ?? ""], failure: "Không thể tạo thanh toán tín dụng.") { submission in
+            try await api.createCreditPayment(walletID: walletID, input: CreditPaymentInputModel(sourceWalletID: source, amount: amount, occurredAt: submission.occurredAt, note: text), idempotencyKey: submission.key)
+        }
+    }
+
+    private var trimmedNote: String? {
+        let value = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+
+    private func submit(_ intent: [String], failure: String, write: (CreditSubmissionLedger.Submission) async throws -> Bool) async {
+        let ledger = CreditSubmissionLedger()
+        notice = nil
+        do {
+            let alreadyRecorded = try await write(ledger.submission(for: intent))
+            ledger.resolve(intent)
+            cancelAction()
+            if alreadyRecorded {
+                notice = "Khoản này đã được ghi ở lần gửi trước nên không tạo thêm. Nếu đây là một khoản mới, hãy nhập và lưu lại."
+            }
+            await loadStatement()
+        } catch {
+            if CreditSubmissionLedger.isAmbiguous(error) {
+                self.error = "Chưa nhận được phản hồi nên chưa biết đã ghi hay chưa. Hãy kiểm tra sổ trước khi nhập khoản khác."
+            } else {
+                ledger.resolve(intent)
+                self.error = failure
+            }
+        }
+    }
 }
 
 enum NotificationsPresentation {
@@ -3574,18 +3826,22 @@ struct NotificationsView: View {
     }
 
     private func load() async {
+        if items.isEmpty {
+            await APIClient.paintFromDevice { items = try await api.notifications(); loading = false }
+        }
         do { items = try await api.notifications(); error = nil }
         catch { self.error = "Không thể tải thông báo." }
         loading = false
     }
 
     private func markRead(_ item: NotificationModel) async {
+        let previous = items
         do {
-            try await api.markNotificationRead(id: item.id)
             if let index = items.firstIndex(where: { $0.id == item.id }) {
                 let current = items[index]
                 items[index] = NotificationModel(id: current.id, kind: current.kind, title: current.title, body: current.body, readAt: current.readAt ?? MPFormat.instantString(Date()), createdAt: current.createdAt)
             }
-        } catch { self.error = "Không thể cập nhật thông báo." }
+            try await api.markNotificationRead(id: item.id)
+        } catch { items = previous; self.error = "Không thể cập nhật thông báo." }
     }
 }

@@ -2002,23 +2002,20 @@ final class LaunchTests: XCTestCase {
         app.buttons["transaction-details-toggle"].tap()
         let reportCheckbox = app.buttons["transaction-include-reports-checkbox"]
         XCTAssertTrue(reportCheckbox.waitForExistence(timeout: 5))
-        XCTAssertEqual(reportCheckbox.value as? String, "Đã chọn", "New transactions should be included in reports by default.")
+        XCTAssertEqual(reportCheckbox.value as? String, "Chưa chọn", "New transactions are not excluded from reports by default.")
         reportCheckbox.tap()
-        XCTAssertEqual(reportCheckbox.value as? String, "Chưa chọn", "The shared checkbox should expose its toggled state to accessibility.")
+        XCTAssertEqual(reportCheckbox.value as? String, "Đã chọn", "The shared checkbox should expose its toggled state to accessibility.")
         XCTAssertTrue(app.buttons["transaction-save-footer"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Lưu giao dịch"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["transaction-ai-entry-button"].waitForExistence(timeout: 5))
-        let calculator = app.buttons["amount-calculator-Số tiền"]
-        XCTAssertTrue(calculator.waitForExistence(timeout: 5))
-        calculator.tap()
-        let keypadDisplay = app.descendants(matching: .any)["amount-keypad-display"].firstMatch
-        XCTAssertTrue(keypadDisplay.waitForExistence(timeout: 5))
+        let keypadKey = app.buttons["amount-key-1"]
+        if !keypadKey.waitForExistence(timeout: 3) { amountInput.tap() }
+        XCTAssertTrue(keypadKey.waitForExistence(timeout: 5), "A new transaction types its amount on the shared calculator keypad")
         for key in ["1", "0", "0", "0", "0", "0", "0", "+", "5", "0", "0", "0", "0", "0"] {
             XCTAssertTrue(app.buttons["amount-key-\(key)"].waitForExistence(timeout: 2), "Missing amount key \(key)")
             app.buttons["amount-key-\(key)"].tap()
         }
         app.buttons["amount-key-="].tap()
-        XCTAssertTrue(keypadDisplay.label.contains("1500000"))
         app.buttons["amount-key-xong"].tap()
         XCTAssertTrue(app.buttons["transaction-save-footer"].waitForExistence(timeout: 5))
         XCTAssertEqual(amountInput.value as? String, "1.500.000", "The visible VND value uses the same Vietnamese grouping as web and Stitch")
@@ -2681,7 +2678,7 @@ final class LaunchTests: XCTestCase {
 
         for (identifier, name) in [
             ("bottom-tab-transactions", "transactions"),
-            ("bottom-tab-reports", "reports"),
+            ("bottom-tab-budgets", "budgets"),
             ("bottom-tab-account", "account")
         ] {
             let tab = app.buttons[identifier]

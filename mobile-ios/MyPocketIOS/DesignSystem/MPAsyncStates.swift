@@ -1,12 +1,37 @@
 import SwiftUI
 
+/// First load only: placeholder rows hold the layout so content does not jump in.
 struct MPLoadingView: View {
     let label: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dimmed = false
 
     var body: some View {
-        ProgressView(label)
-            .frame(maxWidth: .infinity, minHeight: 120)
-            .accessibilityIdentifier("loading-state")
+        MPSurfaceCard(style: .reference) {
+            VStack(spacing: 20) {
+                ForEach(0..<3, id: \.self) { row in
+                    HStack(spacing: 12) {
+                        Circle().frame(width: 36, height: 36)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Capsule().frame(width: row == 1 ? 96 : 140, height: 10)
+                            Capsule().frame(width: row == 1 ? 150 : 90, height: 8)
+                        }
+                        Spacer(minLength: 8)
+                        Capsule().frame(width: 72, height: 10)
+                    }
+                }
+            }
+            .foregroundStyle(MPColor.line)
+            .padding(.vertical, 12)
+            .opacity(dimmed ? 0.45 : 1)
+        }
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { dimmed = true }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("loading-state")
     }
 }
 
@@ -49,11 +74,21 @@ struct MPEmptyView: View {
     let detail: String
 
     var body: some View {
-        MPSurfaceCard {
-            VStack(alignment: .leading, spacing: 6) {
+        MPSurfaceCard(style: .reference) {
+            VStack(spacing: 8) {
+                Image(systemName: "tray")
+                    .font(MPFont.display)
+                    .foregroundStyle(MPColor.primaryAccent)
+                    .frame(width: 56, height: 56)
+                    .background(MPColor.successSoft, in: Circle())
+                    .accessibilityHidden(true)
                 Text(title).font(MPFont.headline)
                 Text(detail).font(MPFont.bodySmall).foregroundStyle(MPColor.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 20)
         }
         .accessibilityIdentifier("empty-state")
     }

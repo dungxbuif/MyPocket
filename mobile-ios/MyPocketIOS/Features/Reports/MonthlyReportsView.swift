@@ -39,9 +39,10 @@ struct MonthlyReportsView: View {
                             MPIconButton(systemName: "arrow.clockwise", label: "Tải lại") { Task { await load() } }
                         })
 
+                        MPWalletScopeSelector(wallets: model.wallets, selectionID: $walletSelection)
+
                         MPSurfaceCard(style: .grouped) {
                             MPReportPeriodPicker(month: $month) { Task { await load() } }
-                            MPWalletScopeSelector(wallets: model.wallets, selectionID: $walletSelection)
                         }
 
                         if let evidenceError { MPStatusMessage(text: evidenceError, tone: .info) }

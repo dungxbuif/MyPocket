@@ -21,7 +21,7 @@ enum OverviewReferenceSection: String, CaseIterable {
 }
 
 enum OverviewReferenceCopy {
-    static let walletAction = "Quản lý"
+    static let walletAction = "Xem tất cả"
     static let jarsAction = "Xem hũ tháng"
     static let jarsActionAccessibilityID = "overview-open-jars"
 }
@@ -47,6 +47,19 @@ final class OverviewViewModel: ObservableObject {
     @Published private(set) var monthErrorMessage: String?
     @Published private(set) var accountTimezone = TimeZone.current.identifier
     @Published private(set) var cachedAt: Date?
+    @Published private(set) var overlay: [OutboxMutation] = []
+    private var baseSequence = 0
+    private weak var queue: FinancialMutationQueue?
+    private var projection: LedgerProjection { LedgerProjection(base: transactions, intents: overlay, ownerID: ownerID) }
+    var shownWallets: [WalletModel] { overlay.isEmpty ? wallets : projection.wallets(wallets) }
+    var recentTransactions: [TransactionModel] {
+        Array((overlay.isEmpty ? transactions : projection.rows.sorted { $0.occurredAt > $1.occurredAt }).prefix(4))
+    }
+    func follow(_ queue: FinancialMutationQueue?) {
+        self.queue = queue
+        let next = queue?.overlay(since: baseSequence) ?? []
+        if !next.isEmpty || !overlay.isEmpty { overlay = next }
+    }
     private let api: FinanceAPI
     private let ownerID: String?
     private let snapshotCache: FinancialSnapshotCache?
@@ -59,21 +72,39 @@ final class OverviewViewModel: ObservableObject {
 
     var timeZone: TimeZone { TimeZone(identifier: accountTimezone) ?? .current }
     var currentMonth: String { MPFormat.currentMonth(timeZone: timeZone) }
-    var totalBalance: Int64 { wallets.filter(\.isInTotal).reduce(0) { $0 + $1.currentBalance } }
+    var totalBalance: Int64 { shownWallets.filter(\.isInTotal).reduce(0) { $0 + $1.currentBalance } }
+
+    /// A sync can finish while a read is running; that read may predate it, so run once more.
+    private var reloadRequested = false
 
     func load() async {
-        guard !isLoading else { return }
+        guard !isLoading else { reloadRequested = true; return }
+        repeat {
+            reloadRequested = false
+            await loadOnce()
+        } while reloadRequested && !Task.isCancelled
+    }
+
+    private func loadOnce() async {
         isLoading = true
         errorMessage = nil
         await restoreCachedSnapshot()
+        await restoreCachedInsights()
         defer { isLoading = false }
         do {
+            let sequence = queue?.ackSequence ?? 0
             async let walletResult = api.wallets()
             async let transactionResult = api.transactions()
             async let categoryResult = api.categories()
             async let profileResult = api.profile()
-            wallets = try await walletResult
-            transactions = try await transactionResult.sorted { $0.occurredAt > $1.occurredAt }
+            let readWallets = try await walletResult
+            let readTransactions = try await transactionResult.sorted { $0.occurredAt > $1.occurredAt }
+            if wallets.isEmpty || (queue?.acceptsRead(startedAt: sequence) ?? true) {
+                wallets = readWallets
+                transactions = readTransactions
+                baseSequence = sequence
+                follow(queue)
+            }
             categories = (try? await categoryResult) ?? []
             if let profile = try? await profileResult { accountTimezone = profile.timezone }
         } catch {
@@ -103,6 +134,13 @@ final class OverviewViewModel: ObservableObject {
         } catch {
             // A bad cache must never block the authoritative server read.
         }
+    }
+
+    /// Keeps the insight card in place on launch instead of letting it push the screen down later.
+    private func restoreCachedInsights() async {
+        guard reportInsights.isEmpty, !wallets.isEmpty,
+              let report = await api.cachedMonthlyReport(month: currentMonth, granularity: "day", ownerID: ownerID) else { return }
+        reportInsights = Array(report.insights.prefix(3))
     }
 
     private func recoverLoad(_ error: Error) async {
@@ -213,6 +251,36 @@ final class OverviewViewModel: ObservableObject {
     }
 }
 
+/// The categories that took the most money in the current week or month.
+enum OverviewTopSpending {
+    struct Row: Identifiable, Equatable {
+        let id: String
+        let name: String
+        let amount: Int64
+        let percent: Int
+    }
+
+    static func rows(transactions: [TransactionModel], categories: [CategoryModel], period: LedgerPeriod,
+                     timeZone: TimeZone, now: Date = Date(), limit: Int = 3) -> [Row] {
+        let range = period.range(now: now, timeZone: timeZone)
+        var totals: [String: Int64] = [:]
+        for transaction in transactions {
+            // Transfers, adjustments and excluded rows are not spending.
+            guard transaction.type == "expense", transaction.includedInReports, transaction.transferID == nil,
+                  let date = MPFormat.parseInstant(transaction.occurredAt),
+                  date >= range.start, date < range.endExclusive else { continue }
+            totals[transaction.categoryID ?? "", default: 0] += transaction.amount
+        }
+        let sum = totals.values.reduce(0, +)
+        guard sum > 0 else { return [] }
+        let names = Dictionary(categories.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        return totals
+            .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+            .prefix(limit)
+            .map { Row(id: $0.key, name: names[$0.key] ?? "Khác", amount: $0.value, percent: Int((Double($0.value) / Double(sum) * 100).rounded())) }
+    }
+}
+
 struct OverviewView: View {
     @Environment(\.mpTabIsActive) private var tabIsActive
     @Environment(\.mpFinancialQueue) private var financialQueue
@@ -221,6 +289,9 @@ struct OverviewView: View {
     let onOpenTransactions: () -> Void
     let onOpenWallets: () -> Void
     let onOpenMonth: () -> Void
+    var onOpenReports: () -> Void = {}
+    var onSearch: (() -> Void)? = nil
+    @State private var topSpendingPeriod = "month"
     let onOpenJars: () -> Void
     let onOpenNotifications: () -> Void
 
@@ -232,16 +303,20 @@ struct OverviewView: View {
         onOpenTransactions: @escaping () -> Void,
         onOpenWallets: @escaping () -> Void = {},
         onOpenMonth: @escaping () -> Void = {},
+        onOpenReports: @escaping () -> Void = {},
         onOpenJars: @escaping () -> Void = {},
-        onOpenNotifications: @escaping () -> Void = {}
+        onOpenNotifications: @escaping () -> Void = {},
+        onSearch: (() -> Void)? = nil
     ) {
         _model = StateObject(wrappedValue: OverviewViewModel(api: api, ownerID: ownerID, snapshotCache: snapshotCache))
         _masked = masked
         self.onOpenTransactions = onOpenTransactions
         self.onOpenWallets = onOpenWallets
         self.onOpenMonth = onOpenMonth
+        self.onOpenReports = onOpenReports
         self.onOpenJars = onOpenJars
         self.onOpenNotifications = onOpenNotifications
+        self.onSearch = onSearch
     }
 
     var body: some View {
@@ -250,6 +325,7 @@ struct OverviewView: View {
                 totalBalance: OverviewPresentation.money(model.totalBalance, masked: false),
                 masked: masked,
                 onToggleMask: { masked.toggle() },
+                onSearch: onSearch,
                 onNotifications: onOpenNotifications
             )
             ScrollView {
@@ -261,23 +337,24 @@ struct OverviewView: View {
                             Task { await model.load() }
                         }
                     } else {
-                        if let cachedAt = model.cachedAt {
+                        if let cachedAt = model.cachedAt, !model.isLoading {
                             MPStatusMessage(text: "Bản lưu \(cachedAt.mpCachedStamp) · Chưa cập nhật từ máy chủ.", tone: .info)
                         }
                         walletsCard
                         if !model.reportInsights.isEmpty {
-                            MPReportInsiderCard(insights: model.reportInsights, masked: masked, onOpen: onOpenMonth)
+                            MPReportInsiderCard(insights: model.reportInsights, masked: masked, onOpen: onOpenReports)
                                 .accessibilityIdentifier("overview-section-insider")
                         } else if let insider = model.insider {
-                            MPMoneyInsiderCard(value: insider, masked: masked, onOpen: onOpenMonth)
+                            MPMoneyInsiderCard(value: insider, masked: masked, onOpen: onOpenReports)
                                 .accessibilityIdentifier("overview-section-insider")
                         }
                         if let summary = model.monthSummary {
-                            MPOverviewReportCard(summary: summary, weekIncome: model.currentWeekTotals.income, weekExpense: model.currentWeekTotals.expense, masked: masked, onOpen: onOpenMonth)
+                            MPOverviewReportCard(summary: summary, weekIncome: model.currentWeekTotals.income, weekExpense: model.currentWeekTotals.expense, masked: masked, onOpen: onOpenReports)
                                 .accessibilityIdentifier("overview-section-report")
                         }
-                        monthSummaryCard
+                        topSpendingCard
                         recentTransactionsCard
+                        monthSummaryCard
                     }
                 }
                 .padding(.horizontal, MPMetrics.pagePadding)
@@ -288,11 +365,40 @@ struct OverviewView: View {
         }
         .background(MPColor.canvas.ignoresSafeArea())
         .environment(\.timeZone, model.timeZone)
-        .task { await model.load() }
+        .task { model.follow(financialQueue); await model.load() }
+        .onReceive(financialQueue?.overlayChanges ?? Empty<Void, Never>().eraseToAnyPublisher()) { _ in model.follow(financialQueue) }
         .mpRefreshOnTabActivation(tabIsActive) { await model.load() }
         .onReceive(financialQueue?.$revision.dropFirst().eraseToAnyPublisher() ?? Empty<Int, Never>().eraseToAnyPublisher()) { _ in
             Task { await model.load() }
         }
+    }
+
+    private var topSpendingCard: some View {
+        let rows = OverviewTopSpending.rows(
+            transactions: model.transactions, categories: model.categories,
+            period: LedgerPeriod(rawValue: topSpendingPeriod) ?? .month, timeZone: model.timeZone)
+        return MPSurfaceCard(style: .grouped) {
+            VStack(alignment: .leading, spacing: 0) {
+                MPGroupedRow {
+                    MPSectionHeader(title: "Chi tiêu nhiều nhất", actionTitle: "Xem chi tiết", action: onOpenReports)
+                }
+                MPGroupedRow {
+                    MPSegmentedControl(options: [("week", "Tuần"), ("month", "Tháng")], selection: $topSpendingPeriod)
+                }
+                if rows.isEmpty {
+                    MPGroupedRow { MPText("Nhóm chi tiêu nhiều nhất sẽ hiển thị ở đây.", style: .secondary) }
+                } else {
+                    ForEach(rows) { row in
+                        MPInsetDivider()
+                        MPGroupedRow {
+                            MPMetricRow(title: "\(row.name) · \(row.percent)%", value: MPFormat.money(row.amount, masked: masked), masked: masked, tone: .expense)
+                        }
+                        .accessibilityIdentifier("overview-top-spending-\(row.id)")
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("overview-section-top-spending")
     }
 
     private var monthSummaryCard: some View {
@@ -304,7 +410,7 @@ struct OverviewView: View {
                 MPDivider()
                 MPGroupedRow {
                     VStack(alignment: .leading, spacing: MPMetrics.sectionSpacing) {
-                        if model.monthLoading {
+                        if model.monthLoading && model.monthSummary == nil {
                             MPStatusMessage(text: "Đang tải tổng kết tháng.", tone: .info)
                         } else if let monthErrorMessage = model.monthErrorMessage {
                             MPStatusMessage(text: monthErrorMessage, tone: .danger)
@@ -315,13 +421,6 @@ struct OverviewView: View {
                             MPText(
                                 "\(MPFormat.monthLabel(summary.month)) · \(summary.isComplete ? "Đã hoàn tất" : "Đang diễn ra")",
                                 style: .secondary
-                            )
-                            MPMetricGrid(
-                                items: [
-                                    MPMetricItem(title: "Thu", value: OverviewPresentation.money(summary.income, masked: false)),
-                                    MPMetricItem(title: "Chi", value: OverviewPresentation.money(summary.expense, masked: false))
-                                ],
-                                masked: masked
                             )
                             if !summary.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                 MPText(summary.note, style: .secondary).lineLimit(2)
@@ -350,7 +449,7 @@ struct OverviewView: View {
                     MPDivider()
                     MPGroupedRow { MPText("Chưa có ví.", style: .secondary) }
                 } else {
-                    ForEach(Array(model.wallets.prefix(3).enumerated()), id: \.element.id) { index, wallet in
+                    ForEach(Array(model.shownWallets.prefix(3).enumerated()), id: \.element.id) { index, wallet in
                         if index == 0 { MPDivider() } else { MPInsetDivider() }
                         MPGroupedRow {
                             MPWalletRow(
@@ -381,11 +480,11 @@ struct OverviewView: View {
                 MPGroupedRow {
                     MPSectionHeader(title: "Giao dịch gần đây", actionTitle: "Xem tất cả", action: onOpenTransactions)
                 }
-                if model.transactions.isEmpty {
+                if model.recentTransactions.isEmpty {
                     MPDivider()
                     MPGroupedRow { MPText("Chưa có giao dịch.", style: .secondary) }
                 } else {
-                    ForEach(Array(model.transactions.prefix(4).enumerated()), id: \.element.id) { index, transaction in
+                    ForEach(Array(model.recentTransactions.enumerated()), id: \.element.id) { index, transaction in
                         if index == 0 { MPDivider() } else { MPInsetDivider() }
                         let category = model.categories.first(where: { $0.id == transaction.categoryID })
                         MPGroupedRow {

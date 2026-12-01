@@ -34,14 +34,29 @@ final class APIClient: @unchecked Sendable {
 
     private let readCache: MPReadThroughCache?
 
+    /// While true, every GET is answered from the encrypted device copy and nothing leaves the
+    /// phone. A missing copy fails like an unreachable server.
+    @TaskLocal static var readsDeviceOnly = false
+
+    /// First half of every local-first load: run the screen's own read code against the device
+    /// copy so it paints at once. The caller then runs the same code against the server.
+    static func paintFromDevice(isolation: isolated (any Actor)? = #isolation, _ load: () async throws -> Void) async {
+        try? await $readsDeviceOnly.withValue(true, operation: load, isolation: isolation)
+    }
+
     /// Last known successful response for an allow-listed GET of the signed-in owner, or nil.
     /// Callers paint it immediately and must still refresh from the server.
     func cached<Response: Decodable & Sendable>(_ request: APIRequest<Response>) async -> Response? {
+        let envelope: APIEnvelope<Response>? = await deviceEnvelope(request)
+        return envelope?.data
+    }
+
+    private func deviceEnvelope<Response: Decodable>(_ request: APIRequest<Response>) async -> APIEnvelope<Response>? {
         guard let readCache, request.method == .get, MPReadThroughCache.allows(path: request.path),
               let owner = sessionStore.load()?.user.id else { return nil }
         if let expected = request.expectedOwnerID, expected != owner { return nil }
         guard let data = await readCache.load(ownerID: owner, key: request.path) else { return nil }
-        return try? JSONDecoder.mypocket.decode(APIEnvelope<Response>.self, from: data).data
+        return try? JSONDecoder.mypocket.decode(APIEnvelope<Response>.self, from: data)
     }
 
     func send<Response: Decodable>(_ request: APIRequest<Response>) async throws -> Response {
@@ -49,6 +64,12 @@ final class APIClient: @unchecked Sendable {
     }
 
     func sendEnvelope<Response: Decodable>(_ request: APIRequest<Response>) async throws -> APIEnvelope<Response> {
+        if Self.readsDeviceOnly {
+            guard let envelope: APIEnvelope<Response> = await deviceEnvelope(request) else {
+                throw APIError.transport("Chưa có bản lưu trên thiết bị")
+            }
+            return envelope
+        }
         let requestID = UUID().uuidString
         do {
             return try await executeEnvelope(request, requestID: requestID, sessionOverride: nil)
@@ -161,6 +182,9 @@ final class APIClient: @unchecked Sendable {
         urlRequest.setValue(requestID, forHTTPHeaderField: "X-Request-ID")
         if request.body != nil {
             urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if request.usesMutationContract {
+            urlRequest.setValue("2", forHTTPHeaderField: "Mutation-Contract")
         }
         if let idempotencyKey = request.idempotencyKey {
             urlRequest.setValue(idempotencyKey, forHTTPHeaderField: "Idempotency-Key")

@@ -71,8 +71,9 @@ struct MPButton<Label: View>: View {
             }
             .foregroundStyle(foreground)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MPPressFeedbackStyle())
         .disabled(isLoading || isDisabled)
+        .opacity(isDisabled ? 0.45 : 1)
         .accessibilityAddTraits(.isButton)
         .mpAvoidFloatingFeedback()
         if let accessibilityIdentifier {
@@ -102,6 +103,18 @@ struct MPButton<Label: View>: View {
         case .key: return MPColor.ink
         case .plain: return MPColor.ink
         }
+    }
+}
+
+/// Shared touch response: the control dips as soon as the finger lands.
+struct MPPressFeedbackStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -154,7 +167,7 @@ struct MPIconButton: View {
                 .frame(width: MPMetrics.hitTarget, height: MPMetrics.hitTarget)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MPPressFeedbackStyle())
         .foregroundStyle(MPColor.ink)
         .accessibilityLabel(label)
         .accessibilityIdentifier(label == "Quay lại" ? "screen-back" : "icon-\(label)")

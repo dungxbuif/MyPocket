@@ -53,6 +53,19 @@ final class WalletsViewModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var accountTimezone = TimeZone.current.identifier
     @Published private(set) var cachedAt: Date?
+    @Published private(set) var overlay: [OutboxMutation] = []
+    /// Needed only to work out how queued edits and deletes move a balance.
+    private var ledger: [TransactionModel] = []
+    private var baseSequence = 0
+    private weak var queue: FinancialMutationQueue?
+    var shownWallets: [WalletModel] {
+        overlay.isEmpty ? wallets : LedgerProjection(base: ledger, intents: overlay, ownerID: ownerID).wallets(wallets)
+    }
+    func follow(_ queue: FinancialMutationQueue?) {
+        self.queue = queue
+        let next = queue?.overlay(since: baseSequence) ?? []
+        if !next.isEmpty || !overlay.isEmpty { overlay = next }
+    }
     private let api: FinanceAPI
     private let ownerID: String?
     private let snapshotCache: FinancialSnapshotCache?
@@ -65,8 +78,18 @@ final class WalletsViewModel: ObservableObject {
 
     var accountOwnerID: String? { ownerID }
 
+    /// A sync can finish while a read is running; that read may predate it, so run once more.
+    private var reloadRequested = false
+
     func load() async {
-        guard !isLoading else { return }
+        guard !isLoading else { reloadRequested = true; return }
+        repeat {
+            reloadRequested = false
+            await loadOnce()
+        } while reloadRequested && !Task.isCancelled
+    }
+
+    private func loadOnce() async {
         isLoading = true
         errorMessage = nil
         // Hydrate immediately from the encrypted owner-scoped snapshot so
@@ -74,9 +97,18 @@ final class WalletsViewModel: ObservableObject {
         await restoreCachedSnapshot()
         defer { isLoading = false }
         do {
+            let sequence = queue?.ackSequence ?? 0
             async let walletResult = api.wallets(ownerID: ownerID)
             async let profile = api.profile(ownerID: ownerID)
-            wallets = try await walletResult
+            let readWallets = try await walletResult
+            var readLedger = ledger
+            if let queue, !queue.overlay(since: sequence).isEmpty, let rows = try? await api.transactions(ownerID: ownerID) { readLedger = rows }
+            if wallets.isEmpty || (queue?.acceptsRead(startedAt: sequence) ?? true) {
+                wallets = readWallets
+                ledger = readLedger
+                baseSequence = sequence
+                follow(queue)
+            }
             if let profile = try? await profile { accountTimezone = profile.timezone }
             cachedAt = nil
             await persistSnapshot()
@@ -142,12 +174,14 @@ final class WalletsViewModel: ObservableObject {
     }
 
     func delete(_ wallet: WalletModel) async -> Bool {
+        let previous = wallets
+        wallets.removeAll { $0.id == wallet.id }
         do {
             try await api.deleteWallet(id: wallet.id)
-            wallets.removeAll { $0.id == wallet.id }
             await persistSnapshot()
             return true
         } catch {
+            wallets = previous
             errorMessage = "Không thể xóa ví. Ví có thể còn giao dịch liên kết."
             return false
         }
@@ -260,7 +294,7 @@ struct WalletsView: View {
                 if !model.wallets.isEmpty, let errorMessage = model.errorMessage {
                     MPStatusMessage(text: errorMessage, tone: .danger)
                 }
-                if let cachedAt = model.cachedAt {
+                if let cachedAt = model.cachedAt, !model.isLoading {
                     MPStatusMessage(text: "Bản lưu \(cachedAt.mpCachedStamp) · Chưa cập nhật từ máy chủ.", tone: .info)
                 }
                 if MPLoadingPresentationPolicy.showsBlockingLoader(isLoading: model.isLoading, hasContent: !model.wallets.isEmpty) {
@@ -272,7 +306,7 @@ struct WalletsView: View {
                         MPEmptyView(title: "Chưa có ví", detail: "Tạo ví tiền mặt, tiết kiệm hoặc tín dụng để bắt đầu.")
                     }
                     MPWalletSelectionList(
-                        wallets: model.wallets,
+                        wallets: model.shownWallets,
                         isEditing: isEditing,
                         onSelect: { wallet in
                             isEditing = false
@@ -323,6 +357,9 @@ enum WalletQueueEditPolicy {
             return true
         case .transaction:
             return detailsReady
+        case .change:
+            // A queued change is resolved by keeping the server copy or applying it again.
+            return false
         }
     }
 }
@@ -387,21 +424,7 @@ struct WalletDetailView: View {
     @ViewBuilder
     var body: some View {
         Group {
-            if wallet.type != "credit", let transferEditID {
-                TransferEditorView(
-                    api: api,
-                    wallets: wallets.isEmpty ? [wallet] : wallets,
-                    timezone: timeZone.identifier,
-                    transactions: transactions,
-                    existingTransferID: transferEditID,
-                    onSaved: {
-                        self.transferEditID = nil
-                        Task { await load() }
-                    },
-                    onCancel: { self.transferEditID = nil }
-                )
-                .background(MPColor.canvas.ignoresSafeArea())
-            } else if wallet.type != "credit", let selectedTransaction {
+            if wallet.type != "credit", let selectedTransaction {
                 TransactionDetailView(
                     api: api,
                     transaction: selectedTransaction,
@@ -437,6 +460,23 @@ struct WalletDetailView: View {
             Task<Void, Never> { @MainActor in await load() }
         }
         .mpFullScreenCover(isPresented: $editorPresented) { editorContent }
+        .mpFullScreenCover(isPresented: Binding(get: { wallet.type != "credit" && transferEditID != nil }, set: { if !$0 { transferEditID = nil } })) {
+            if let transferEditID {
+                TransferEditorView(
+                    api: api,
+                    wallets: wallets.isEmpty ? [wallet] : wallets,
+                    timezone: timeZone.identifier,
+                    transactions: transactions,
+                    existingTransferID: transferEditID,
+                    onSaved: {
+                        self.transferEditID = nil
+                        Task { await load() }
+                    },
+                    onCancel: { self.transferEditID = nil }
+                )
+                .background(MPColor.canvas.ignoresSafeArea())
+            }
+        }
     }
 
     @ViewBuilder
@@ -693,7 +733,7 @@ struct WalletDetailView: View {
                         searchPresented.toggle()
                     }
                     MPOverflowMenu(label: "Tùy chọn ví", actions: [
-                        MPOverflowAction(title: "Tải lại giao dịch") { Task { await load() } },
+                        MPOverflowAction(title: "Đồng bộ ví") { Task { await load() } },
                         MPOverflowAction(title: "Chọn ví khác") { onBack() }
                     ])
                 }
@@ -846,30 +886,56 @@ struct WalletDetailView: View {
     }
 
     private func deleteTransaction(_ transaction: TransactionModel) async {
+        let previous = transactions
+        transactions.removeAll { $0.id == transaction.id }
         do {
+            if try await queueRemoval(.delete, rows: [transaction], targetID: transaction.id) { return }
             try await api.deleteTransaction(id: transaction.id)
             await load()
         } catch {
+            transactions = previous
             self.error = "Không thể xóa giao dịch."
         }
     }
 
     private func deleteTransfer(_ transaction: TransactionModel) async {
         guard let transferID = transaction.transferID else { return }
+        let previous = transactions
+        let pair = transactions.filter { $0.transferID == transferID }
+        transactions.removeAll { $0.transferID == transferID }
         do {
+            // A wallet's own ledger holds one side of the pair; the receipt must cover both.
+            if let financialQueue, financialQueue.canQueue(.transferDelete), !pair.isEmpty,
+               try await queueRemoval(.transferDelete, rows: pair, targetID: transferID) { return }
             try await api.deleteTransfer(id: transferID)
             await load()
         } catch {
+            transactions = previous
             self.error = "Không thể xóa cặp giao dịch chuyển ví."
         }
+    }
+
+    private func queueRemoval(_ kind: LedgerChange.Kind, rows: [TransactionModel], targetID: String) async throws -> Bool {
+        guard let financialQueue, financialQueue.canQueue(kind), !rows.contains(where: TransactionsViewModel.isLocalOnlyRow) else { return false }
+        let change = LedgerChange(kind: kind, targetID: targetID, rows: rows, expectedVersion: LedgerChange.version(of: rows))
+        _ = try await financialQueue.submit(.change(change), key: UUID())
+        return true
     }
 
     private func load() async {
         guard !loading else { return }
         loading = true
-        detailsReady = false
         defer { loading = false }
+        if !detailsReady { await APIClient.paintFromDevice { try await fetchDetail() } }
         do {
+            try await fetchDetail()
+            error = nil
+        } catch {
+            self.error = "Vui lòng thử lại."
+        }
+    }
+
+    private func fetchDetail() async throws {
             async let walletResult = api.wallets()
             if wallet.type == "credit" {
                 statement = try await api.creditStatement(walletID: wallet.id)
@@ -886,11 +952,12 @@ struct WalletDetailView: View {
                 }
             }
             detailsReady = wallet.type == "credit" || !categories.isEmpty
-            error = nil
-        } catch {
-            detailsReady = false
-            self.error = "Vui lòng thử lại."
-        }
+            if wallet.type != "credit", let financialQueue {
+                // Reads started now: anything unconfirmed is shown on top of them.
+                let projection = LedgerProjection(base: transactions, intents: financialQueue.overlay(since: financialQueue.ackSequence), ownerID: financialQueue.boundOwnerID)
+                transactions = projection.rows.sorted { $0.occurredAt > $1.occurredAt }
+                wallet = projection.wallets([wallet]).first ?? wallet
+            }
     }
 }
 
@@ -997,6 +1064,9 @@ struct WalletEditorView: View {
         }
     }
 
+    private static let dayOfMonthOptions = [MPSelectionOption(id: "", label: "Không đặt")]
+        + (1...31).map { MPSelectionOption(id: String($0), label: "Ngày \($0)") }
+
     @ViewBuilder
     private var walletSpecializedFields: some View {
         if type == "goal" {
@@ -1023,9 +1093,9 @@ struct WalletEditorView: View {
                     MPInsetDivider(leadingInset: MPMetrics.groupedRowHorizontalPadding)
                     MPGroupedRow { MPAmountField(title: "Dư nợ sao kê", text: $lastStatementBalance) }
                     MPInsetDivider(leadingInset: MPMetrics.groupedRowHorizontalPadding)
-                    MPGroupedRow { MPTextField(title: "Ngày sao kê (1-31)", text: $statementDay, placeholder: "Không bắt buộc") }
+                    MPGroupedRow { MPOptionSelector(title: "Ngày sao kê", options: Self.dayOfMonthOptions, selectionID: $statementDay, emptyLabel: "Không đặt", iconName: "calendar", accessibilityIdentifier: "wallet-editor-statement-day") }
                     MPInsetDivider(leadingInset: MPMetrics.groupedRowHorizontalPadding)
-                    MPGroupedRow { MPTextField(title: "Ngày đến hạn (1-31)", text: $paymentDueDay, placeholder: "Không bắt buộc") }
+                    MPGroupedRow { MPOptionSelector(title: "Ngày thanh toán", options: Self.dayOfMonthOptions, selectionID: $paymentDueDay, emptyLabel: "Không đặt", iconName: "calendar", accessibilityIdentifier: "wallet-editor-payment-day") }
                 }
             }
         }
@@ -1044,7 +1114,9 @@ struct WalletEditorView: View {
                     MPInsetDivider(leadingInset: MPMetrics.groupedRowHorizontalPadding)
                 }
                 MPGroupedRow {
-                    MPWalletSelector(title: "Tính vào tổng cộng", options: ["Có", "Không"], selection: $isInTotal)
+                    MPCheckboxRow(title: "Không tính vào tổng", isSelected: isInTotal == "Không", accessibilityIdentifier: "wallet-editor-exclude-total") {
+                        isInTotal = isInTotal == "Không" ? "Có" : "Không"
+                    }
                 }
                 MPInsetDivider(leadingInset: MPMetrics.groupedRowHorizontalPadding)
                 MPGroupedRow {

@@ -71,6 +71,8 @@ struct APIRequest<Response: Decodable & Sendable>: Sendable {
     let expectedOwnerID: String?
     let expectedSessionOwnerID: String?
     let timeoutInterval: TimeInterval?
+    /// Sends Mutation-Contract 2: the server must replay this write safely and check versions.
+    var usesMutationContract = false
 
     init(
         path: String,
@@ -90,5 +92,12 @@ struct APIRequest<Response: Decodable & Sendable>: Sendable {
         self.expectedOwnerID = expectedOwnerID
         self.expectedSessionOwnerID = expectedSessionOwnerID
         self.timeoutInterval = timeoutInterval
+    }
+}
+
+extension JSONValue {
+    var integerValue: Int64? {
+        if case .number(let value) = self, value.rounded() == value, abs(value) < 9e15 { return Int64(value) }
+        return nil
     }
 }

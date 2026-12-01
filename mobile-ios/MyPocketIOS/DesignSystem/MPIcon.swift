@@ -30,6 +30,9 @@ enum MPReferenceIcon {
     static let bankLink = MPIconCatalog.assetName(for: .bankLink)
     static let recurring = MPIconCatalog.assetName(for: .recurring)
     static let feedback = MPIconCatalog.assetName(for: .feedback)
+    /// Drawn in-house on the same 256 grid and stroke as the Phosphor subset, so it is
+    /// deliberately outside the pinned Phosphor role manifest.
+    static let months = "mp-icon-calendar"
 }
 
 struct MPIcon: View {
