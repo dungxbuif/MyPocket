@@ -10,6 +10,13 @@ shared_fields: [status]
 
 # Changelog
 
+## Transaction details on the server (parity S1) — 2026-12-02 (not released)
+
+- Added: migration `000059`; ordinary transactions accept `with` (up to 10 names), `location_label` (text, up to 200 characters, never coordinates) and `remind_at`. On edit an omitted field is kept and `null` clears it, so the installed app does not erase them. Transfers, adjustments and credit rows do not take them.
+- Added: `GET /api/v1/sync/capabilities` lists `features: ["transaction_details_v1"]`.
+- These fields are not sent to the AI assistant (its transaction view does not include them); MCP tools return them to the owner's agent.
+- Checked: unit and PostgreSQL integration tests, migration down and repeated up on a disposable database, unchanged receipt hashes, `go vet ./...`, full backend tests (only the two known failing groups). Not done: app UI, local reminders, staging, production.
+
 ## Docs: server parity decisions settled — 2026-12-02 (no code change)
 
 - Decisions D1–D9 of the server parity design were settled as recommended; ADR-031 (debt as ledger transaction) is accepted. Nothing is implemented.

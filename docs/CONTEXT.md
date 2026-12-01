@@ -28,7 +28,8 @@ updated: 2026-11-17
   [Parity matrix](design/reference-survey/2026-12-01-money-lover-parity-matrix.md).
 - App-side parity (calculator keypad, tabs, periods, overview, menus, adjustment, wallet form fields) is
   implemented locally, uncommitted, not installed on the device or released. See the changelog for limits.
-- Server parity design is approved (D1–D9 settled 2026-12-02, owner delegated), not implemented:
+- Server parity design is approved (D1–D9 settled 2026-12-02, owner delegated). S1 (transaction details) is
+  implemented on the server, unreleased, without app UI; S2–S6 not started:
   [server](work/tickets/PARITY-SERVER-20261202-DETAIL_DESIGN.md),
   [ADR-031](decisions/ADR-031-debt-as-ledger-transaction.md).
 - MCP M0 ([design](work/tickets/PARITY-MCP-20261202-DETAIL_DESIGN.md), [contract](ai/mcp-api-parity.md)) is

@@ -9018,6 +9018,9 @@ const docTemplate = `{
                 "jar_name": {
                     "type": "string"
                 },
+                "location_label": {
+                    "type": "string"
+                },
                 "note": {
                     "type": "string"
                 },
@@ -9025,6 +9028,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "owner_id": {
+                    "type": "string"
+                },
+                "remind_at": {
                     "type": "string"
                 },
                 "transfer_id": {
@@ -9044,6 +9050,12 @@ const docTemplate = `{
                 },
                 "wallet_id": {
                     "type": "string"
+                },
+                "with": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -9303,6 +9315,13 @@ const docTemplate = `{
                 },
                 "enabled": {
                     "type": "boolean"
+                },
+                "features": {
+                    "description": "Features lists optional server capabilities; clients show matching UI only when listed.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "idempotency_key_required_for_offline": {
                     "type": "boolean"
@@ -10299,11 +10318,18 @@ const docTemplate = `{
                 "jar_id": {
                     "type": "string"
                 },
+                "location_label": {
+                    "type": "string"
+                },
                 "note": {
                     "type": "string"
                 },
                 "occurred_at": {
                     "type": "string"
+                },
+                "remind_at": {
+                    "type": "string",
+                    "format": "date-time"
                 },
                 "travel_event_id": {
                     "type": "string"
@@ -10313,6 +10339,13 @@ const docTemplate = `{
                 },
                 "wallet_id": {
                     "type": "string"
+                },
+                "with": {
+                    "description": "Optional details (S1). Omitted means unchanged on edit; null clears.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -10334,11 +10367,18 @@ const docTemplate = `{
                 "jar_id": {
                     "type": "string"
                 },
+                "location_label": {
+                    "type": "string"
+                },
                 "note": {
                     "type": "string"
                 },
                 "occurred_at": {
                     "type": "string"
+                },
+                "remind_at": {
+                    "type": "string",
+                    "format": "date-time"
                 },
                 "travel_event_id": {
                     "type": "string"
@@ -10348,6 +10388,13 @@ const docTemplate = `{
                 },
                 "wallet_id": {
                     "type": "string"
+                },
+                "with": {
+                    "description": "Optional details (S1). Omitted means unchanged on edit; null clears.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

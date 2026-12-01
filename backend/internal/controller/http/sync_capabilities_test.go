@@ -94,3 +94,22 @@ func TestSyncCapabilitiesAdvertisesOnlyConfiguredDurableCreateContract(t *testin
 		})
 	}
 }
+
+func TestSyncCapabilitiesAdvertisesTransactionDetails(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.GET("/sync/capabilities", (&TransactionHandler{}).SyncCapabilities)
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/sync/capabilities", nil))
+	var envelope struct {
+		Data struct {
+			Features []string `json:"features"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(envelope.Data.Features, "transaction_details_v1") {
+		t.Fatalf("features=%v", envelope.Data.Features)
+	}
+}

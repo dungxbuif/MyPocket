@@ -256,7 +256,12 @@ func (h *TransactionHandler) updateVersioned(c *gin.Context, owner string) {
 	if !valid {
 		return
 	}
+	details, valid := bindTransactionDetails(c, validated)
+	if !valid {
+		return
+	}
 	updates := transactionUpdates(validated, occurredAt)
+	details.applyToUpdates(updates)
 	mutation.apply(c, func(writer transactionrepo.VersionedWriter) (mutationOutcome, error) {
 		row, err := writer.UpdateWithVersion(owner, id, *input.ExpectedVersion, updates)
 		if err != nil {

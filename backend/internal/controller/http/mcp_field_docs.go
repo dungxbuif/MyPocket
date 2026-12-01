@@ -151,6 +151,9 @@ var mcpFieldDocs = map[string]string{
 	"unit_price":                    "Price per unit. " + moneyField,
 	"version":                       versionField,
 	"wallet_id":                     "Wallet identifier from wallets.list.",
+	"with":                          "Names of people the transaction was with, at most 10, each 1-80 characters. Private. Omit to keep, null to clear.",
+	"location_label":                "Place as plain text, 1-200 characters; never coordinates. Private. Omit to keep, null to clear.",
+	"remind_at":                     "When the app should remind the owner. " + instantField + " Omit to keep, null to clear.",
 	"wallet_ids":                    "Wallet identifiers; an empty list means every wallet.",
 
 	"transactions.list/from":                        "Only rows at or after this time. " + instantField,

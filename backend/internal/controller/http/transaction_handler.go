@@ -56,6 +56,10 @@ type transactionInput struct {
 	IncludedInReports *bool   `json:"included_in_reports"`
 	TravelEventID     *string `json:"travel_event_id"`
 	ExpectedVersion   *int64  `json:"expected_version,omitempty"`
+	// Optional details (S1). Omitted means unchanged on edit; null clears.
+	With          json.RawMessage `json:"with,omitempty" swaggertype:"array,string"`
+	LocationLabel json.RawMessage `json:"location_label,omitempty" swaggertype:"string"`
+	RemindAt      json.RawMessage `json:"remind_at,omitempty" swaggertype:"string" format:"date-time"`
 }
 
 type transactionCreateInput struct {
@@ -488,6 +492,10 @@ func (h *TransactionHandler) CreateTransaction(c *gin.Context) {
 	if !valid {
 		return
 	}
+	details, valid := bindTransactionDetails(c, input)
+	if !valid {
+		return
+	}
 	included := true
 	if input.IncludedInReports != nil {
 		included = *input.IncludedInReports
@@ -511,6 +519,7 @@ func (h *TransactionHandler) CreateTransaction(c *gin.Context) {
 		return
 	}
 	transaction := &entity.Transaction{ID: transactionID, OwnerID: owner, WalletID: input.WalletID, CategoryID: input.CategoryID, JarID: input.JarID, Type: input.Type, Amount: input.Amount, OccurredAt: occurredAt, Note: normalizeOptional(input.Note), IncludedInReports: included, TravelEventID: travelEventID, AutoLinkTravel: &autoLinkTravel, TravelEventAutoSelected: autoSelectedTravel}
+	details.applyToNew(transaction)
 	var replayed bool
 	var createErr error
 	if receipt != nil {
@@ -747,10 +756,12 @@ func (h *TransactionHandler) UpdateTransaction(c *gin.Context) {
 	if !valid {
 		return
 	}
-	updates := map[string]any{"wallet_id": input.WalletID, "category_id": input.CategoryID, "jar_id": input.JarID, "type": input.Type, "amount": input.Amount, "occurred_at": occurredAt, "note": normalizeOptional(input.Note)}
-	if input.IncludedInReports != nil {
-		updates["included_in_reports"] = *input.IncludedInReports
+	details, valid := bindTransactionDetails(c, input)
+	if !valid {
+		return
 	}
+	updates := transactionUpdates(input, occurredAt)
+	details.applyToUpdates(updates)
 	expectedVersion := maxTransactionVersion(existing.Version)
 	if input.ExpectedVersion != nil {
 		expectedVersion = *input.ExpectedVersion

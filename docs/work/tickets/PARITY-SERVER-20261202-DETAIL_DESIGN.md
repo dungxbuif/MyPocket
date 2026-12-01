@@ -18,7 +18,7 @@ trace:
 # THIẾT KẾ: Phần server để MyPocket theo Money Lover
 
 **Trạng thái:** quyết định D1–D9 đã chốt ngày 2026-12-02 (chủ sản phẩm giao cho AI tự chốt, xem mục 14).
-**Chưa viết code.** Không đổi production. Việc chốt quyết định không cho phép commit, phát hành, deploy hay
+**S1 đã làm phía server** (mục 3.4); S2–S6 chưa viết code. Không đổi production. Việc chốt quyết định không cho phép commit, phát hành, deploy hay
 đọc production; mỗi việc đó vẫn cần chủ sản phẩm cho phép riêng (mục 9, 13).
 
 ## 0. Tóm tắt một trang
@@ -127,6 +127,13 @@ dụng ở v1. Nhân bản giao dịch **không** chép `remind_at`.
 huỷ khi xoá). Không dùng push vì cổng APNs còn mở và worker chưa được xác nhận chạy.
 
 Tìm kiếm theo "Với" nằm ngoài v1.
+
+### 3.4 Kết quả S1 (2026-12-02, chưa phát hành)
+
+Đã làm theo 3.1–3.2: migration `000059`, trường `with`, `location_label`, `remind_at` trên tạo và sửa giao
+dịch thường (sửa cũ và hợp đồng 2), cờ `transaction_details_v1` trong `features` của capabilities, schema MCP
+cho phép `null`. Khác thiết kế: nhãn địa điểm chỉ có khoảng trắng được coi là xoá (giống `note`); tên người được
+gộp khoảng trắng thừa. Hash receipt cũ được ghim bằng test vàng. Chưa làm: giao diện app và thông báo nhắc cục bộ.
 
 ## 4. S2 — Sự kiện và chế độ du lịch
 

@@ -17,6 +17,8 @@ type SyncCapabilitiesResponse struct {
 	ClientIDs bool `json:"client_ids"`
 	// VersionedWrites: Mutation-Contract 2 edits and deletes are replay-safe and version checked.
 	VersionedWrites bool `json:"versioned_writes"`
+	// Features lists optional server capabilities; clients show matching UI only when listed.
+	Features []string `json:"features"`
 }
 
 // SyncCapabilities godoc
@@ -36,6 +38,7 @@ func (h *TransactionHandler) SyncCapabilities(c *gin.Context) {
 	response := SyncCapabilitiesResponse{
 		ContractVersion: 1, Operations: []string{}, ReceiptMetadata: "/meta/mutation",
 		IdempotencyKeyRequiredForOffline: true, LegacyUnkeyedOnline: true,
+		Features: []string{"transaction_details_v1"},
 	}
 	if h != nil && h.Transactions != nil && h.Transfers != nil {
 		if _, ok := h.Transactions.(transactionrepo.TransactionCreateMutationRepository); ok {

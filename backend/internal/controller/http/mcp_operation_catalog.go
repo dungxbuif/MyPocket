@@ -843,6 +843,10 @@ func externalInputSchema(t reflect.Type) map[string]any {
 			if field.PkgPath != "" || tag == "" {
 				continue
 			}
+			if field.Type == reflect.TypeFor[json.RawMessage]() {
+				properties[tag] = rawMessageSchema(field)
+				continue
+			}
 			properties[tag] = externalInputSchema(field.Type)
 		}
 		return map[string]any{"type": "object", "properties": properties, "additionalProperties": false}
@@ -859,6 +863,18 @@ func externalInputSchema(t reflect.Type) map[string]any {
 	default:
 		return map[string]any{"type": "string"}
 	}
+}
+
+// rawMessageSchema describes a field whose absence, null and value differ. Its
+// swaggertype tag is the single declaration of the accepted JSON type.
+func rawMessageSchema(field reflect.StructField) map[string]any {
+	value := map[string]any{"type": "string"}
+	if kind, item, isArray := strings.Cut(field.Tag.Get("swaggertype"), ","); isArray && kind == "array" {
+		value = map[string]any{"type": "array", "items": map[string]any{"type": item}}
+	} else if format := field.Tag.Get("format"); format != "" {
+		value["format"] = format
+	}
+	return map[string]any{"anyOf": []any{value, map[string]any{"type": "null"}}}
 }
 
 // DefaultExternalOperationCatalog is a static, complete authenticated-user

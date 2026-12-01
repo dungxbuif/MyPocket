@@ -79,6 +79,7 @@ Stage v1 starts with one baseline migration pair and uses additive forward migra
 - `000050_report_revision_delete_guard.up.sql` prevents the owner-delete report revision trigger from recreating a revision row after the owner FK has been deleted. The down file is intentionally a disposable no-op; `000047` owns the trigger function lifecycle.
 - `000051_ai_entry_proposal_lifecycle.up.sql` extends legacy AI entry proposals with the unified server-owned lifecycle statuses while retaining compatibility with existing `approved` rows.
 - `000052_ai_entry_proposal_receipt_check.up.sql` keeps the ledger-receipt invariant valid for both legacy `approved` and canonical `applied` proposal rows.
+- `000059_transaction_details.up.sql` adds `with_people` (JSON array, at most 10 names), `location_label` (text label, no coordinates) and `remind_at` to ledger rows. Existing rows get an empty list and nulls.
 
 The previous incremental migration files were squashed for the stage reset. Existing databases whose migration table is at version 19 must be recreated or explicitly reset to version 1 in a disposable environment before running this baseline. Do not force or drop a production database.
 

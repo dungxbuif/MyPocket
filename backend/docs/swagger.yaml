@@ -1385,11 +1385,15 @@ definitions:
         type: string
       jar_name:
         type: string
+      location_label:
+        type: string
       note:
         type: string
       occurred_at:
         type: string
       owner_id:
+        type: string
+      remind_at:
         type: string
       transfer_id:
         type: string
@@ -1403,6 +1407,10 @@ definitions:
         type: integer
       wallet_id:
         type: string
+      with:
+        items:
+          type: string
+        type: array
     type: object
   entity.TravelEvent:
     properties:
@@ -1573,6 +1581,12 @@ definitions:
         type: integer
       enabled:
         type: boolean
+      features:
+        description: Features lists optional server capabilities; clients show matching
+          UI only when listed.
+        items:
+          type: string
+        type: array
       idempotency_key_required_for_offline:
         type: boolean
       legacy_unkeyed_online:
@@ -2225,9 +2239,14 @@ definitions:
         type: boolean
       jar_id:
         type: string
+      location_label:
+        type: string
       note:
         type: string
       occurred_at:
+        type: string
+      remind_at:
+        format: date-time
         type: string
       travel_event_id:
         type: string
@@ -2235,6 +2254,12 @@ definitions:
         type: string
       wallet_id:
         type: string
+      with:
+        description: Optional details (S1). Omitted means unchanged on edit; null
+          clears.
+        items:
+          type: string
+        type: array
     type: object
   httpapi.transactionInput:
     properties:
@@ -2248,9 +2273,14 @@ definitions:
         type: boolean
       jar_id:
         type: string
+      location_label:
+        type: string
       note:
         type: string
       occurred_at:
+        type: string
+      remind_at:
+        format: date-time
         type: string
       travel_event_id:
         type: string
@@ -2258,6 +2288,12 @@ definitions:
         type: string
       wallet_id:
         type: string
+      with:
+        description: Optional details (S1). Omitted means unchanged on edit; null
+          clears.
+        items:
+          type: string
+        type: array
     type: object
   httpapi.transferInput:
     properties:

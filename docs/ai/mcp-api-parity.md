@@ -191,6 +191,12 @@ version after a conflict: fetch current state and prepare a new change. Transfer
 pairs remain atomic and portfolio corrections retain their append-only revision
 contract.
 
+### Transaction details
+
+`transactions.create` and `transactions.update` accept `with`, `location_label`
+and `remind_at`. They are optional even in the replacing update: omit them to
+keep the stored values, send `null` to clear. They are the owner's private data.
+
 ### Listing transactions
 
 `transactions.list` accepts `jar_id`, `from` (inclusive) and `to` (exclusive,

@@ -489,3 +489,14 @@ automatic-mode safety gates; the user setup walkthrough is
 descending, and `meta.next_cursor` is set while more rows exist. A cursor is
 bound to its filters; invalid input returns `400`. Without these parameters the
 response is unchanged. Filtering happens after the owner's rows are loaded.
+
+## Transaction details (parity S1) — 2026-12-02 (not released)
+
+`POST /api/v1/transactions` and `PATCH /api/v1/transactions/{id}` (with or without
+`Mutation-Contract: 2`) accept optional `with` (array of 1–80 character names,
+at most 10, duplicates ignored case-insensitively), `location_label` (1–200
+characters of text; blank clears) and `remind_at` (RFC3339, same range as
+`occurred_at`). On PATCH an omitted field keeps its value and `null` clears it.
+Responses include the fields only when set. The server only stores `remind_at`;
+reminders are the app's job. Advertised as `transaction_details_v1` in
+`GET /api/v1/sync/capabilities` `features`.

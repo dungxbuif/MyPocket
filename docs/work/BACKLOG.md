@@ -21,7 +21,7 @@ updated: 2026-11-17
 ## Money Lover parity: server design and MCP M0 — 2026-12-02
 
 `PARITY-SERVER-20261202`: [server design](tickets/PARITY-SERVER-20261202-DETAIL_DESIGN.md),
-[ADR-031 accepted](../decisions/ADR-031-debt-as-ledger-transaction.md). Decisions D1–D9 settled 2026-12-02 as recommended (owner delegated). No code; S1 can start once pending ledger changes are committed.
+[ADR-031 accepted](../decisions/ADR-031-debt-as-ledger-transaction.md). Decisions D1–D9 settled 2026-12-02 as recommended (owner delegated). S1 (transaction "Với", place label, reminder time) is implemented on the server, not released; app UI and local reminders open. S2–S6 not started.
 
 [MCP design](tickets/PARITY-MCP-20261202-DETAIL_DESIGN.md): M0 approved and implemented in the working tree
 (`in_review`), not committed or released. Open: release after local-first phases 0–1; agent evaluation with

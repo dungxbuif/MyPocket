@@ -6381,3 +6381,19 @@ test groups fail, as before the change (budget series list, advisor async
 revocation). Not proven: MCP replay for travel link, budget series, portfolio
 correction, advisor reset and notification import; real agent behaviour; staging;
 production.
+
+## Parity S1 transaction details — 2026-12-02 (disposable database, not released)
+
+| Claim | Proof |
+| --- | --- |
+| Limits, dedupe, null and invalid time | `TestTransactionDetailsAbsentNullAndValues`, `TestTransactionDetailsRejectInvalidValues` |
+| Older-client edits (legacy and contract 2) keep the fields; `null` clears only the named field | `TestTransactionDetailsSurviveEditsFromOlderClients` |
+| Transfer, adjustment and plain creates store `[]`/null; JSON unchanged without details | `TestTransactionDetailsDefaultForOtherWritePaths` |
+| Existing receipt hashes unchanged | `TestTransactionReceiptHashesStayStable` |
+| MCP schema allows null, fields stay optional | `TestTransactionDetailsMCPSchemaAllowsNull` |
+| Not in the advisor's transaction view | `TestFinanceTransactionViewExcludesPrivateDetails` |
+| Capability flag | `TestSyncCapabilitiesAdvertisesTransactionDetails` |
+
+`000059` applied with the migrate command, then down and up twice by hand. Full
+`go test ./... -p 1`: only the two known failing groups. Not proven: app, staging,
+production.
