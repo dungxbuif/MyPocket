@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -42,13 +43,34 @@ func TestGoldSourceAProviderMapsBTMCBuybackPrices(t *testing.T) {
 	}
 }
 
+// Mirrors the live page: a div-based table priced in thousands of VND, plus a chart payload
+// that repeats each product name in front of a series of older prices.
+const (
+	btmhHeader = `<div class="grid"><div role="columnheader">Tên sản phẩm</div><div role="columnheader">Hàm lượng (%)</div><div role="columnheader"><div>Đơn giá (nghìn VNĐ)</div><div><div>Mua vào</div><div>Bán ra</div></div></div><div role="columnheader">Biến động</div></div>`
+	btmhStamp  = `<div><span>Cập nhật lúc<!-- --> <!-- -->2026-12-01 19:47:29.0<!-- -->)</span><span>Đơn vị tính (ĐVT): chỉ</span></div>`
+	btmhChart  = `<script>self.__next_f.push([1,"\"Trang sức - Nhẫn tròn BTMH\",12900000,\"VND/\",[519],13250000,\"2026-12-01 09:16:30.0\",\"Vàng trang sức 24K (999.9)\",[533,533],13150000,13020000,12980000,13650000"])</script>`
+)
+
+func btmhRow(name, buy, sell string) string {
+	price := func(value string) string {
+		return `<div class="w-full"><div><span class="tabular-nums">` + value + `</span></div></div>`
+	}
+	return `<div role="row"><div role="cell"><span>` + name + `</span></div><div role="cell"><span>99.99</span></div>` + price(buy) + price(sell) + `<div role="cell"><span>0</span></div><div role="cell"><svg></svg></div></div>`
+}
+
+func btmhPage(header string, rows ...string) []byte {
+	// A second table with another header must not lend its rows to this one.
+	other := `<div><div class="grid"><div role="columnheader">Lịch sử</div></div><div role="rowgroup">` + btmhRow("Vàng trang sức 24K (999.9)", "11.000", "11.500") + `</div></div>`
+	return []byte(`<html><body>` + btmhStamp + `<div>` + header + `<div role="rowgroup">` + strings.Join(rows, "") + `</div></div>` + other + btmhChart + `</body></html>`)
+}
+
 func TestGoldSourceBProviderMapsBTMHBuybackPrices(t *testing.T) {
+	page := btmhPage(btmhHeader,
+		btmhRow("Trang sức - Nhẫn tròn BTMH", "12.900", " "),
+		btmhRow("Vàng trang sức 24K (999.9)", "12.850", "13.350"),
+		btmhRow("Vàng trang sức 24K 999", "12.840", "13.340"))
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		_, _ = writer.Write([]byte(`<html><body>
-<div>Cập nhật lúc 2026-10-31 18:14:58.0</div>
-<script>"Trang sức - Nhẫn tròn BTMH",13280000,[470,527],13760000,"2026-10-31 08:17:25.0"
-"Vàng trang sức 24K (999.9)",13180000,[476,542],13660000,"2026-10-31 08:17:27.0"</script>
-</body></html>`))
+		_, _ = writer.Write(page)
 	}))
 	defer server.Close()
 
@@ -59,14 +81,34 @@ func TestGoldSourceBProviderMapsBTMHBuybackPrices(t *testing.T) {
 	if len(quotes) != 2 {
 		t.Fatalf("quotes = %d, want 2", len(quotes))
 	}
-	if quotes[0].ExternalProductID != BTMHRingProductID || quotes[0].Price != 13280000 {
-		t.Fatalf("first quote = %#v", quotes[0])
+	if quotes[0].ExternalProductID != BTMHRingProductID || quotes[0].Price != 12_900_000 {
+		t.Fatalf("ring quote = %#v", quotes[0])
 	}
-	if quotes[1].ExternalProductID != BTMH24KProductID || quotes[1].Price != 13180000 {
-		t.Fatalf("second quote = %#v", quotes[1])
+	if quotes[1].ExternalProductID != BTMH24KProductID || quotes[1].Price != 12_850_000 {
+		t.Fatalf("24K quote = %#v, want the listed buy price, not chart history", quotes[1])
 	}
-	if quotes[0].ObservedAt.IsZero() || quotes[0].ObservedAt.Location() != time.UTC {
-		t.Fatalf("ObservedAt = %#v, want UTC", quotes[0].ObservedAt)
+	if want := time.Date(2026, 12, 1, 12, 47, 29, 0, time.UTC); !quotes[0].ObservedAt.Equal(want) {
+		t.Fatalf("ObservedAt = %s, want %s", quotes[0].ObservedAt, want)
+	}
+}
+
+// A page that no longer matches must yield no price rather than a guess.
+func TestGoldSourceBRefusesAChangedPriceTable(t *testing.T) {
+	ring := btmhRow("Trang sức - Nhẫn tròn BTMH", "12.900", " ")
+	fine := btmhRow("Vàng trang sức 24K (999.9)", "12.850", "13.350")
+	for name, page := range map[string][]byte{
+		"chart data only":       btmhPage(btmhHeader),
+		"missing row":           btmhPage(btmhHeader, ring),
+		"empty buy column":      btmhPage(btmhHeader, ring, btmhRow("Vàng trang sức 24K (999.9)", " ", "13.350")),
+		"columns swapped":       btmhPage(strings.NewReplacer("Mua vào", "Bán ra", "Bán ra", "Mua vào").Replace(btmhHeader), ring, fine),
+		"unit changed":          btmhPage(strings.Replace(btmhHeader, "nghìn VNĐ", "triệu VNĐ", 1), ring, fine),
+		"price format changed":  btmhPage(btmhHeader, ring, btmhRow("Vàng trang sức 24K (999.9)", "12.850.000", "13.350.000")),
+		"buy above sell":        btmhPage(btmhHeader, ring, btmhRow("Vàng trang sức 24K (999.9)", "13.350", "12.850")),
+		"conflicting duplicate": btmhPage(btmhHeader, ring, fine, btmhRow("Vàng trang sức 24K (999.9)", "12.000", "13.000")),
+	} {
+		if quotes, err := decodeBTMHHTML(page); !errors.Is(err, ErrProviderPartial) && !errors.Is(err, ErrProviderBadResponse) {
+			t.Errorf("%s: quotes=%+v err=%v, want a refusal", name, quotes, err)
+		}
 	}
 }
 
