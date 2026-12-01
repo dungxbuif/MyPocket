@@ -10,6 +10,105 @@ shared_fields: [status]
 
 # Changelog
 
+## Docs: server parity decisions settled — 2026-12-02 (no code change)
+
+- Decisions D1–D9 of the server parity design were settled as recommended; ADR-031 (debt as ledger transaction) is accepted. Nothing is implemented.
+
+## MCP M0: agent guidance and safe retries — 2026-12-02 (not released)
+
+- Added: server instructions, four guide resources, a title, description, annotations and field descriptions on all 130 tools; server version `2.0.0`.
+- Added: an `idempotency_key` tool argument; `_meta.idempotency_key` still works.
+- Fixed: over MCP, a repeated balance adjustment, transaction edit, delete or travel link with one key is applied once. Before, the key was ignored. Retrying such a write through REST without `Mutation-Contract: 2` still applies it again.
+- Added: `GET /api/v1/transactions` filtering and cursor paging (`from`, `to`, `wallet_id`, `category_id`, `type`, `limit`, `cursor`). Without them the response is unchanged.
+- **Breaking for MCP clients only:** adjustment, versioned edit/delete and transfer edit/delete need a key; all but adjustment also need `expected_version`; edits must send every field they keep. These calls answer `200` with `meta.mutation`. `transactions.list` returns 100 rows by default.
+- Checked: `go vet ./...`; full backend tests on a disposable PostgreSQL and Redis. Six results still fail, in two groups that also failed before this change: `TestBudgetSeriesRealHTTPJWTAPIKeyIsolationAndConcurrentList` and `TestMCPAuthAdvisorAsyncRevocationStopsProviderToolAndPersistence` (with four subtests). Not run: a real agent client, staging, production. Release depends on committing and releasing local-first phases 0–1 first.
+
+## Docs: parity server and MCP design, MCP write hazards — 2026-12-02 (no code change)
+
+- Added draft designs for the server and MCP parity work and proposed ADR-031; nothing is approved or implemented.
+- The MCP agent guide now lists current write hazards (ignored idempotency keys on adjustment and ordinary update/delete, replace semantics of `transactions.update`) and the two missing required-key operations.
+
+## Money Lover parity: ledger periods, overview, menus, wallet form — 2026-12-01 (not released)
+
+- Changed (P13): the ledger opens on months with a scrolling period rail (previously weeks with "Theo tuần / Tùy chọn"). "Khoảng thời gian" offers day, week, month, quarter, year, all and custom. As before, the first load lands on the latest period that has rows. Month boundaries are calendar months; a custom month start day is not supported.
+- Changed (P12): Tổng quan has a search button (opens ledger search), a "Chi tiêu nhiều nhất" card (week/month, top three categories; computed in the app from loaded transactions, excluding transfers, adjustments and rows excluded from reports), wallet action "Xem tất cả", and the order wallets, insider, report, top spending, recent, then MyPocket's month summary.
+- Changed (P14): "Tải lại giao dịch" is now "Đồng bộ ví" (same reload action).
+- Changed (P19): the Account menu follows the reference order without section titles; MyPocket-only features come after the shared ones. Labels such as "Danh mục" were not renamed.
+- Changed (P16, partial): statement and payment day are picked from 1–31 instead of typed; "Không tính vào tổng" replaces the Có/Không selector. Members and archiving are not implemented.
+- Checked: 522 native unit tests. On the simulator: overview order and search, the period sheet, month and quarter rails, the account menu, the add-wallet form. Not exercised: other period kinds, custom range, top spending with current data, credit day pickers. UI tests that tap "Theo tuần" or old menu positions were not updated or run.
+
+## Money Lover parity: tabs, report flag, adjustment, transfer detail — 2026-12-01 (not released)
+
+- Changed: the third tab is now Ngân sách (P01); the Account menu no longer lists budgets. Reports open over the current screen with a back button, from the ledger, the three report cards on Tổng quan (which previously opened the month screen) and the `reports` route.
+- Changed (P07): the checkbox reads "Không tính vào báo cáo", off by default; stored data is unchanged.
+- Changed (P08): balance adjustment is wallet plus one prefilled "Nhập số dư hiện tại của ví"; the recorded-balance row, the increase/decrease preview and the reason field were removed (adjustments are now saved without a note). The reference app's report-exclusion switch is not shown because the server always excludes adjustments.
+- Added (P15): a transfer's detail shows its other leg when the ledger has it loaded.
+- Checked: 519 native unit tests. On the simulator: the new tab, Reports opened from the monthly report card and closed, and the prefilled adjustment form (not saved). Not exercised: the report flag, the related-transfer section (fixture has one wallet), the other report entry points and routes. Most UI tests were not run; some still expect the old navigation.
+
+## Calculator keypad is the amount keyboard (parity P02/P03) — 2026-12-01 (not released)
+
+- Changed: every VND amount field now opens one shared calculator keypad in place of the system number pad (C, four operators, backspace, 000, a tall "Xong" key that becomes "=" while a calculation is pending). The expression shows in the field itself. A new transaction opens with the keypad up. The separate calculator sheet, its button (invisible, because the `calculator` icon name does not exist) and the "±" key are gone; the balance adjustment accepts a leading minus.
+- Money safety: while a calculation is pending the field publishes no amount, so saving is refused. Leaving the field evaluates it; if it cannot be evaluated to a whole number (non-negative outside balance adjustment) nothing is published. Hardware keys extend a pending calculation instead of flattening it.
+- Not matched yet: Money Lover's amount suggestion chips (their ranking rule is unknown). "," is present for layout only because VND amounts are whole numbers.
+- Checked: 519 native unit tests and the UI test `testAddTransactionUsesStitchFormBaseControls` pass. On the local fixture, saving "5.000+2.000" while pending was refused; after "=", a 7.000 expense was saved. Other forms with amount fields and a physical device were not exercised.
+
+## Balance adjustment accepts an overdrawn actual balance — 2026-12-01 (not released)
+
+- Superseded the same day by the calculator keypad above: the "±" key described here no longer exists.
+
+- Added: the adjustment amount keyboard has a "±" key; the minus shows on the amount itself, and the field starts negative when the recorded balance is negative. The field's calculator accepts a negative result. Other amount fields stay non-negative. A first version used a checkbox, which the owner rejected as odd UX; it was removed. No server change: the app still sends a positive difference and a direction.
+- Checked: 516 native unit tests pass. On the local fixture, "±" then 250000 saved one 9.780.000 decrease (9.530.000 → −250.000); reopening showed the leading minus. The calculator path was covered by unit tests only: its button did not appear on the simulator. UI tests, wallet switching and the offline queue path were not exercised.
+
+## Typing no longer loses characters; adjustment takes the real balance — 2026-12-01 (not released)
+
+- Fixed: the large amount field dropped keys during fast typing (`123456789` was kept as `12345`). A late SwiftUI update rewrote the field to add separators while keys were in flight; grouping now happens while handling each key. Reproduced on the simulator with temporary logging; a unit test failed before the fix.
+- Fixed: the note/reason sheet dropped characters (`kiem ke vi 0123456789` became `kiem ke vi 0`). Its draft now lives inside the sheet. The debt counterparty sheet uses the same component (changed after the last simulator pass; not exercised).
+- Fixed: bottom sheets had edge-to-edge footer buttons and clipped input outlines.
+- Changed: balance adjustment asks for the wallet's actual balance and records the difference; direction is no longer chosen by hand. One adjustment was saved on the local fixture: 9.530.000 → 9.000.000 with one 530.000 decrease.
+- Limits: the difference is computed from the balance the app shows. If the server balance differs (another device, stale cache), the result will not equal the entered number; an atomic server-side target balance is not implemented. A negative actual balance could not be entered at this point (see the entry above). The same late-update pattern has not been audited in other sheets. Old app builds on devices still have the typing bugs. 513 native unit tests pass; UI tests were not run.
+
+## Transfer and balance adjustment forms — 2026-12-01 (not released)
+
+- Changed: both use the shared editor scaffold and grouped rows like adding a transaction, and open above the tab bar. Transaction note, transfer note and adjustment reason share one row component (`MPTextSheetRow`).
+- Checked on the simulator: one transfer saved and produced its pair of ledger rows. Saving an adjustment, editing a transfer and the wallet-detail entry point were not exercised. UI tests that type into the old transfer fields were not updated or run.
+- Open: text typed by the simulator tool lost trailing characters in the note and amount fields (`123456` showed `1.234`). Not yet known whether the tool or the app drops them.
+
+## One entry to reports — 2026-12-01 (not released)
+
+- Removed the "Báo cáo" row from the account menu; it opened the same screen as the report tab. "Xem báo cáo" on the ledger now switches to that tab. Six UI-test steps still look for the removed row and need updating.
+
+## Wallet pickers — 2026-12-01 (not released)
+
+- Changed: screens filter by wallet with one full-width control (`MPWalletScopeSelector`), and forms choose a wallet with one field (`MPWalletField`), outlined like neighbouring inputs. On the report tab the filter moved above the period card. Bank notification review no longer uses system pickers.
+
+## BTMH gold buy price — 2026-12-01 (not released)
+
+- Fixed: the BTMH 24K buy price came from the page's chart history instead of the listed price. The parser now reads only the visible buy column and refuses the poll if the table's header, unit, column order or price format changes.
+
+## Debt entry tab and icons — 2026-12-01 (not released)
+
+- Changed: the debt tab uses the same rows as the expense and income tabs; the due date is picked from a calendar instead of typed; its save button names the debt.
+- Fixed: category icons were blank in shared form rows; in the account menu the month and bank-notification icons were tiny and the debt-book icon was missing.
+- Native unit target: 510 tests pass. UI tests were not run; saving a debt from the new tab was not exercised end to end.
+
+## Duplicate credit entries and card payments — 2026-11-27 (not released)
+
+- Fixed: repeating a credit entry or card payment created a second ledger event. The server now commits a replay receipt with the write.
+- Fixed: the app made a new key and timestamp on every press; it now keeps both until a definite answer (24 hours at most), across restarts, and says when the entry was already recorded.
+- Both server and app must be updated for the app's retries to be protected.
+
+## Offline edits and deletes, phases 0–1 — 2026-11-27 (not released)
+
+- Server: `Mutation-Contract: 2` for replay-safe, version-checked transaction, transfer, travel-link and adjustment writes; client identifiers on keyed creates; travel changes now bump the transaction version.
+- Native: those writes are queued durably when the server advertises support; screens show provisional balances; dependent changes wait behind a conflict; the owner can keep the server copy or apply theirs again. A reload requested during a running read is no longer dropped.
+- Native: full-width Overview and Transactions headers.
+
+## Native local-first and UI pass — 2026-11-26 (not released)
+
+- Fixed the main-thread stall caused by re-filtering the ledger and creating a date formatter per row on every render.
+- Screens paint the encrypted device copy before the server read; new transactions appear in the ledger while still queued; several deletes and toggles apply at once and roll back on failure. Offline durability is unchanged: only transaction and transfer creates use the outbox.
+- Redesigned `Tài sản tích lũy`; added skeleton loading, press feedback, readable chart axes, a compact cashflow summary and sync status; removed the inactive Overview search button.
+
 ## Unreleased — GitLab CI/CD preparation, 2026-11-19
 
 - Build and smoke the two MyPocket runtime images on `ci-build`. A protected

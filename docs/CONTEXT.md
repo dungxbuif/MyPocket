@@ -22,6 +22,20 @@ shared_fields:
 updated: 2026-11-17
 ---
 
+## Money Lover parity — 2026-12-02
+
+- Owner direction: Money Lover is the reference for features and UI; only MyPocket-only features may differ.
+  [Parity matrix](design/reference-survey/2026-12-01-money-lover-parity-matrix.md).
+- App-side parity (calculator keypad, tabs, periods, overview, menus, adjustment, wallet form fields) is
+  implemented locally, uncommitted, not installed on the device or released. See the changelog for limits.
+- Server parity design is approved (D1–D9 settled 2026-12-02, owner delegated), not implemented:
+  [server](work/tickets/PARITY-SERVER-20261202-DETAIL_DESIGN.md),
+  [ADR-031](decisions/ADR-031-debt-as-ledger-transaction.md).
+- MCP M0 ([design](work/tickets/PARITY-MCP-20261202-DETAIL_DESIGN.md), [contract](ai/mcp-api-parity.md)) is
+  implemented locally, uncommitted and unreleased: guidance, safe retries, ledger paging. It depends on the
+  uncommitted `Mutation-Contract: 2` work. A deployed server without it can record a retried adjustment twice;
+  production was not probed.
+
 ## GitLab CI/CD preparation — candidate, 2026-11-19
 
 The clean `homelab/mypocket` project is empty. The local `main` candidate

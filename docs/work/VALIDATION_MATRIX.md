@@ -6323,3 +6323,61 @@ Jar suggestions: instead of the owner's real notes, a fixed labelled SYNTHETIC s
 (32 Vietnamese notes over 6 jars: repeats with other amounts, accent-less variants, hashtags, new/one-off/ambiguous/retired/empty notes).
 Result: 23 proposals, 0 wrong, 23/23 answerable rows covered, 9/9 rows without evidence left to the user. This shows the rules behave as
 designed; it does not measure the live model on never-seen notes or the owner's real data.
+
+## Physical production install — 2026-11-26
+
+| Proof | Result |
+| --- | --- |
+| Source | Local `main` at `a55c8dfc8622edcf1e1d654a4214539d8e3bd0dc`; existing worktree changes were preserved. |
+| Build | Release/iphoneos for Personal Team `AU442S3MN3`, production `MP_API_BASE_URL=https://money.dungxbuif.com/api/v1`, artifact `/tmp/mypocket-prod-device-20261126/Build/Products/Release-iphoneos/MyPocketIOS.app`. Xcode 27.2 emitted three existing Swift warnings; the strict warnings-as-errors attempt failed, while the ordinary Release build completed. |
+| Artifact | `release-artifact-preflight.sh` PASS for `com.mypocket.ios`, version `1.3.0 (7)`, portrait-only, production API; `codesign --verify --deep --strict` PASS with Apple Development / Team `AU442S3MN3`. |
+| Device | `xcrun devicectl device install app` PASS on paired iPhone 15 Plus `00008120-001C28C02131A01E`; after owner trust/Developer Mode confirmation, `device process launch --terminate-existing com.mypocket.ios` PASS and process `MyPocketIOS` was present. |
+| Production | Read-only `GET https://money.dungxbuif.com/api/v1/health` returned `{status: ok}`. No production mutation was made during installation verification. |
+
+## Native local-first and UI pass — 2026-11-26
+
+- `MyPocketIOSTests` on iPhone 16 simulator (iOS 18.5): 496 tests, 0 failures.
+- Simulator against the disposable local API with the process frozen (SIGSTOP): portfolio painted from the device copy; a new expense appeared in the ledger as syncing; an earlier queued expense synced after resume.
+- CPU after launch with the rich sample ledger: about 98% sustained before, 0% idle after.
+- Not run: UI tests (portfolio and outbox flows need updates for the new layout), physical device, dark mode, accessibility sizes. `check-base-components.sh` needs `rg`; the same rules run with grep report only pre-existing hits in `MoreView.swift`.
+
+## LOCAL-FIRST-WRITES-20261127 phases 0–1
+
+505 native unit tests and the backend suites passed; simulator end-to-end proved
+offline delete and edit across app termination (exactly once) and version
+conflict resolution. Gaps and exact scope: section 13 of
+[the design](tickets/LOCAL-FIRST-WRITES-20261127-DETAIL_DESIGN.md).
+
+## Credit replay protection — 2026-11-27
+
+Before the fix, eight concurrent payments with one key wrote eight payments (16
+rows); after it, one. Backend HTTP (with `-race`), repository batches and other
+packages passed; 509 native unit tests passed. Simulator end-to-end with a local
+proxy that dropped the first committed response: app restart and re-entry sent
+the same key and body, received 200, and the ledger kept one payment (two rows).
+Credit entry was covered by server tests, not by the simulator run. Not run: UI
+tests, physical device. Existing production data was not checked for duplicates.
+
+### Production data check — 2026-11-27 (read-only, owner approved)
+
+Live `mypocket` database (schema 58 clean), inside `READ ONLY` transactions: no
+credit wallet, no row with `credit_kind` or `credit_payment_id`, no `credit.*`
+receipt, among 221 transactions created from 2026-10-05. No duplicate card entry
+or payment exists in current data. Deleted rows, backups and earlier data were
+not examined. Nothing was modified.
+
+## MCP M0 — 2026-12-02 (working tree, disposable database)
+
+| Claim | Proof |
+| --- | --- |
+| A repeated adjustment, edit or delete with one key writes once; keyless and conflicting-key calls are refused | `TestMCPWriteRepeatedCallsWithOneKeyWriteOnce` |
+| Transfer pair create/update/delete replays across MCP and REST under the contract | `TestMCPWriteTransferPairAtomicityAndReplay` |
+| Keyed creates do not duplicate | `TestMCPWriteDurableCreateReceiptsReplayRESTResults`, `TestMCPWriteAdvertisedCreateReceiptsDoNotDuplicate` |
+| Every tool is documented, annotated and ends with its REST route; guidance names only real tools; resources are readable | `TestMCPAgentContract*`, `TestMCPMachineCatalogDocsPublishEveryRouteAndSchema` |
+| Ledger paging | `TestTransactionPage*` in `transaction_list_page_test.go` |
+
+`go vet ./...` passed. Full `go test ./... -p 1` with PostgreSQL and Redis: two
+test groups fail, as before the change (budget series list, advisor async
+revocation). Not proven: MCP replay for travel link, budget series, portfolio
+correction, advisor reset and notification import; real agent behaviour; staging;
+production.
