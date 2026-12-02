@@ -3,6 +3,13 @@ import Foundation
 protocol OfflineSyncAPI: Sendable {
     func syncCapabilities(ownerID: String?) async throws -> OfflineSyncCapabilitiesModel
     func applyOutbox(_ mutation: OutboxMutation) async throws -> [String]
+    func applyOutboxReceipt(_ mutation: OutboxMutation) async throws -> OutboxReceipt
+}
+
+extension OfflineSyncAPI {
+    func applyOutboxReceipt(_ mutation: OutboxMutation) async throws -> OutboxReceipt {
+        OutboxReceipt(resourceIDs: try await applyOutbox(mutation))
+    }
 }
 
 extension FinanceAPI: OfflineSyncAPI {}
@@ -17,6 +24,8 @@ actor SyncEngine {
     private let now: @Sendable () -> Date
     private let jitter: @Sendable () -> Double
     private let invalidate: @Sendable (String, [String]) async -> Void
+    private var onCapabilities: (@Sendable (OfflineSyncCapabilitiesModel) async -> Void)?
+    func observeCapabilities(_ observer: @escaping @Sendable (OfflineSyncCapabilitiesModel) async -> Void) { onCapabilities = observer }
     private var generation: UInt64 = 0
     private var suspended = false
     private var active: (owner: String, generation: UInt64, task: Task<SyncDrainResult, Error>)?
@@ -88,22 +97,26 @@ actor SyncEngine {
             }
             return .unsupported
         }
+        await onCapabilities?(capabilities)
         while current(run) {
             guard try await requireOwner(accountID) else { return .blockedAuth }
             let items = try await store.items(accountID: accountID)
             guard current(run) else { return .stopped }
-            guard let next = items.first(where: { [.pending, .sending, .retryWait, .blockedAuth].contains($0.state) }) else { return .drained }
+            guard let position = OutboxRules.nextEligible(items) else { return .drained }
+            let next = items[position]
             if next.state == .blockedAuth { return .blockedAuth }
-            guard capabilities.supports(operation: next.payload.operation) else { return .unsupported }
+            guard capabilities.supports(operation: next.payload.operation),
+                  !next.payload.usesClientIDs || capabilities.clientIDs == true else { return .unsupported }
             guard let mutation = try await store.leaseNext(accountID: accountID, now: now()), let leaseID = mutation.leaseID else { return .waiting }
             guard current(run) else { return .stopped }
             // Another process/store may have advanced FIFO between inspection and lease.
             guard capabilities.supports(operation: mutation.payload.operation) else { throw OutboxStoreError.invalidPayload }
             do {
-                let ids = try await api.applyOutbox(mutation)
+                let receipt = try await api.applyOutboxReceipt(mutation)
+                let ids = receipt.resourceIDs
                 guard current(run) else { return .stopped }
                 guard try await requireOwner(accountID) else { return .blockedAuth }
-                try await store.markOutcome(accountID: accountID, id: mutation.id, leaseID: leaseID, outcome: .applied(resourceIDs: ids))
+                try await store.markOutcome(accountID: accountID, id: mutation.id, leaseID: leaseID, outcome: .applied(resourceIDs: ids), versions: receipt.versions)
                 guard current(run), owner() == accountID else { return .stopped }
                 await invalidate(accountID, ids)
             } catch {

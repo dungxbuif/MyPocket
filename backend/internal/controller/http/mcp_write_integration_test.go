@@ -209,7 +209,7 @@ func TestMCPWriteTransferPairAtomicityAndReplay(t *testing.T) {
 		t.Fatalf("invalid transfer left partial rows: count=%d err=%v", count, err)
 	}
 	transferID := *pair[0].TransferID
-	updateArgs := map[string]any{"transfer_id": transferID, "amount": 800, "occurred_at": "2026-10-20T03:00:00Z"}
+	updateArgs := map[string]any{"transfer_id": transferID, "amount": 800, "occurred_at": "2026-10-20T03:00:00Z", "note": nil, "expected_version": max(pair[0].Version, pair[1].Version)}
 	result, missingKey := mcpParityCall(t, session, "transactions.transfer.update", updateArgs, "")
 	requireMCPParityStatus(t, result, missingKey, 400)
 	updateKey := uuid.NewString()
@@ -218,12 +218,14 @@ func TestMCPWriteTransferPairAtomicityAndReplay(t *testing.T) {
 	result, updateReplay := mcpParityCall(t, session, "transactions.transfer.update", updateArgs, updateKey)
 	requireMCPParityStatus(t, result, updateReplay, 200)
 	requireMCPParityEqualReadback(t, updated.Body, updateReplay.Body)
-	restUpdateReplay := f.rest(t, "PATCH", "/api/v1/transactions/transfer/"+transferID, updateArgs, f.jwt, updateKey)
-	if restUpdateReplay.Code != 200 || restUpdateReplay.Header().Get("Idempotent-Replayed") != "true" {
+	// A REST retry of an MCP write must declare the same contract to find its receipt.
+	contract := map[string]string{mutationContractHeader: mutationContractVersion}
+	restUpdateReplay := f.restWithHeaders(t, "PATCH", "/api/v1/transactions/transfer/"+transferID, map[string]any{"amount": 800, "occurred_at": "2026-10-20T03:00:00Z", "note": nil, "expected_version": max(pair[0].Version, pair[1].Version)}, f.jwt, updateKey, contract)
+	if restUpdateReplay.Code != 200 || !bytes.Contains(restUpdateReplay.Body.Bytes(), []byte(`"replayed":true`)) {
 		t.Fatalf("REST transfer update replay=%d %s", restUpdateReplay.Code, restUpdateReplay.Body.String())
 	}
 	requireMCPParityEqualReadback(t, updated.Body, restUpdateReplay.Body.Bytes())
-	changedUpdate := map[string]any{"transfer_id": transferID, "amount": 900, "occurred_at": "2026-10-20T03:00:00Z"}
+	changedUpdate := map[string]any{"transfer_id": transferID, "amount": 900, "occurred_at": "2026-10-20T03:00:00Z", "note": nil, "expected_version": max(pair[0].Version, pair[1].Version)}
 	result, updateConflict := mcpParityCall(t, session, "transactions.transfer.update", changedUpdate, updateKey)
 	requireMCPParityStatus(t, result, updateConflict, 409)
 	var stored []entity.Transaction
@@ -236,16 +238,18 @@ func TestMCPWriteTransferPairAtomicityAndReplay(t *testing.T) {
 		}
 	}
 	deleteKey := uuid.NewString()
-	result, deleted := mcpParityCall(t, session, "transactions.transfer.delete", map[string]any{"transfer_id": transferID}, deleteKey)
-	requireMCPParityStatus(t, result, deleted, 204)
-	result, deleteReplay := mcpParityCall(t, session, "transactions.transfer.delete", map[string]any{"transfer_id": transferID}, deleteKey)
-	requireMCPParityStatus(t, result, deleteReplay, 204)
-	restDeleteReplay := f.rest(t, "DELETE", "/api/v1/transactions/transfer/"+transferID, nil, f.jwt, deleteKey)
-	if restDeleteReplay.Code != 204 || restDeleteReplay.Header().Get("Idempotent-Replayed") != "true" {
+	// The edit moved both legs to the next version.
+	deleteArgs := map[string]any{"transfer_id": transferID, "expected_version": max(pair[0].Version, pair[1].Version) + 1}
+	result, deleted := mcpParityCall(t, session, "transactions.transfer.delete", deleteArgs, deleteKey)
+	requireMCPParityStatus(t, result, deleted, 200)
+	result, deleteReplay := mcpParityCall(t, session, "transactions.transfer.delete", deleteArgs, deleteKey)
+	requireMCPParityStatus(t, result, deleteReplay, 200)
+	restDeleteReplay := f.restWithHeaders(t, "DELETE", "/api/v1/transactions/transfer/"+transferID, map[string]any{"expected_version": deleteArgs["expected_version"]}, f.jwt, deleteKey, contract)
+	if restDeleteReplay.Code != 200 || !bytes.Contains(restDeleteReplay.Body.Bytes(), []byte(`"replayed":true`)) {
 		t.Fatalf("REST transfer delete replay=%d %s", restDeleteReplay.Code, restDeleteReplay.Body.String())
 	}
 	// Delete has no body; changing the transfer ID changes its canonical hash.
-	result, deleteConflict := mcpParityCall(t, session, "transactions.transfer.delete", map[string]any{"transfer_id": uuid.NewString()}, deleteKey)
+	result, deleteConflict := mcpParityCall(t, session, "transactions.transfer.delete", map[string]any{"transfer_id": uuid.NewString(), "expected_version": 2}, deleteKey)
 	requireMCPParityStatus(t, result, deleteConflict, 409)
 	if err := f.db.Model(&entity.Transaction{}).Where("owner_id = ? AND transfer_id = ?", f.owner, transferID).Count(&count).Error; err != nil || count != 0 {
 		t.Fatal("transfer delete left a half pair")
@@ -263,16 +267,16 @@ func TestMCPWriteStaleTransactionCASDoesNotMutate(t *testing.T) {
 	}
 	args := f.transactionArgs(200)
 	delete(args, "auto_link_travel")
-	args["id"], args["expected_version"] = row.ID, int64(1)
-	result, updated := mcpParityCall(t, session, "transactions.update", args, "")
+	args["id"], args["expected_version"], args["note"], args["jar_id"] = row.ID, int64(1), nil, nil
+	result, updated := mcpParityCall(t, session, "transactions.update", args, uuid.NewString())
 	requireMCPParityStatus(t, result, updated, 200)
 	if got := mcpParityData[entity.Transaction](t, updated); got.Amount != 200 || got.Version != 2 {
 		t.Fatalf("CAS result=%+v", got)
 	}
 	args["amount"] = int64(300)
-	result, stale := mcpParityCall(t, session, "transactions.update", args, "")
+	result, stale := mcpParityCall(t, session, "transactions.update", args, uuid.NewString())
 	requireMCPParityStatus(t, result, stale, 409)
-	result, staleDelete := mcpParityCall(t, session, "transactions.delete", map[string]any{"id": row.ID, "expected_version": 1}, "")
+	result, staleDelete := mcpParityCall(t, session, "transactions.delete", map[string]any{"id": row.ID, "expected_version": 1}, uuid.NewString())
 	requireMCPParityStatus(t, result, staleDelete, 409)
 	var stored entity.Transaction
 	if err := f.db.First(&stored, "id = ? AND owner_id = ?", row.ID, f.owner).Error; err != nil || stored.Amount != 200 || stored.Version != 2 {
@@ -287,8 +291,11 @@ func TestMCPWriteStaleTransactionCASDoesNotMutate(t *testing.T) {
 func TestMCPWriteAdjustmentAndBulkDeleteUseCanonicalLedger(t *testing.T) {
 	f := newMCPParityFixture(t)
 	session := f.session(t, f.key.Secret)
-	result, adjustment := mcpParityCall(t, session, "transactions.adjustment", map[string]any{"wallet_id": f.wallet, "amount": 250, "direction": "increase", "occurred_at": "2026-10-20T03:00:00Z"}, "")
-	requireMCPParityStatus(t, result, adjustment, 201)
+	result, adjustment := mcpParityCall(t, session, "transactions.adjustment", map[string]any{"wallet_id": f.wallet, "amount": 250, "direction": "increase", "occurred_at": "2026-10-20T03:00:00Z"}, uuid.NewString())
+	requireMCPParityStatus(t, result, adjustment, adjustment.Status)
+	if adjustment.Status < 200 || adjustment.Status > 201 {
+		t.Fatalf("adjustment status=%d", adjustment.Status)
+	}
 	adjusted := mcpParityData[entity.Transaction](t, adjustment)
 	if adjusted.Type != "adjustment" || adjusted.Amount != 250 || adjusted.IncludedInReports {
 		t.Fatalf("adjustment=%+v", adjusted)
@@ -357,5 +364,79 @@ func TestMCPWriteCreditEntryAndPaymentPreserveLinkedLedger(t *testing.T) {
 		if !bytes.Contains(response.Body, []byte(id)) || rest.Code != 200 || !bytes.Contains(rest.Body.Bytes(), []byte(id)) {
 			t.Fatalf("credit ledger %s missing from MCP/REST readback", id)
 		}
+	}
+}
+
+func TestMCPWriteRepeatedCallsWithOneKeyWriteOnce(t *testing.T) {
+	f := newMCPParityFixture(t)
+	session := f.session(t, f.key.Secret)
+	count := func(kind string) int64 {
+		var n int64
+		if err := f.db.Model(&entity.Transaction{}).Where("owner_id = ? AND type = ?", f.owner, kind).Count(&n).Error; err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	// Key as a tool argument, the form every host can send.
+	adjust := map[string]any{"wallet_id": f.wallet, "amount": 250, "direction": "increase", "occurred_at": "2026-10-20T03:00:00Z", "idempotency_key": uuid.NewString()}
+	result, first := mcpParityCall(t, session, "transactions.adjustment", adjust, "")
+	if result.IsError {
+		t.Fatalf("adjustment failed: %d %s", first.Status, first.Body)
+	}
+	result, again := mcpParityCall(t, session, "transactions.adjustment", adjust, "")
+	requireMCPParityStatus(t, result, again, 200)
+	requireMCPParityEqualReadback(t, first.Body, again.Body)
+	if got := count("adjustment"); got != 1 {
+		t.Fatalf("a retried adjustment was recorded %d times", got)
+	}
+	changed := map[string]any{"wallet_id": f.wallet, "amount": 999, "direction": "increase", "occurred_at": "2026-10-20T03:00:00Z", "idempotency_key": adjust["idempotency_key"]}
+	result, conflict := mcpParityCall(t, session, "transactions.adjustment", changed, "")
+	requireMCPParityStatus(t, result, conflict, 409)
+
+	// Clients that already send the key as metadata keep working.
+	metaKey := uuid.NewString()
+	legacy := map[string]any{"wallet_id": f.wallet, "amount": 10, "direction": "decrease", "occurred_at": "2026-10-20T03:00:00Z"}
+	for range 2 {
+		if result, response := mcpParityCall(t, session, "transactions.adjustment", legacy, metaKey); result.IsError {
+			t.Fatalf("metadata key call failed: %d %s", response.Status, response.Body)
+		}
+	}
+	if got := count("adjustment"); got != 2 {
+		t.Fatalf("adjustments=%d want=2", got)
+	}
+	disagreeing := map[string]any{"wallet_id": f.wallet, "amount": 10, "direction": "decrease", "idempotency_key": "one-key"}
+	result, rejected := mcpParityCall(t, session, "transactions.adjustment", disagreeing, "another-key")
+	requireMCPParityStatus(t, result, rejected, 400)
+
+	// Without any key the adapter refuses instead of writing unprotected.
+	result, keyless := mcpParityCall(t, session, "transactions.adjustment", legacy, "")
+	requireMCPParityStatus(t, result, keyless, 400)
+	if got := count("adjustment"); got != 2 {
+		t.Fatalf("a refused call wrote a row: %d", got)
+	}
+
+	// Edit and delete replay under the same contract.
+	result, created := mcpParityCall(t, session, "transactions.create", f.transactionArgs(100), uuid.NewString())
+	requireMCPParityStatus(t, result, created, 201)
+	row := mcpParityData[entity.Transaction](t, created)
+	edit := f.transactionArgs(150)
+	delete(edit, "auto_link_travel")
+	edit["id"], edit["expected_version"], edit["note"], edit["jar_id"], edit["idempotency_key"] = row.ID, row.Version, "tea", nil, uuid.NewString()
+	for range 2 {
+		result, response := mcpParityCall(t, session, "transactions.update", edit, "")
+		requireMCPParityStatus(t, result, response, 200)
+	}
+	var stored entity.Transaction
+	if err := f.db.First(&stored, "id = ?", row.ID).Error; err != nil || stored.Version != row.Version+1 || stored.Amount != 150 {
+		t.Fatalf("a retried edit applied twice: %+v %v", stored, err)
+	}
+	remove := map[string]any{"id": row.ID, "expected_version": stored.Version, "idempotency_key": uuid.NewString()}
+	for range 2 {
+		result, response := mcpParityCall(t, session, "transactions.delete", remove, "")
+		requireMCPParityStatus(t, result, response, 200)
+	}
+	if got := count("expense"); got != 0 {
+		t.Fatalf("expense rows left=%d", got)
 	}
 }

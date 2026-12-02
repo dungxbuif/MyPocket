@@ -651,19 +651,39 @@ type jarProposalTool struct{}
 
 func (t *jarProposalTool) Name() string { return "propose_create_jar" }
 func (t *jarProposalTool) Definition() ToolDefinition {
-	return readDefinition(t.Name(), "Prepare a jar allocation for one explicitly selected month for review and confirmation. Ask which month if missing; never infer a month from 'every month'. This does not schedule transfers or allocate all future months. Never create it directly or use this tool to edit a pending card.", map[string]any{
+	return readDefinition(t.Name(), "Prepare a jar allocation for review and confirmation. Omit month to use the current month in the account timezone, including for 'mỗi tháng'; later months start from this configuration. The card shows the month. This does not schedule transfers. Never create it directly or use this tool to edit a pending card.", map[string]any{
 		"month":              monthSchema(),
 		"name":               map[string]any{"type": "string", "minLength": 1, "maxLength": 100},
 		"allocation_mode":    map[string]any{"type": "string", "enum": []string{entity.JarAllocationNone, entity.JarAllocationFixed, entity.JarAllocationPercent}},
 		"allocation_amount":  map[string]any{"type": "integer", "minimum": 1},
 		"allocation_percent": map[string]any{"type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01},
-	}, []string{"month", "name", "allocation_mode"})
+	}, []string{"name", "allocation_mode"})
 }
 
-func (t *jarProposalTool) Execute(_ context.Context, _ Principal, raw json.RawMessage) (entity.FinanceResult, error) {
+// advisorNow is the clock for account-local defaults; tests replace it.
+var advisorNow = time.Now
+
+// currentAccountMonth is YYYY-MM in the owner's timezone, or "" when unknown.
+func currentAccountMonth(timezone string) string {
+	if strings.TrimSpace(timezone) == "" || timezone == "Local" {
+		return ""
+	}
+	location, err := time.LoadLocation(timezone)
+	if err != nil {
+		return ""
+	}
+	return advisorNow().In(location).Format("2006-01")
+}
+
+func (t *jarProposalTool) Execute(_ context.Context, principal Principal, raw json.RawMessage) (entity.FinanceResult, error) {
 	var args jarProposalArgs
 	if err := DecodeAdvisorToolArgs(raw, &args); err != nil {
 		return entity.FinanceResult{}, err
+	}
+	// Without a month the card is prepared for the current account month; the
+	// owner sees it on the card before confirming.
+	if strings.TrimSpace(args.Month) == "" {
+		args.Month = currentAccountMonth(principal.Timezone)
 	}
 	if err := validateJarProposal(&args.Month, &args.Name, &args.AllocationMode, args.AllocationAmount, args.AllocationPercent); err != nil {
 		return entity.FinanceResult{}, ErrAdvisorToolInvalid

@@ -19,7 +19,17 @@ type BudgetHandler struct {
 	Transactions repository.TransactionRepository
 	Users        repository.UserRepository
 	Series       repository.BudgetSeriesRepository
+	// Now is the clock used to materialize recurring periods; nil means time.Now.
+	Now func() time.Time
 }
+
+func (h *BudgetHandler) now() time.Time {
+	if h.Now != nil {
+		return h.Now()
+	}
+	return time.Now()
+}
+
 type budgetInput struct {
 	Name        string  `json:"name"`
 	LimitAmount int64   `json:"limit_amount"`
@@ -43,7 +53,7 @@ func (h *BudgetHandler) ListBudgets(c *gin.Context) {
 		transactionUnauthorized(c)
 		return
 	}
-	now := time.Now()
+	now := h.now()
 	if h.Series != nil {
 		if _, err := h.Series.Ensure(owner, now); err != nil {
 			budgetFailure(c, err)

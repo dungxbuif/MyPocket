@@ -56,10 +56,16 @@ type transactionInput struct {
 	IncludedInReports *bool   `json:"included_in_reports"`
 	TravelEventID     *string `json:"travel_event_id"`
 	ExpectedVersion   *int64  `json:"expected_version,omitempty"`
+	// Optional details (S1). Omitted means unchanged on edit; null clears.
+	With          json.RawMessage `json:"with,omitempty" swaggertype:"array,string"`
+	LocationLabel json.RawMessage `json:"location_label,omitempty" swaggertype:"string"`
+	RemindAt      json.RawMessage `json:"remind_at,omitempty" swaggertype:"string" format:"date-time"`
 }
 
 type transactionCreateInput struct {
 	transactionInput
+	// ID lets an offline client reference the row before it syncs; requires Idempotency-Key.
+	ID *string `json:"id,omitempty"`
 	// False freezes explicit no-trip/selected-trip intent; omitted keeps online defaults.
 	AutoLinkTravel *bool `json:"auto_link_travel,omitempty"`
 }
@@ -73,6 +79,9 @@ func NewTransactionHandler(transactions transactionrepo.TransactionRepository, w
 }
 
 type transferInput struct {
+	TransferID          *string `json:"transfer_id,omitempty"`
+	SourceID            *string `json:"source_id,omitempty"`
+	DestinationID       *string `json:"destination_id,omitempty"`
 	SourceWalletID      string  `json:"source_wallet_id"`
 	DestinationWalletID string  `json:"destination_wallet_id"`
 	Amount              int64   `json:"amount"`
@@ -87,6 +96,7 @@ type transferUpdateInput struct {
 }
 
 type adjustmentInput struct {
+	ID         *string `json:"id,omitempty"`
 	WalletID   string  `json:"wallet_id"`
 	Amount     int64   `json:"amount"`
 	Direction  string  `json:"direction"`
@@ -193,9 +203,20 @@ func (h *TransactionHandler) CreateTransfer(c *gin.Context) {
 		Fail(c, http.StatusInternalServerError, Problem{Code: problemCodeTransactionSaveFailed, Title: problemTitleInternalServer, Detail: "thiếu nhóm hệ thống cho chuyển ví"})
 		return
 	}
-	transferID := uuid.NewString()
-	source := &entity.Transaction{ID: uuid.NewString(), OwnerID: owner, WalletID: sourceWallet.ID, CategoryID: &sourceCategoryID, Type: entity.TransactionTypeExpense, Amount: input.Amount, OccurredAt: occurredAt, Note: normalizeOptional(input.Note), IncludedInReports: false, TransferID: &transferID}
-	destination := &entity.Transaction{ID: uuid.NewString(), OwnerID: owner, WalletID: destinationWallet.ID, CategoryID: &destinationCategoryID, Type: entity.TransactionTypeIncome, Amount: input.Amount, OccurredAt: occurredAt, Note: normalizeOptional(input.Note), IncludedInReports: false, TransferID: &transferID}
+	transferID, transferOK := clientID(c, input.TransferID, receipt != nil)
+	if !transferOK {
+		return
+	}
+	sourceID, sourceOK := clientID(c, input.SourceID, receipt != nil)
+	if !sourceOK {
+		return
+	}
+	destinationID, destinationOK := clientID(c, input.DestinationID, receipt != nil)
+	if !destinationOK {
+		return
+	}
+	source := &entity.Transaction{ID: sourceID, OwnerID: owner, WalletID: sourceWallet.ID, CategoryID: &sourceCategoryID, Type: entity.TransactionTypeExpense, Amount: input.Amount, OccurredAt: occurredAt, Note: normalizeOptional(input.Note), IncludedInReports: false, TransferID: &transferID}
+	destination := &entity.Transaction{ID: destinationID, OwnerID: owner, WalletID: destinationWallet.ID, CategoryID: &destinationCategoryID, Type: entity.TransactionTypeIncome, Amount: input.Amount, OccurredAt: occurredAt, Note: normalizeOptional(input.Note), IncludedInReports: false, TransferID: &transferID}
 	var rows []entity.Transaction
 	var replayed bool
 	var createErr error
@@ -240,6 +261,10 @@ func (h *TransactionHandler) UpdateTransfer(c *gin.Context) {
 	owner, ok := transactionOwner(c)
 	if !ok {
 		transactionUnauthorized(c)
+		return
+	}
+	if usesMutationContract(c) {
+		h.updateTransferVersioned(c, owner)
 		return
 	}
 	if h.Transfers == nil {
@@ -319,6 +344,10 @@ func (h *TransactionHandler) DeleteTransfer(c *gin.Context) {
 		transactionUnauthorized(c)
 		return
 	}
+	if usesMutationContract(c) {
+		h.deleteTransferVersioned(c, owner)
+		return
+	}
 	if h.Transfers == nil {
 		Fail(c, http.StatusNotImplemented, Problem{Code: problemCodeTransactionSaveFailed, Title: problemTitleInternalServer, Detail: "luồng chuyển ví chưa được cấu hình"})
 		return
@@ -365,6 +394,13 @@ func (h *TransactionHandler) DeleteTransfer(c *gin.Context) {
 // @Param jar_id query string false "Jar UUID or unassigned"
 // @Success 200 {array} entity.Transaction
 // @Failure 401 {object} Problem
+// @Param from query string false "Inclusive RFC3339 lower bound"
+// @Param to query string false "Exclusive RFC3339 upper bound"
+// @Param wallet_id query string false "Wallet filter"
+// @Param category_id query string false "Category filter"
+// @Param type query string false "income, expense or adjustment"
+// @Param limit query int false "Page size 1-500; without paging or filter parameters the whole ledger is returned"
+// @Param cursor query string false "meta.next_cursor of the previous page, with the same filters"
 // @Router /api/v1/transactions [get]
 func (h *TransactionHandler) ListTransactions(c *gin.Context) {
 	owner, ok := transactionOwner(c)
@@ -379,12 +415,22 @@ func (h *TransactionHandler) ListTransactions(c *gin.Context) {
 			return
 		}
 	}
+	page, pageErr := parseTransactionPage(c.Request.URL.Query(), jarFilter)
+	if pageErr != nil {
+		transactionBadRequest(c, "Bộ lọc, giới hạn hoặc con trỏ trang không hợp lệ.")
+		return
+	}
 	transactions, err := h.Transactions.List(owner)
 	if err != nil {
 		Fail(c, http.StatusInternalServerError, Problem{Code: problemCodeTransactionLoadFailed, Title: problemTitleInternalServer, Detail: transactionLoadMessage})
 		return
 	}
-	OK(c, filterTransactionsByJar(transactions, jarFilter))
+	if page == nil {
+		OK(c, filterTransactionsByJar(transactions, jarFilter))
+		return
+	}
+	rows, meta := page.apply(filterTransactionsByJar(transactions, jarFilter))
+	OKWithMeta(c, rows, meta)
 }
 
 // filterTransactionsByJar keeps the list unchanged without a filter. `unassigned` selects ordinary
@@ -446,6 +492,10 @@ func (h *TransactionHandler) CreateTransaction(c *gin.Context) {
 	if !valid {
 		return
 	}
+	details, valid := bindTransactionDetails(c, input)
+	if !valid {
+		return
+	}
 	included := true
 	if input.IncludedInReports != nil {
 		included = *input.IncludedInReports
@@ -464,7 +514,12 @@ func (h *TransactionHandler) CreateTransaction(c *gin.Context) {
 			autoSelectedTravel = true
 		}
 	}
-	transaction := &entity.Transaction{ID: uuid.NewString(), OwnerID: owner, WalletID: input.WalletID, CategoryID: input.CategoryID, JarID: input.JarID, Type: input.Type, Amount: input.Amount, OccurredAt: occurredAt, Note: normalizeOptional(input.Note), IncludedInReports: included, TravelEventID: travelEventID, AutoLinkTravel: &autoLinkTravel, TravelEventAutoSelected: autoSelectedTravel}
+	transactionID, idOK := clientID(c, rawInput.ID, receipt != nil)
+	if !idOK {
+		return
+	}
+	transaction := &entity.Transaction{ID: transactionID, OwnerID: owner, WalletID: input.WalletID, CategoryID: input.CategoryID, JarID: input.JarID, Type: input.Type, Amount: input.Amount, OccurredAt: occurredAt, Note: normalizeOptional(input.Note), IncludedInReports: included, TravelEventID: travelEventID, AutoLinkTravel: &autoLinkTravel, TravelEventAutoSelected: autoSelectedTravel}
+	details.applyToNew(transaction)
 	var replayed bool
 	var createErr error
 	if receipt != nil {
@@ -474,6 +529,10 @@ func (h *TransactionHandler) CreateTransaction(c *gin.Context) {
 	}
 	if err := createErr; err != nil {
 		if createReceiptFailure(c, err) {
+			return
+		}
+		if isDuplicateID(err) {
+			clientIDConflict(c)
 			return
 		}
 		if errors.Is(err, transactionrepo.ErrCategoryInactive) {
@@ -525,6 +584,15 @@ func (h *TransactionHandler) CreateAdjustment(c *gin.Context) {
 		Fail(c, http.StatusBadRequest, Problem{Code: problemCodeBadRequest, Title: problemTitleBadRequest, Detail: problemDetailInvalidJSON})
 		return
 	}
+	var mutation *versionedMutation
+	if usesMutationContract(c) {
+		// A repeated request is answered before the wallet is looked up again.
+		started, proceed := h.beginMutation(c, owner, operationAdjustmentCreate, "", input)
+		if !proceed {
+			return
+		}
+		mutation = started
+	}
 	input.WalletID, input.Direction = strings.TrimSpace(input.WalletID), strings.TrimSpace(input.Direction)
 	if input.Amount <= 0 || input.Amount > entity.MaxSafeMoneyAmount {
 		transactionBadRequest(c, transactionAmountMessage)
@@ -553,7 +621,24 @@ func (h *TransactionHandler) CreateAdjustment(c *gin.Context) {
 		occurredAt = parsed.UTC()
 	}
 	direction := input.Direction
-	transaction := &entity.Transaction{ID: uuid.NewString(), OwnerID: owner, WalletID: wallet.ID, Type: entity.TransactionTypeAdjustment, Amount: input.Amount, AdjustmentDirection: &direction, OccurredAt: occurredAt, Note: normalizeOptional(input.Note), IncludedInReports: false}
+	if !usesMutationContract(c) && input.ID != nil {
+		transactionBadRequest(c, "Mã định danh phải là UUID và đi kèm Idempotency-Key.")
+		return
+	}
+	adjustmentID, idOK := clientID(c, input.ID, usesMutationContract(c))
+	if !idOK {
+		return
+	}
+	transaction := &entity.Transaction{ID: adjustmentID, OwnerID: owner, WalletID: wallet.ID, Type: entity.TransactionTypeAdjustment, Amount: input.Amount, AdjustmentDirection: &direction, OccurredAt: occurredAt, Note: normalizeOptional(input.Note), IncludedInReports: false}
+	if mutation != nil {
+		mutation.apply(c, func(writer transactionrepo.VersionedWriter) (mutationOutcome, error) {
+			if err := writer.CreateAdjustment(transaction); err != nil {
+				return mutationOutcome{}, err
+			}
+			return transactionOutcome(transaction, *transaction), nil
+		})
+		return
+	}
 	if err := h.Transactions.CreateAdjustment(transaction); err != nil {
 		if errors.Is(err, transactionrepo.ErrAdjustmentInvalid) || errors.Is(err, transactionrepo.ErrAdjustmentWalletInvalid) {
 			transactionBadRequest(c, "Điều chỉnh số dư không hợp lệ.")
@@ -646,6 +731,10 @@ func (h *TransactionHandler) UpdateTransaction(c *gin.Context) {
 		transactionUnauthorized(c)
 		return
 	}
+	if usesMutationContract(c) {
+		h.updateVersioned(c, owner)
+		return
+	}
 	existing, err := h.Transactions.Find(owner, c.Param("id"))
 	if err != nil {
 		Fail(c, http.StatusNotFound, Problem{Code: problemCodeTransactionNotFound, Title: problemTitleNotFound, Detail: transactionNotFoundMessage})
@@ -667,10 +756,12 @@ func (h *TransactionHandler) UpdateTransaction(c *gin.Context) {
 	if !valid {
 		return
 	}
-	updates := map[string]any{"wallet_id": input.WalletID, "category_id": input.CategoryID, "jar_id": input.JarID, "type": input.Type, "amount": input.Amount, "occurred_at": occurredAt, "note": normalizeOptional(input.Note)}
-	if input.IncludedInReports != nil {
-		updates["included_in_reports"] = *input.IncludedInReports
+	details, valid := bindTransactionDetails(c, input)
+	if !valid {
+		return
 	}
+	updates := transactionUpdates(input, occurredAt)
+	details.applyToUpdates(updates)
 	expectedVersion := maxTransactionVersion(existing.Version)
 	if input.ExpectedVersion != nil {
 		expectedVersion = *input.ExpectedVersion
@@ -729,6 +820,10 @@ func (h *TransactionHandler) DeleteTransaction(c *gin.Context) {
 	owner, ok := transactionOwner(c)
 	if !ok {
 		transactionUnauthorized(c)
+		return
+	}
+	if usesMutationContract(c) {
+		h.deleteVersioned(c, owner)
 		return
 	}
 	if existing, err := h.Transactions.Find(owner, c.Param("id")); err == nil && existing != nil {
@@ -801,6 +896,10 @@ func (h *TransactionHandler) UpdateTransactionTravel(c *gin.Context) {
 	owner, ok := transactionOwner(c)
 	if !ok {
 		transactionUnauthorized(c)
+		return
+	}
+	if usesMutationContract(c) {
+		h.travelVersioned(c, owner)
 		return
 	}
 	if h.Travel == nil {

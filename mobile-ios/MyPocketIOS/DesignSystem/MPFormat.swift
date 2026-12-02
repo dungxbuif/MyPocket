@@ -149,6 +149,15 @@ enum MPFormat {
         return (value > 0 ? "+" : "−") + money(abs(value))
     }
 
+    /// Chart axis labels: "30 tr", "1,5 tỷ", "500 k" instead of "3,0E7".
+    static func axisAmount(_ value: Double) -> String {
+        let magnitude = abs(value)
+        let (divisor, suffix): (Double, String) = magnitude >= 1e9 ? (1e9, " tỷ") : magnitude >= 1e6 ? (1e6, " tr") : magnitude >= 1e3 ? (1e3, " k") : (1, "")
+        var text = String(format: "%.1f", value / divisor)
+        if text.hasSuffix(".0") { text.removeLast(2) }
+        return text.replacingOccurrences(of: ".", with: ",") + suffix
+    }
+
     static func signedMoney(_ value: Int64, masked: Bool) -> String {
         masked ? maskedValue : signedMoney(value)
     }
@@ -202,13 +211,34 @@ enum MPFormat {
         return formatter.string(from: value)
     }
 
+    // Building a formatter costs far more than using one, and ledger rows are parsed on
+    // every render. The formatters are configured once and each timestamp is parsed once.
+    // Thread-safe Foundation types, configured once and never mutated afterwards.
+    nonisolated(unsafe) private static let fractionalInstant: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    nonisolated(unsafe) private static let wholeSecondInstant: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+
+    nonisolated(unsafe) private static let parsedInstants: NSCache<NSString, NSDate> = {
+        let cache = NSCache<NSString, NSDate>()
+        cache.countLimit = 20_000
+        return cache
+    }()
+
     static func parseInstant(_ raw: String?) -> Date? {
         guard let raw, !raw.isEmpty else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let standard = ISO8601DateFormatter()
-        standard.formatOptions = [.withInternetDateTime]
-        return fractional.date(from: raw) ?? standard.date(from: raw) ?? calendarDate.date(from: raw)
+        let key = raw as NSString
+        if let known = parsedInstants.object(forKey: key) { return known as Date }
+        guard let date = fractionalInstant.date(from: raw) ?? wholeSecondInstant.date(from: raw) ?? calendarDate.date(from: raw) else { return nil }
+        parsedInstants.setObject(date as NSDate, forKey: key)
+        return date
     }
 
     static func instantString(_ value: Date) -> String {

@@ -35,6 +35,11 @@ type ExternalOperation struct {
 	Async           bool
 	SensitiveResult bool
 	QueryParameters []string
+	// Agent-facing metadata; see mcp_agent_contract.go.
+	Title            string
+	Class            string
+	Replay           string
+	MutationContract bool
 }
 
 type ExternalOperationCatalog struct {
@@ -182,7 +187,8 @@ func validateExternalOperation(op ExternalOperation) error {
 	}
 	if op.BodyEncoding == "empty" || op.BodyEncoding == "query" {
 		for name := range properties {
-			if !pathNames[name] && !seenQuery[name] {
+			// The idempotency argument travels as a header, never in the body or query.
+			if !pathNames[name] && !seenQuery[name] && !(name == mcpIdempotencyArgument && op.Idempotency != "none") {
 				return fmt.Errorf("argument %q has no declared encoding", name)
 			}
 		}
@@ -248,7 +254,7 @@ func validateExternalSchema(schema map[string]any, depth int) error {
 	}
 	if properties, ok := schema["properties"].(map[string]any); ok {
 		for name, value := range properties {
-			if externalOwnerSelector(name) || name == "_meta" || name == "idempotency_key" {
+			if externalOwnerSelector(name) || name == "_meta" || (name == mcpIdempotencyArgument && depth > 0) {
 				return fmt.Errorf("reserved schema property %q", name)
 			}
 			property, ok := value.(map[string]any)
@@ -348,6 +354,17 @@ func (op ExternalOperation) Encode(arguments map[string]any, meta map[string]any
 	if err := rejectExternalOwnerSelectors(meta, 0); err != nil {
 		return nil, err
 	}
+	// A client that sends the key as metadata satisfies a schema that requires the argument.
+	if metaKey, ok := meta[mcpIdempotencyArgument].(string); ok && op.Idempotency != "none" {
+		if _, given := arguments[mcpIdempotencyArgument]; !given {
+			withKey := make(map[string]any, len(arguments)+1)
+			for name, value := range arguments {
+				withKey[name] = value
+			}
+			withKey[mcpIdempotencyArgument] = metaKey
+			arguments = withKey
+		}
+	}
 	data, err := json.Marshal(arguments)
 	if err != nil {
 		return nil, fmt.Errorf("arguments must be JSON")
@@ -378,6 +395,11 @@ func (op ExternalOperation) Encode(arguments map[string]any, meta map[string]any
 			if r < 32 || r > 126 {
 				return nil, fmt.Errorf("invalid idempotency key")
 			}
+		}
+	}
+	if op.Idempotency != "none" {
+		if key, err = takeMCPIdempotencyArgument(normalized, key); err != nil {
+			return nil, err
 		}
 	}
 	path := op.PathTemplate
@@ -447,6 +469,12 @@ func (op ExternalOperation) Encode(arguments map[string]any, meta map[string]any
 	}
 	if key != "" {
 		request.Header.Set("Idempotency-Key", key)
+	}
+	if op.MutationContract {
+		if key == "" {
+			return nil, fmt.Errorf("idempotency key is required")
+		}
+		request.Header.Set(mutationContractHeader, mutationContractVersion)
 	}
 	return request, nil
 }
@@ -815,6 +843,10 @@ func externalInputSchema(t reflect.Type) map[string]any {
 			if field.PkgPath != "" || tag == "" {
 				continue
 			}
+			if field.Type == reflect.TypeFor[json.RawMessage]() {
+				properties[tag] = rawMessageSchema(field)
+				continue
+			}
 			properties[tag] = externalInputSchema(field.Type)
 		}
 		return map[string]any{"type": "object", "properties": properties, "additionalProperties": false}
@@ -831,6 +863,18 @@ func externalInputSchema(t reflect.Type) map[string]any {
 	default:
 		return map[string]any{"type": "string"}
 	}
+}
+
+// rawMessageSchema describes a field whose absence, null and value differ. Its
+// swaggertype tag is the single declaration of the accepted JSON type.
+func rawMessageSchema(field reflect.StructField) map[string]any {
+	value := map[string]any{"type": "string"}
+	if kind, item, isArray := strings.Cut(field.Tag.Get("swaggertype"), ","); isArray && kind == "array" {
+		value = map[string]any{"type": "array", "items": map[string]any{"type": item}}
+	} else if format := field.Tag.Get("format"); format != "" {
+		value["format"] = format
+	}
+	return map[string]any{"anyOf": []any{value, map[string]any{"type": "null"}}}
 }
 
 // DefaultExternalOperationCatalog is a static, complete authenticated-user
@@ -887,16 +931,16 @@ func DefaultExternalOperationCatalog() *ExternalOperationCatalog {
 	add("wallets.create", "POST", "/api/v1/wallets", walletInput{})
 	add("wallets.update", "PATCH", "/api/v1/wallets/{id}", walletInput{})
 	add("wallets.delete", "DELETE", "/api/v1/wallets/{id}", nil)
-	add("transactions.list", "GET", "/api/v1/transactions", nil, "jar_id")
+	add("transactions.list", "GET", "/api/v1/transactions", nil, "jar_id", "from", "to", "wallet_id", "category_id", "type", "limit", "cursor")
 	add("transactions.create", "POST", "/api/v1/transactions", transactionCreateInput{})
 	add("transactions.update", "PATCH", "/api/v1/transactions/{id}", transactionInput{})
 	add("transactions.delete", "DELETE", "/api/v1/transactions/{id}", transactionDeleteInput{})
 	add("transactions.adjustment", "POST", "/api/v1/transactions/adjustment", adjustmentInput{})
 	add("transactions.bulk_delete", "POST", "/api/v1/transactions/bulk-delete", bulkDeleteInput{})
 	add("transactions.transfer.create", "POST", "/api/v1/transactions/transfer", transferInput{})
-	add("transactions.transfer.update", "PATCH", "/api/v1/transactions/transfer/{transfer_id}", transferUpdateInput{})
-	add("transactions.transfer.delete", "DELETE", "/api/v1/transactions/transfer/{transfer_id}", nil)
-	add("transactions.travel.update", "PATCH", "/api/v1/transactions/{id}/travel", travelTransactionInput{})
+	add("transactions.transfer.update", "PATCH", "/api/v1/transactions/transfer/{transfer_id}", transferVersionedInput{})
+	add("transactions.transfer.delete", "DELETE", "/api/v1/transactions/transfer/{transfer_id}", transactionDeleteInput{})
+	add("transactions.travel.update", "PATCH", "/api/v1/transactions/{id}/travel", travelVersionedInput{})
 	add("transactions.attachment.download", "GET", "/api/v1/transactions/{id}/attachments/{attachmentId}/download", nil)
 	add("budgets.list", "GET", "/api/v1/budgets", nil)
 	add("budgets.create", "POST", "/api/v1/budgets", budgetInput{})
@@ -1011,10 +1055,6 @@ func DefaultExternalOperationCatalog() *ExternalOperationCatalog {
 			fields["filename"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 255}
 			fields["mime_type"] = map[string]any{"type": "string", "enum": []any{"image/png"}}
 			fields["base64"] = map[string]any{"type": "string", "minLength": 1, "maxLength": base64.StdEncoding.EncodedLen(1 << 20)}
-		case "wallets.create", "categories.create", "budgets.create", "jars.create", "transactions.create", "transactions.transfer.create", "obligations.create":
-			op.Idempotency = "optional"
-		case "transactions.transfer.update", "transactions.transfer.delete", "budget_series.create", "budget_series.update", "budget_series.stop", "portfolio.trade.correct", "advisor.reset", "notification_import.submit", "notification_import.approve":
-			op.Idempotency = "required"
 		case "advisor.messages_async":
 			op.Async = true
 		case "advisor.action.replace":
@@ -1030,6 +1070,9 @@ func DefaultExternalOperationCatalog() *ExternalOperationCatalog {
 			fields := items["properties"].(map[string]any)
 			fields["mime_type"] = map[string]any{"type": "string", "enum": []any{"image/jpeg", "image/png", "application/pdf", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}}
 		}
+	}
+	for i := range operations {
+		applyMCPAgentContract(&operations[i])
 	}
 	catalog, err := NewExternalOperationCatalog(operations)
 	if err != nil {

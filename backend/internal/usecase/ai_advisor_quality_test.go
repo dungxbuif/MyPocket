@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mypocket/backend/internal/entity"
 )
@@ -54,10 +55,18 @@ func TestAdvisorQualityGroundedJarMonthClarification(t *testing.T) {
 	}
 }
 
-func TestAdvisorQualityMissingJarMonthIsNotDefaulted(t *testing.T) {
-	_, err := (&jarProposalTool{}).Execute(context.Background(), Principal{OwnerID: "owner-1"}, json.RawMessage(`{"name":"Du lịch","allocation_mode":"fixed","allocation_amount":2000000}`))
-	if err == nil {
-		t.Fatal("missing month must not silently become a current-month or recurring allocation")
+func TestAdvisorQualityMissingJarMonthUsesCurrentAccountMonth(t *testing.T) {
+	previous := advisorNow
+	// 17:30 UTC on 30 Nov is already 1 Dec in Ho Chi Minh City.
+	advisorNow = func() time.Time { return time.Date(2026, 11, 30, 17, 30, 0, 0, time.UTC) }
+	t.Cleanup(func() { advisorNow = previous })
+	args := json.RawMessage(`{"name":"Du lịch","allocation_mode":"fixed","allocation_amount":2000000}`)
+	result, err := (&jarProposalTool{}).Execute(context.Background(), Principal{OwnerID: "owner-1", Timezone: "Asia/Ho_Chi_Minh"}, args)
+	if err != nil || result.Status != "proposed" || !strings.Contains(string(result.View), `"month":"2026-12"`) {
+		t.Fatalf("missing month must become the account-local current month on the card: %+v %v", result, err)
+	}
+	if _, err := (&jarProposalTool{}).Execute(context.Background(), Principal{OwnerID: "owner-1"}, args); err == nil {
+		t.Fatal("without an account timezone the month cannot be chosen")
 	}
 }
 

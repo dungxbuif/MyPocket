@@ -383,7 +383,7 @@ func TestMCPCatalogRejectsInvalidDescriptors(t *testing.T) {
 func TestMCPCatalogEncodeCanonicalRequest(t *testing.T) {
 	catalog := DefaultExternalOperationCatalog()
 	op, _ := catalog.Lookup("transactions.update")
-	request, err := op.Encode(map[string]any{"id": "owned-id", "amount": float64(1250), "expected_version": float64(4), "note": "tea"}, map[string]any{"idempotency_key": "client-stable-key"})
+	request, err := op.Encode(map[string]any{"id": "owned-id", "wallet_id": "w", "category_id": "c", "type": "expense", "amount": float64(1250), "occurred_at": "2026-10-20T03:00:00Z", "note": "tea", "jar_id": nil, "expected_version": float64(4), "idempotency_key": "client-stable-key"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +394,10 @@ func TestMCPCatalogEncodeCanonicalRequest(t *testing.T) {
 	if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(body, map[string]any{"amount": float64(1250), "expected_version": float64(4), "note": "tea"}) {
+	if request.Header.Get("Mutation-Contract") != "2" {
+		t.Fatal("versioned writes must declare the replay contract")
+	}
+	if !reflect.DeepEqual(body, map[string]any{"wallet_id": "w", "category_id": "c", "type": "expense", "amount": float64(1250), "occurred_at": "2026-10-20T03:00:00Z", "note": "tea", "jar_id": nil, "expected_version": float64(4)}) {
 		t.Fatalf("path/meta leaked into body: %v", body)
 	}
 	op, _ = catalog.Lookup("reports.savings.transactions")
@@ -521,17 +524,20 @@ func TestMCPCatalogIdempotencyDoesNotPromiseUnsupportedReceipts(t *testing.T) {
 	for name, want := range map[string]string{
 		"wallets.create": "optional", "categories.create": "optional", "budgets.create": "optional", "jars.create": "optional", "transactions.create": "optional", "transactions.transfer.create": "optional", "obligations.create": "optional",
 		"transactions.transfer.update": "required", "transactions.transfer.delete": "required", "budget_series.create": "required", "budget_series.update": "required", "budget_series.stop": "required", "portfolio.trade.correct": "required", "advisor.reset": "required",
-		"wallets.update": "none", "transactions.update": "none", "transactions.delete": "none", "feedback.create": "none", "recurring.create": "none", "credit.payment.create": "none", "travel.create": "none",
+		"wallets.update": "none", "transactions.update": "required", "transactions.delete": "required", "transactions.adjustment": "required", "feedback.create": "none", "recurring.create": "none", "credit.payment.create": "optional", "travel.create": "none",
 	} {
 		op, ok := catalog.Lookup(name)
 		if !ok || op.Idempotency != want {
 			t.Errorf("%s idempotency = %q, want %q", name, op.Idempotency, want)
 		}
 	}
-	// Absence of a receipt key is passed through unchanged. The canonical
-	// handler decides the original status/problem and never gets an invented key.
+	// A required key is declared in the schema; the adapter refuses the call and never invents one.
 	op, _ := catalog.Lookup("budget_series.create")
-	request, err := op.Encode(nil, nil)
+	if _, err := op.Encode(nil, nil); err == nil {
+		t.Fatal("accepted a required-key operation without a key")
+	}
+	create, _ := catalog.Lookup("wallets.create")
+	request, err := create.Encode(map[string]any{"name": "x", "type": "basic"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

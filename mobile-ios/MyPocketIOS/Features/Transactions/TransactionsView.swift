@@ -81,6 +81,105 @@ enum DebtDraftPolicy {
     }
 }
 
+/// The ledger periods that move along a rail. "all" and "custom" are not rolling periods.
+enum LedgerPeriod: String, CaseIterable {
+    case day, week, month, quarter, year
+
+    static let choices: [(id: String, label: String)] = [
+        ("day", "Ngày"), ("week", "Tuần"), ("month", "Tháng"), ("quarter", "Quý"), ("year", "Năm"),
+        ("all", "Toàn thời gian"), ("custom", "Tùy chỉnh")
+    ]
+
+    private static func calendar(_ timeZone: TimeZone) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar
+    }
+
+    private func start(containing date: Date, calendar: Calendar) -> Date {
+        let parts = calendar.dateComponents([.year, .month], from: date)
+        switch self {
+        case .day: return calendar.startOfDay(for: date)
+        case .week: return MPFormat.weekRange(now: date, timeZone: calendar.timeZone).start
+        case .month: return calendar.date(from: parts) ?? date
+        case .quarter:
+            let month = ((parts.month ?? 1) - 1) / 3 * 3 + 1
+            return calendar.date(from: DateComponents(year: parts.year, month: month, day: 1)) ?? date
+        case .year: return calendar.date(from: DateComponents(year: parts.year, month: 1, day: 1)) ?? date
+        }
+    }
+
+    private var step: (component: Calendar.Component, count: Int) {
+        switch self {
+        case .day: return (.day, 1)
+        case .week: return (.day, 7)
+        case .month: return (.month, 1)
+        case .quarter: return (.month, 3)
+        case .year: return (.year, 1)
+        }
+    }
+
+    /// Zero is the period containing `now`; negative offsets are earlier periods.
+    func range(now: Date = Date(), offset: Int = 0, timeZone: TimeZone) -> (start: Date, endExclusive: Date) {
+        let calendar = Self.calendar(timeZone)
+        let current = start(containing: now, calendar: calendar)
+        let shifted = calendar.date(byAdding: step.component, value: step.count * offset, to: current) ?? current
+        return (shifted, calendar.date(byAdding: step.component, value: step.count, to: shifted) ?? shifted)
+    }
+
+    func offset(of date: Date, now: Date = Date(), timeZone: TimeZone) -> Int {
+        let calendar = Self.calendar(timeZone)
+        let difference = calendar.dateComponents([step.component], from: start(containing: now, calendar: calendar), to: start(containing: date, calendar: calendar))
+        return (difference.value(for: step.component) ?? 0) / step.count
+    }
+
+    /// The latest period that has a row, never in the future.
+    func newestOffset(of transactions: [TransactionModel], walletSelection: String, accountTimezone: String, now: Date = Date()) -> Int {
+        let timeZone = TimeZone(identifier: accountTimezone) ?? .current
+        return transactions
+            .filter { walletSelection == "__all__" || $0.walletID == walletSelection }
+            .compactMap { MPFormat.parseInstant($0.occurredAt) }
+            .map { offset(of: $0, now: now, timeZone: timeZone) }
+            .filter { $0 <= 0 }
+            .max() ?? 0
+    }
+
+    func label(now: Date = Date(), offset: Int, timeZone: TimeZone) -> String {
+        let range = range(now: now, offset: offset, timeZone: timeZone)
+        let calendar = Self.calendar(timeZone)
+        let parts = calendar.dateComponents([.year, .month, .day], from: range.start)
+        let year = parts.year ?? 0, month = parts.month ?? 0, day = parts.day ?? 0
+        switch self {
+        case .day:
+            if offset == 0 { return "Hôm nay" }
+            if offset == -1 { return "Hôm qua" }
+            return String(format: "%02d/%02d/%04d", day, month, year)
+        case .week: return MPFormat.weekRangeLabel(start: range.start, endExclusive: range.endExclusive, timeZone: timeZone)
+        case .month:
+            if offset == 0 { return "Tháng này" }
+            if offset == -1 { return "Tháng trước" }
+            return String(format: "%02d/%04d", month, year)
+        case .quarter: return "Quý \((month - 1) / 3 + 1)/\(year)"
+        case .year: return String(year)
+        }
+    }
+}
+
+struct RelatedTransfer: Equatable {
+    let title: String
+    let amount: Int64
+    let isIncoming: Bool
+
+    init?(of transaction: TransactionModel, in loaded: [TransactionModel], walletName: (String) -> String?) {
+        guard let pair = transaction.transferID, !pair.isEmpty,
+              let other = loaded.first(where: { $0.transferID == pair && $0.id != transaction.id }) else { return nil }
+        isIncoming = other.type == "income"
+        let name = walletName(other.walletID) ?? "ví khác"
+        title = isIncoming ? "Nhận tại \(name)" : "Chuyển đi từ \(name)"
+        amount = other.amount
+    }
+}
+
 enum TransactionDetailPolicy {
     static func canEditOrdinary(_ transaction: TransactionModel, isCreditWallet: Bool) -> Bool {
         !isCreditWallet && transaction.transferID == nil && transaction.type != "adjustment" && transaction.creditKind == nil
@@ -126,6 +225,15 @@ enum TransactionDetailPresentation {
             rows.append(Row(title: "Ghi chú", value: note))
         }
         rows.append(Row(title: "Ngày", value: MPFormat.shortDate(transaction.occurredAt, timeZone: timeZone)))
+        if let people = transaction.with, !people.isEmpty {
+            rows.append(Row(title: "Với", value: people.joined(separator: ", ")))
+        }
+        if let place = transaction.locationLabel, !place.isEmpty {
+            rows.append(Row(title: "Địa điểm", value: place))
+        }
+        if let raw = transaction.remindAt, let date = MPFormat.parseInstant(raw) {
+            rows.append(Row(title: "Nhắc nhở", value: TransactionReminderScheduler.label(for: date, timeZone: timeZone)))
+        }
         rows.append(Row(
             title: "Báo cáo",
             value: transaction.includedInReports ? "Được tính vào báo cáo" : "Không tính vào báo cáo"
@@ -261,7 +369,93 @@ enum MPWalletScopePreference {
 
 @MainActor
 final class TransactionsViewModel: ObservableObject {
-    @Published private(set) var transactions: [TransactionModel] = []
+    @Published private(set) var transactions: [TransactionModel] = [] {
+        didSet { transactionsRevision &+= 1 }
+    }
+    private var transactionsRevision = 0
+    private var filterMemo: (key: FilterKey, rows: [TransactionModel], income: Int64, expense: Int64)?
+
+    private struct FilterKey: Equatable {
+        let revision: Int
+        let wallet, period, jar, timezone: String
+        let weekOffset: Int
+        let customStart, customEnd, today: Date
+    }
+
+    /// Unconfirmed changes (and ones confirmed after the displayed read), applied on top of it.
+    private var overlay: [OutboxMutation] = []
+    private var baseSequence = 0
+    private weak var queue: FinancialMutationQueue?
+    private var projectionMemo: (revision: Int, value: LedgerProjection)?
+    private var conflictIDs: Set<UUID> = []
+
+    var projection: LedgerProjection {
+        if let projectionMemo, projectionMemo.revision == transactionsRevision { return projectionMemo.value }
+        let value = LedgerProjection(base: transactions, intents: overlay, ownerID: ownerID)
+        projectionMemo = (transactionsRevision, value)
+        return value
+    }
+    var shownTransactions: [TransactionModel] { overlay.isEmpty ? transactions : projection.rows }
+    var shownWallets: [WalletModel] { overlay.isEmpty ? wallets : projection.wallets(wallets) }
+    func isPending(_ id: String) -> Bool { !overlay.isEmpty && projection.pendingIDs.contains(id) }
+    /// A row without a server-recognised identifier cannot be changed until it has synced.
+    static func isLocalOnlyRow(_ transaction: TransactionModel) -> Bool { transaction.id.hasPrefix(LedgerProjection.localIDPrefix) }
+
+    func follow(_ queue: FinancialMutationQueue?) {
+        self.queue = queue
+        let next = queue?.overlay(since: baseSequence) ?? []
+        guard !next.isEmpty || !overlay.isEmpty else { return }
+        let before = projection.pendingIDs
+        objectWillChange.send()
+        overlay = next
+        transactionsRevision &+= 1
+        // Show what was just saved: move to its week when another week is on screen.
+        let added = projection.rows.filter { projection.pendingIDs.contains($0.id) && !before.contains($0.id) }
+        if let period = LedgerPeriod(rawValue: periodSelection), !added.isEmpty, !filteredTransactions.contains(where: { row in added.contains { $0.id == row.id } }) {
+            weekOffset = period.newestOffset(of: added, walletSelection: walletSelection, accountTimezone: accountTimezone)
+        }
+        // A new conflict is compared with the server's current rows, so fetch them.
+        let conflicts = Set(next.filter { $0.state == .conflict }.map(\.id))
+        if !conflicts.subtracting(conflictIDs).isEmpty { Task { await load() } }
+        conflictIDs = conflicts
+    }
+
+    /// Queues a change when this server can replay it. False means the caller must go online.
+    private func queueChange(_ kind: LedgerChange.Kind, rows: [TransactionModel], build: (inout LedgerChange) -> Void = { _ in }, targetID: String) -> Bool {
+        guard let queue, queue.canQueue(kind), !rows.isEmpty, !rows.contains(where: Self.isLocalOnlyRow) else { return false }
+        var change = LedgerChange(kind: kind, targetID: targetID, rows: rows, expectedVersion: LedgerChange.version(of: rows))
+        build(&change)
+        errorMessage = nil
+        Task {
+            do { _ = try await queue.submit(.change(change), key: UUID()) }
+            catch { errorMessage = "Chưa lưu được thay đổi trên thiết bị. Hãy thử lại." }
+            follow(queue)
+        }
+        return true
+    }
+
+    /// Resolves a conflict in the owner's favour: the same change, based on the current server rows.
+    func reapply(_ item: OutboxMutation) async -> Bool {
+        guard let queue, case .change(var change) = item.payload else { return false }
+        let current = transactions.filter { $0.id == change.targetID || $0.transferID == change.targetID }
+        guard !current.isEmpty else { return false }
+        change.rows = current
+        change.expectedVersion = LedgerChange.version(of: current)
+        do { _ = try await queue.replaceRejected(id: item.id, payload: .change(change), key: UUID()) }
+        catch { return false }
+        follow(queue)
+        return true
+    }
+
+    func serverSummary(of item: OutboxMutation) -> String? {
+        guard case .change(let change) = item.payload else { return nil }
+        guard let row = transactions.first(where: { $0.id == change.targetID || $0.transferID == change.targetID }) else {
+            return "Trên server: dòng này không còn nữa."
+        }
+        let note = row.note.flatMap { $0.isEmpty ? nil : " · " + $0 } ?? ""
+        return "Trên server: \(MPFormat.money(row.amount)) · \(MPFormat.shortDate(row.occurredAt))\(note)"
+    }
+
     @Published private(set) var wallets: [WalletModel] = []
     @Published private(set) var categories: [CategoryModel] = []
     @Published private(set) var isLoading = false
@@ -273,7 +467,7 @@ final class TransactionsViewModel: ObservableObject {
     @Published var walletSelection: String {
         didSet { MPWalletScopePreference.store(walletSelection, ownerID: ownerID, defaults: preferences) }
     }
-    @Published var periodSelection = "week"
+    @Published var periodSelection = LedgerPeriod.month.rawValue
     @Published var jarSelection = JarLedgerFilter.all
     @Published private(set) var jarSummary: JarMonthSummaryModel?
     @Published var weekOffset = 0
@@ -311,9 +505,17 @@ final class TransactionsViewModel: ObservableObject {
         }
     }
 
-    var filteredTransactions: [TransactionModel] {
-        Self.applyFilters(
-            transactions,
+    var filteredTransactions: [TransactionModel] { filtered.rows }
+
+    /// The view reads the filtered ledger many times per render; filter once per input change.
+    private var filtered: (key: FilterKey, rows: [TransactionModel], income: Int64, expense: Int64) {
+        let key = FilterKey(revision: transactionsRevision, wallet: walletSelection, period: periodSelection,
+                            jar: jarSelection, timezone: accountTimezone, weekOffset: weekOffset,
+                            customStart: customStart, customEnd: customEnd,
+                            today: Calendar.current.startOfDay(for: Date()))
+        if let filterMemo, filterMemo.key == key { return filterMemo }
+        let rows = Self.applyFilters(
+            shownTransactions,
             walletSelection: walletSelection,
             periodSelection: periodSelection,
             customStart: customStart,
@@ -322,6 +524,13 @@ final class TransactionsViewModel: ObservableObject {
             weekOffset: weekOffset,
             jarSelection: jarSelection
         )
+        var income: Int64 = 0, expense: Int64 = 0
+        for row in rows {
+            if row.type == "income" { income += row.amount } else if row.type == "expense" { expense += row.amount }
+        }
+        let memo = (key: key, rows: rows, income: income, expense: expense)
+        filterMemo = memo
+        return memo
     }
 
     var jarOptions: [MPSelectionOption] { JarLedgerFilter.options(summary: jarSummary, transactions: transactions) }
@@ -332,7 +541,7 @@ final class TransactionsViewModel: ObservableObject {
         let timeZone = TimeZone(identifier: accountTimezone) ?? .current
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let anchor = periodSelection == "week" ? MPFormat.weekRange(offset: weekOffset, timeZone: timeZone).start : customStart
+        let anchor = LedgerPeriod(rawValue: periodSelection)?.range(offset: weekOffset, timeZone: timeZone).start ?? customStart
         let parts = calendar.dateComponents([.year, .month], from: anchor)
         return String(format: "%04d-%02d", parts.year ?? 0, parts.month ?? 0)
     }
@@ -362,8 +571,8 @@ final class TransactionsViewModel: ObservableObject {
         calendar.timeZone = timeZone
         let start: Date
         let end: Date
-        if periodSelection == "week" {
-            let range = MPFormat.weekRange(now: now, offset: weekOffset, timeZone: timeZone)
+        if let period = LedgerPeriod(rawValue: periodSelection) {
+            let range = period.range(now: now, offset: weekOffset, timeZone: timeZone)
             start = range.start
             end = range.endExclusive
         } else {
@@ -394,12 +603,11 @@ final class TransactionsViewModel: ObservableObject {
         }
     }
 
-    var totalExpense: Int64 { filteredTransactions.filter { $0.type == "expense" }.reduce(0) { $0 + $1.amount } }
-    var totalIncome: Int64 { filteredTransactions.filter { $0.type == "income" }.reduce(0) { $0 + $1.amount } }
-    var weekRangeLabel: String {
+    var totalExpense: Int64 { filtered.expense }
+    var totalIncome: Int64 { filtered.income }
+    var periodLabel: String {
         let timeZone = TimeZone(identifier: accountTimezone) ?? .current
-        let range = MPFormat.weekRange(offset: weekOffset, timeZone: timeZone)
-        return MPFormat.weekRangeLabel(start: range.start, endExclusive: range.endExclusive, timeZone: timeZone)
+        return (LedgerPeriod(rawValue: periodSelection) ?? .month).label(offset: weekOffset, timeZone: timeZone)
     }
     var customRangeIsInvalid: Bool { customEnd < customStart }
     var selectedWalletType: String? {
@@ -477,24 +685,45 @@ final class TransactionsViewModel: ObservableObject {
     /// is skipped meanwhile so it cannot overwrite the local state with stale rows.
     private var pendingBackground = 0
 
+    /// A sync can finish while a read is running; that read may predate it, so run once more.
+    private var reloadRequested = false
+
     func load() async {
-        guard !isLoading, pendingBackground == 0 else { return }
+        guard !isLoading, pendingBackground == 0 else { reloadRequested = isLoading; return }
+        repeat {
+            reloadRequested = false
+            await loadOnce()
+        } while reloadRequested && pendingBackground == 0 && !Task.isCancelled
+        // A failed read with nothing on screen must not wipe the scheduled reminders.
+        if errorMessage == nil || !shownTransactions.isEmpty {
+            await TransactionReminderScheduler.reconcile(rows: shownTransactions)
+        }
+    }
+
+    private func loadOnce() async {
         isLoading = true
         errorMessage = nil
         cacheWarning = nil
         await restoreCachedSnapshot()
         defer { isLoading = false }
-        do {
-            self.transactions = try await api.transactions(ownerID: ownerID)
-        } catch {
+        let sequence = queue?.ackSequence ?? 0
+        let readTransactions: [TransactionModel]
+        do { readTransactions = try await api.transactions(ownerID: ownerID) } catch {
             await recoverLoad(error, message: "Không thể tải giao dịch.")
             return
         }
-        do {
-            self.wallets = try await api.wallets(ownerID: ownerID)
-        } catch {
+        let readWallets: [WalletModel]
+        do { readWallets = try await api.wallets(ownerID: ownerID) } catch {
             await recoverLoad(error, message: "Không thể tải danh sách ví.")
             return
+        }
+        // Rows and balances replace the base together, and only when no write could have
+        // landed between the two reads.
+        if transactions.isEmpty || (queue?.acceptsRead(startedAt: sequence) ?? true) {
+            transactions = readTransactions
+            wallets = readWallets
+            baseSequence = sequence
+            follow(queue)
         }
         if walletSelection != "__all__", !wallets.contains(where: { $0.id == walletSelection }) {
             walletSelection = "__all__"
@@ -565,9 +794,9 @@ final class TransactionsViewModel: ObservableObject {
     }
 
     private func resolveInitialWeek() {
-        if !hasResolvedInitialWeek, periodSelection == "week" {
-            weekOffset = TransactionsPresentation.newestWeekOffset(
-                transactions: transactions,
+        if !hasResolvedInitialWeek, let period = LedgerPeriod(rawValue: periodSelection) {
+            weekOffset = period.newestOffset(of:
+                transactions,
                 walletSelection: walletSelection,
                 accountTimezone: accountTimezone
             )
@@ -603,6 +832,11 @@ final class TransactionsViewModel: ObservableObject {
     /// Local-first edit: apply to the list immediately, confirm in the background,
     /// restore the previous row and surface the error if the server rejects it.
     func submitUpdate(id: String, input: TransactionInputModel) {
+        if let row = shownTransactions.first(where: { $0.id == id }),
+           queueChange(.update, rows: [row], build: { change in
+               change.update = input
+               change.expectedVersion = input.expectedVersion ?? change.expectedVersion
+           }, targetID: id) { return }
         guard let index = transactions.firstIndex(where: { $0.id == id }) else { return }
         let previous = transactions[index]
         var next = previous
@@ -633,6 +867,7 @@ final class TransactionsViewModel: ObservableObject {
     }
 
     func delete(_ transaction: TransactionModel) async {
+        if queueChange(.delete, rows: [transaction], targetID: transaction.id) { return }
         guard let index = transactions.firstIndex(where: { $0.id == transaction.id }) else { return }
         transactions.remove(at: index)
         applyBalance(transaction, sign: -1)
@@ -668,6 +903,7 @@ final class TransactionsViewModel: ObservableObject {
 
     func deleteTransfer(_ transaction: TransactionModel) async {
         guard let transferID = transaction.transferID else { return }
+        if queueChange(.transferDelete, rows: shownTransactions.filter { $0.transferID == transferID }, targetID: transferID) { return }
         let removed = transactions.enumerated().filter { $0.element.transferID == transferID }
         transactions.removeAll { $0.transferID == transferID }
         for item in removed { applyBalance(item.element, sign: -1) }
@@ -687,6 +923,7 @@ struct TransactionsView: View {
     @Environment(\.mpFinancialQueue) private var financialQueue
     @StateObject private var model: TransactionsViewModel
     @Binding private var addRequested: Bool
+    @Binding private var searchRequested: Bool
     @Environment(\.mpFinancialValuesMasked) private var masked
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let onAIEntry: (() -> Void)?
@@ -696,17 +933,51 @@ struct TransactionsView: View {
     @State private var transferPresented = false
     @State private var transferEditID: String?
     @State private var adjustmentPresented = false
+
+    /// Transfer and balance adjustment are modal forms, presented like the transaction editor.
+    private var ledgerFormPresented: Binding<Bool> {
+        Binding(
+            get: { transferPresented || adjustmentPresented || transferEditID != nil },
+            set: { if !$0 { closeLedgerForm() } }
+        )
+    }
+
+    private func closeLedgerForm() {
+        transferPresented = false
+        adjustmentPresented = false
+        transferEditID = nil
+    }
+
+    private func finishLedgerForm() {
+        closeLedgerForm()
+        Task { await model.load() }
+    }
+
+    @ViewBuilder private var ledgerForm: some View {
+        Group {
+            if transferPresented {
+                TransferEditorView(api: modelAPI, wallets: model.shownWallets, timezone: model.accountTimezone, onSaved: finishLedgerForm, onCancel: closeLedgerForm)
+            } else if adjustmentPresented {
+                AdjustmentEditorView(api: modelAPI, wallets: model.shownWallets, timezone: model.accountTimezone, onSaved: finishLedgerForm, onCancel: closeLedgerForm)
+            } else if let transferEditID {
+                TransferEditorView(api: modelAPI, wallets: model.shownWallets, timezone: model.accountTimezone, transactions: model.shownTransactions, existingTransferID: transferEditID, onSaved: finishLedgerForm, onCancel: closeLedgerForm)
+            }
+        }
+        .background(MPColor.canvas.ignoresSafeArea())
+    }
     @State private var selectedTransaction: TransactionModel?
     @State private var editTarget: TransactionModel?
     @State private var queuedEditTarget: OutboxMutation?
     @State private var deleteTarget: TransactionModel?
     @State private var selectionMode = false
     @State private var selectedIDs = Set<String>()
+    @State private var periodPickerPresented = false
     @State private var bulkDeleteConfirmation = false
     @State private var searchPresented = false
     @State private var searchQuery = ""
 
-    init(api: FinanceAPI, initialWalletID: String? = nil, ownerID: String? = nil, snapshotCache: FinancialSnapshotCache? = nil, addRequested: Binding<Bool> = .constant(false), onAIEntry: (() -> Void)? = nil, onOpenReports: (() -> Void)? = nil, onEditorDismissed: (() -> Void)? = nil) {
+    init(api: FinanceAPI, initialWalletID: String? = nil, ownerID: String? = nil, snapshotCache: FinancialSnapshotCache? = nil, addRequested: Binding<Bool> = .constant(false), searchRequested: Binding<Bool> = .constant(false), onAIEntry: (() -> Void)? = nil, onOpenReports: (() -> Void)? = nil, onEditorDismissed: (() -> Void)? = nil) {
+        _searchRequested = searchRequested
         _model = StateObject(wrappedValue: TransactionsViewModel(api: api, initialWalletID: initialWalletID, ownerID: ownerID, snapshotCache: snapshotCache))
         _addRequested = addRequested
         self.onAIEntry = onAIEntry
@@ -715,7 +986,7 @@ struct TransactionsView: View {
     }
 
     var body: some View {
-        let selectedWallet = model.wallets.first(where: { $0.id == model.walletSelection })
+        let selectedWallet = model.shownWallets.first(where: { $0.id == model.walletSelection })
         let searchResults = TransactionsViewModel.search(
             model.filteredTransactions,
             query: searchQuery,
@@ -739,18 +1010,21 @@ struct TransactionsView: View {
                 ))
             } else {
                 AnyView(ScrollView {
-                    VStack(alignment: .leading, spacing: MPMetrics.sectionSpacing) {
+                    LazyVStack(alignment: .leading, spacing: MPMetrics.sectionSpacing) {
                 if let financialQueue {
                     MPFinancialQueueStatus(queue: financialQueue, onEdit: { item in
                         queuedEditTarget = item; editorPresented = true
-                    }, onDiscarded: { Task { await model.load() } })
+                    }, canEdit: { item in
+                        if case .change = item.payload { return false }
+                        return true
+                    }, onDiscarded: {
+                        model.follow(financialQueue)
+                        Task { await model.load() }
+                    }, serverSummary: { model.serverSummary(of: $0) }, onReapply: { await model.reapply($0) })
                 }
                 if model.selectedWalletType != "goal" {
-                    MPScreenHeader(title: "", leading: {
-                        Color.clear
-                            .frame(width: MPMetrics.hitTarget, height: MPMetrics.hitTarget)
-                            .accessibilityHidden(true)
-                    }, trailing: {
+                    MPToolbarRow {
+                        MPWalletScopeSelector(wallets: model.shownWallets, selectionID: $model.walletSelection)
                         if !searchPresented, TransactionsPresentation.searchIsAvailable(
                             walletType: model.selectedWalletType,
                             selectionMode: selectionMode
@@ -759,11 +1033,10 @@ struct TransactionsView: View {
                                 searchPresented = true
                             }
                         }
-                        MPWalletScopeSelector(wallets: model.wallets, selectionID: $model.walletSelection)
                         if model.selectedWalletType != "credit" {
                             MPOverflowMenu(label: "Tùy chọn giao dịch", actions: transactionMenuActions)
                         }
-                    })
+                    }
                 }
                 if model.selectedWalletType != "goal", model.selectedWalletType != "credit" {
                     if searchPresented {
@@ -781,7 +1054,7 @@ struct TransactionsView: View {
                         MPText("Phạm vi: \(searchScopeLabel(selectedWallet: selectedWallet))", style: .secondary)
                             .accessibilityIdentifier("transactions-search-scope")
                     }
-                    if let balance = TransactionsPresentation.scopeBalance(wallets: model.wallets, selectionID: model.walletSelection) {
+                    if let balance = TransactionsPresentation.scopeBalance(wallets: model.shownWallets, selectionID: model.walletSelection) {
                         MPSurfaceCard(style: .grouped) {
                             MPGroupedRow {
                                 MPMetric(title: "Số dư", value: MPFormat.money(balance), masked: masked)
@@ -804,13 +1077,11 @@ struct TransactionsView: View {
                             }
                         }
                     }
-                    MPSegmentedControl(options: [("week", "Theo tuần"), ("custom", "Tùy chọn")], selection: $model.periodSelection)
-                    if model.periodSelection == "week" {
-                        MPWeekNavigator(
-                            rangeLabel: model.weekRangeLabel,
-                            isNextDisabled: model.weekOffset >= 0,
-                            onPrevious: { model.weekOffset -= 1 },
-                            onNext: { model.weekOffset = min(model.weekOffset + 1, 0) }
+                    if let period = LedgerPeriod(rawValue: model.periodSelection) {
+                        let timeZone = TimeZone(identifier: model.accountTimezone) ?? .current
+                        MPPeriodRail(
+                            items: (min(model.weekOffset - 1, -11)...0).map { (offset: $0, label: period.label(offset: $0, timeZone: timeZone)) },
+                            selection: $model.weekOffset
                         )
                     }
                 }
@@ -850,7 +1121,7 @@ struct TransactionsView: View {
                     } else if let errorMessage = model.errorMessage, model.transactions.isEmpty {
                     MPErrorView(title: "Không tải được giao dịch", detail: errorMessage) { Task { await model.load() } }
                     } else {
-                    if let cachedAt = model.cachedAt {
+                    if let cachedAt = model.cachedAt, !model.isLoading {
                         MPStatusMessage(text: "Dữ liệu đã lưu · \(cachedAt.mpCachedStamp). Chưa cập nhật từ máy chủ.")
                             .accessibilityIdentifier("transactions-stale-data")
                         MPButton("Tải lại", style: .secondary, isLoading: model.isLoading) { Task { await model.load() } }
@@ -859,15 +1130,8 @@ struct TransactionsView: View {
                     MPSurfaceCard(style: .grouped) {
                         VStack(alignment: .leading, spacing: 0) {
                         MPGroupedRow {
-                            MPMetricRow(title: "Tiền vào", value: MPFormat.signedMoney(model.totalIncome, masked: false), masked: masked, tone: .income)
-                        }
-                        MPDivider()
-                        MPGroupedRow {
-                            MPMetricRow(title: "Tiền ra", value: MPFormat.signedMoney(-model.totalExpense, masked: false), masked: masked, tone: .expense)
-                        }
-                        MPDivider()
-                        MPGroupedRow {
-                            MPMetricRow(title: "Chênh lệch", value: MPFormat.signedMoney(model.totalIncome - model.totalExpense, masked: false), masked: masked)
+                            MPCashflowSummary(income: model.totalIncome, expense: model.totalExpense, masked: masked)
+                                .padding(.vertical, 4)
                         }
                         if let onOpenReports {
                             MPDivider()
@@ -918,24 +1182,51 @@ struct TransactionsView: View {
                 editorPresented = true
                 addRequested = false
             }
+            model.follow(financialQueue)
             await model.load()
             await model.loadJars()
         }
         .onChange(of: model.viewedMonth) { _, _ in Task { await model.loadJars() } }
         .mpRefreshOnTabActivation(tabIsActive) { await model.load() }
         .onChange(of: model.walletSelection) { _, newValue in
-            let selectedType = model.wallets.first(where: { $0.id == newValue })?.type
-            model.periodSelection = selectedType == "goal" || selectedType == "credit" ? "all" : "week"
-            model.weekOffset = TransactionsPresentation.newestWeekOffset(
-                transactions: model.transactions,
+            let selectedType = model.shownWallets.first(where: { $0.id == newValue })?.type
+            model.periodSelection = selectedType == "goal" || selectedType == "credit" ? "all" : LedgerPeriod.month.rawValue
+            model.weekOffset = LedgerPeriod.month.newestOffset(of:
+                model.shownTransactions,
                 walletSelection: newValue,
                 accountTimezone: model.accountTimezone
             )
             model.groupByCategory = false
             selectedIDs.removeAll()
         }
+        .modifier(MPFormBottomSheet(
+            isPresented: $periodPickerPresented,
+            title: "Khoảng thời gian",
+            accessibilityIdentifier: "transactions-period-picker",
+            onClose: { periodPickerPresented = false },
+            fields: {
+                MPSurfaceCard(style: .grouped) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(LedgerPeriod.choices, id: \.id) { choice in
+                            MPGroupedRow {
+                                MPCheckboxRow(title: choice.label, isSelected: model.periodSelection == choice.id, accessibilityIdentifier: "transactions-period-\(choice.id)") {
+                                    model.periodSelection = choice.id
+                                    periodPickerPresented = false
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            footer: { EmptyView() }
+        ))
         .onChange(of: model.periodSelection) { _, newValue in
-            if newValue == "week" { model.weekOffset = 0 }
+            if LedgerPeriod(rawValue: newValue) != nil { model.weekOffset = 0 }
+        }
+        .onChange(of: searchRequested) { _, requested in
+            guard requested else { return }
+            searchPresented = true
+            searchRequested = false
         }
         .onChange(of: addRequested) { _, requested in
             guard requested else { return }
@@ -953,14 +1244,16 @@ struct TransactionsView: View {
             if let queuedEditTarget {
                 switch queuedEditTarget.payload {
                 case .transaction:
-                    TransactionEditorView(api: modelAPI, wallets: model.wallets, categories: model.categories, timezone: model.accountTimezone, ownerID: queuedEditTarget.accountID, queuedMutation: queuedEditTarget,
+                    TransactionEditorView(api: modelAPI, wallets: model.shownWallets, categories: model.categories, timezone: model.accountTimezone, ownerID: queuedEditTarget.accountID, queuedMutation: queuedEditTarget,
                         onSaved: closeQueuedEditor, onCancel: closeQueuedEditor)
                 case .transfer:
-                    TransferEditorView(api: modelAPI, wallets: model.wallets, timezone: model.accountTimezone, queuedMutation: queuedEditTarget,
+                    TransferEditorView(api: modelAPI, wallets: model.shownWallets, timezone: model.accountTimezone, queuedMutation: queuedEditTarget,
                         onSaved: closeQueuedEditor, onCancel: closeQueuedEditor)
+                case .change:
+                    EmptyView()
                 }
             } else {
-            TransactionEditorView(api: modelAPI, wallets: model.wallets, categories: model.categories, timezone: model.accountTimezone, ownerID: model.accountOwnerID, transaction: editTarget, onSaved: {
+            TransactionEditorView(api: modelAPI, wallets: model.shownWallets, categories: model.categories, timezone: model.accountTimezone, ownerID: model.accountOwnerID, transaction: editTarget, onSaved: {
                 editorPresented = false
                 editTarget = nil
                 Task { await model.load() }
@@ -977,36 +1270,22 @@ struct TransactionsView: View {
             .background(MPColor.canvas.ignoresSafeArea())
             }
         }
+        .mpFullScreenCover(isPresented: ledgerFormPresented) { ledgerForm }
         .refreshable { await model.load() }
+        .onReceive(financialQueue?.overlayChanges ?? Empty<Void, Never>().eraseToAnyPublisher()) { _ in
+            model.follow(financialQueue)
+        }
         .onReceive(financialQueue?.$revision.dropFirst().eraseToAnyPublisher() ?? Empty<Int, Never>().eraseToAnyPublisher()) { _ in
             Task { await model.load() }
         }
         .overlay {
-            if transferPresented {
-                TransferEditorView(api: modelAPI, wallets: model.wallets, timezone: model.accountTimezone) {
-                    transferPresented = false
-                    Task { await model.load() }
-                } onCancel: { transferPresented = false }
-                .background(MPColor.canvas.ignoresSafeArea())
-            } else if adjustmentPresented {
-                AdjustmentEditorView(api: modelAPI, wallets: model.wallets, timezone: model.accountTimezone) {
-                    adjustmentPresented = false
-                    Task { await model.load() }
-                } onCancel: { adjustmentPresented = false }
-                .background(MPColor.canvas.ignoresSafeArea())
-            } else if let transferEditID {
-                TransferEditorView(api: modelAPI, wallets: model.wallets, timezone: model.accountTimezone, transactions: model.transactions, existingTransferID: transferEditID) {
-                    self.transferEditID = nil
-                    Task { await model.load() }
-                } onCancel: { self.transferEditID = nil }
-                .background(MPColor.canvas.ignoresSafeArea())
-            } else if let selectedTransaction {
+            if let selectedTransaction {
                 TransactionDetailView(
                     api: modelAPI,
                     transaction: selectedTransaction,
                     categoryName: model.categoryName(for: selectedTransaction),
-                    walletName: model.wallets.first(where: { $0.id == selectedTransaction.walletID })?.name,
-                    isCreditWallet: model.wallets.first(where: { $0.id == selectedTransaction.walletID })?.type == "credit",
+                    walletName: model.shownWallets.first(where: { $0.id == selectedTransaction.walletID })?.name,
+                    isCreditWallet: model.shownWallets.first(where: { $0.id == selectedTransaction.walletID })?.type == "credit",
                     onEdit: {
                     editTarget = selectedTransaction
                     editorPresented = true
@@ -1021,6 +1300,9 @@ struct TransactionsView: View {
                     deleteTarget = selectedTransaction
                     self.selectedTransaction = nil
                 }, onClose: { self.selectedTransaction = nil })
+                .showing(related: RelatedTransfer(of: selectedTransaction, in: model.shownTransactions) { id in
+                    model.shownWallets.first(where: { $0.id == id })?.name
+                })
                 .mpHidesShellAdd()
                 .background(MPColor.canvas.ignoresSafeArea())
             }
@@ -1048,8 +1330,8 @@ struct TransactionsView: View {
 
     private func searchScopeLabel(selectedWallet: WalletModel?) -> String {
         let walletName = selectedWallet?.name ?? "Tổng cộng"
-        if model.periodSelection == "week" {
-            return "\(walletName) · \(model.weekRangeLabel)"
+        if LedgerPeriod(rawValue: model.periodSelection) != nil {
+            return "\(walletName) · \(model.periodLabel)"
         }
         let timeZone = TimeZone(identifier: model.accountTimezone) ?? .current
         let start = MPFormat.calendarDateString(model.customStart, timeZone: timeZone)
@@ -1118,9 +1400,9 @@ struct TransactionsView: View {
         var actions: [MPOverflowAction] = []
         if model.selectedWalletType != "goal", model.selectedWalletType != "credit" {
             actions.append(MPOverflowAction(title: model.groupByCategory ? "Xem theo ngày" : "Xem theo nhóm") { model.groupByCategory.toggle() })
-            actions.append(MPOverflowAction(title: "Khoảng thời gian") { model.periodSelection = "custom" })
+            actions.append(MPOverflowAction(title: "Khoảng thời gian") { periodPickerPresented = true })
         }
-        actions.append(MPOverflowAction(title: "Tải lại giao dịch") { Task { await model.load() } })
+        actions.append(MPOverflowAction(title: "Đồng bộ ví") { Task { await model.load() } })
         if model.selectedWalletType != "credit" {
             actions.append(MPOverflowAction(title: selectionMode ? "Hủy chọn" : "Xóa nhiều giao dịch") {
                 selectionMode.toggle()
@@ -1138,7 +1420,9 @@ struct TransactionsView: View {
 
     @ViewBuilder
     private func transactionRow(_ transaction: TransactionModel) -> some View {
-        let selectable = TransactionsViewModel.bulkDeleteSelectable(transaction)
+        let isPending = model.isPending(transaction.id)
+        let localOnly = TransactionsViewModel.isLocalOnlyRow(transaction)
+        let selectable = !isPending && TransactionsViewModel.bulkDeleteSelectable(transaction)
         let presentedRow = MPTransactionRow(
             transaction: transaction,
             category: model.categories.first(where: { $0.id == transaction.categoryID }),
@@ -1150,7 +1434,7 @@ struct TransactionsView: View {
             subtitle: presentedRow.subtitle, amount: presentedRow.amount,
             iconName: presentedRow.iconName, iconTone: presentedRow.iconTone,
             amountTone: presentedRow.amountTone
-        ) : presentedRow.badge(JarLedgerFilter.chip(transaction))
+        ) : presentedRow.badge(isPending ? "Đang đồng bộ…" : JarLedgerFilter.chip(transaction))
         if selectionMode {
             MPButton(style: .plain, isDisabled: !selectable) {
                 if selectable {
@@ -1168,6 +1452,9 @@ struct TransactionsView: View {
                 }
             }
             .accessibilityIdentifier("transaction-row-\(transaction.id)")
+        } else if localOnly {
+            // Not on the server yet: edit or discard it from the sync status card above.
+            row.accessibilityIdentifier("transaction-row-pending")
         } else {
             MPButton(style: .plain) {
                 selectedTransaction = transaction
@@ -1227,8 +1514,10 @@ struct TransactionEditorView: View {
     @State private var isSaving = false
     @State private var errorMessage: String?
     @State private var showDetails = false
-    @State private var noteEditorPresented = false
-    @State private var noteDraft = ""
+    @State private var details: TransactionDetailsDraft
+    @State private var reminderDate = Date()
+
+    private var supportsDetails: Bool { financialQueue?.capabilities?.supportsTransactionDetails == true }
     @State private var initialDraft: DraftSnapshot?
     @State private var discardPresented = false
     @State private var exitToAI = false
@@ -1247,12 +1536,13 @@ struct TransactionEditorView: View {
         let travelEventID: String
         let includedInReports: Bool
         let date: Date
+        let details: TransactionDetailsDraft
     }
 
     private var draftSnapshot: DraftSnapshot {
         DraftSnapshot(mode: mode, type: type, amount: amount, note: note, debtDirection: debtDirection, debtCounterparty: debtCounterparty, debtDueOn: debtDueOn, walletID: walletID,
                       categoryID: categoryID, jarID: jarID, travelEventID: travelEventID,
-                      includedInReports: includedInReports, date: date)
+                      includedInReports: includedInReports, date: date, details: details)
     }
 
     private var hasUnsavedChanges: Bool {
@@ -1299,6 +1589,10 @@ struct TransactionEditorView: View {
         _travelEventID = State(initialValue: draft?.travelEventID ?? transaction?.travelEventID ?? "")
         _includedInReports = State(initialValue: draft?.includedInReports ?? transaction?.includedInReports ?? true)
         _showDetails = State(initialValue: transaction != nil || queuedMutation != nil)
+        _details = State(initialValue: TransactionDetailsDraft(
+            with: draft?.with ?? transaction?.with,
+            locationLabel: draft?.locationLabel ?? transaction?.locationLabel,
+            remindAt: draft?.remindAt ?? transaction?.remindAt))
         if let raw = draft?.occurredAt ?? transaction?.occurredAt, let date = MPFormat.parseInstant(raw) { _date = State(initialValue: date) }
         _debtDueOn = State(initialValue: MPFormat.calendarDateString(Date(), timeZone: TimeZone(identifier: timezone) ?? .current))
     }
@@ -1336,14 +1630,37 @@ struct TransactionEditorView: View {
             }
             if showDetails && !isDebtMode {
                 MPSurfaceCard(style: .grouped) {
-                    MPGroupedRow {
-                        VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
-                            MPCheckboxRow(
-                                title: "Tính vào báo cáo",
-                                isSelected: includedInReports,
-                                accessibilityIdentifier: "transaction-include-reports-checkbox"
-                            ) {
-                                includedInReports.toggle()
+                    VStack(alignment: .leading, spacing: 0) {
+                        MPGroupedRow {
+                            VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
+                                MPCheckboxRow(
+                                    title: "Không tính vào báo cáo",
+                                    isSelected: !includedInReports,
+                                    accessibilityIdentifier: "transaction-include-reports-checkbox"
+                                ) {
+                                    includedInReports.toggle()
+                                }
+                            }
+                        }
+                        if supportsDetails {
+                            MPInsetDivider()
+                            MPGroupedRow {
+                                MPTextSheetRow(title: "Với", sheetTitle: "Giao dịch với ai", iconName: "person", emptyValue: "Thêm người", placeholder: "Ví dụ: An, Bình", text: $details.people,
+                                               rowIdentifier: "transaction-with-row", sheetIdentifier: "transaction-with-editor", saveTitle: "Lưu", saveIdentifier: "transaction-with-save")
+                            }
+                            MPInsetDivider()
+                            MPGroupedRow {
+                                MPTextSheetRow(title: "Địa điểm", sheetTitle: "Địa điểm", iconName: "mappin.and.ellipse", emptyValue: "Thêm địa điểm", placeholder: "Ví dụ: Chợ Bến Thành", text: $details.location,
+                                               rowIdentifier: "transaction-location-row", sheetIdentifier: "transaction-location-editor", saveTitle: "Lưu", saveIdentifier: "transaction-location-save")
+                            }
+                            MPInsetDivider()
+                            MPGroupedRow {
+                                VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
+                                    MPCheckboxRow(title: "Nhắc nhở", isSelected: details.remindAt != nil, accessibilityIdentifier: "transaction-reminder-checkbox") { toggleReminder() }
+                                    if details.remindAt != nil {
+                                        MPDateTimeField(title: "Thời điểm nhắc", date: reminderBinding, timeZone: timezone)
+                                    }
+                                }
                             }
                         }
                     }
@@ -1355,7 +1672,7 @@ struct TransactionEditorView: View {
                     .accessibilityIdentifier("transaction-save-error")
             }
             HStack(spacing: MPMetrics.sectionSpacing) {
-                MPButton(isSaving ? "Đang lưu…" : queuedMutation != nil ? "Xác nhận bản sửa" : transaction == nil ? "Lưu giao dịch" : "Lưu thay đổi", isLoading: isSaving) {
+                MPButton(isSaving ? "Đang lưu…" : queuedMutation != nil ? "Xác nhận bản sửa" : isDebtMode ? "Lưu khoản vay/nợ" : transaction == nil ? "Lưu giao dịch" : "Lưu thay đổi", isLoading: isSaving) {
                     Task { await save() }
                 }
                 .accessibilityIdentifier("transaction-save-footer")
@@ -1378,6 +1695,7 @@ struct TransactionEditorView: View {
         .task {
             if walletID.isEmpty { walletID = TransactionsViewModel.ordinaryTransactionWallets(wallets).first?.id ?? "" }
             clearInvalidCategory()
+            if let raw = details.remindAt, let value = MPFormat.parseInstant(raw) { reminderDate = value }
             if initialDraft == nil { initialDraft = draftSnapshot }
             await loadJarSummary()
             if queuedMutation != nil {
@@ -1403,20 +1721,6 @@ struct TransactionEditorView: View {
             if !canUseJar { jarID = "" }
         }
         .onChange(of: date) { _, _ in Task { await loadJarSummary() } }
-        .mpFormBottomSheet(
-            isPresented: $noteEditorPresented,
-            title: "Ghi chú giao dịch",
-            accessibilityIdentifier: "transaction-note-editor",
-            onClose: { noteEditorPresented = false }
-        ) {
-            MPTextEditor(title: "Ghi chú", text: $noteDraft, placeholder: "Ví dụ: Ăn trưa")
-        } footer: {
-            MPButton("Lưu ghi chú") {
-                note = noteDraft
-                noteEditorPresented = false
-            }
-            .accessibilityIdentifier("transaction-note-save")
-        }
         .mpFormBottomSheet(
             isPresented: $categoryPickerPresented,
             title: "Chọn danh mục",
@@ -1447,13 +1751,13 @@ struct TransactionEditorView: View {
     private var ordinaryFields: some View {
         Group {
             MPDivider()
-            MPGroupedRow { MPOptionSelector(title: "Ví", options: walletOptions, selectionID: $walletID, iconName: "wallet.pass.fill", accessibilityIdentifier: "transaction-wallet-row") }
+            MPGroupedRow { MPWalletField(title: "Ví", wallets: TransactionsViewModel.ordinaryTransactionWallets(wallets), selectionID: $walletID, isInGroup: true, accessibilityIdentifier: "transaction-wallet-row") }
             MPInsetDivider()
-            MPGroupedRow { MPAmountField(title: "Số tiền", text: $amount, presentation: .transaction) }
+            MPGroupedRow { MPAmountField(title: "Số tiền", text: $amount, presentation: .transaction, autoFocus: transaction == nil && amount.isEmpty) }
             MPInsetDivider()
             MPGroupedRow { MPFormRow(title: "Danh mục", iconName: selectedCategoryGlyph, value: selectedCategory?.name ?? "Chọn danh mục", accessibilityIdentifier: "transaction-category-row") { categoryPickerPresented = true } }
             MPInsetDivider()
-            MPGroupedRow { MPFormRow(title: "Ghi chú", iconName: "text.alignleft", value: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Thêm ghi chú" : note, accessibilityIdentifier: "transaction-note-row") { noteDraft = note; noteEditorPresented = true } }
+            MPGroupedRow { noteRow }
             MPInsetDivider()
             MPGroupedRow { MPDateStepper(date: date, timeZone: timezone, onPrevious: { shiftDate(by: -1) }, onNext: { shiftDate(by: 1) }, onSelect: { date = $0 }, accessibilityIdentifier: "transaction-date-stepper") }
             if canUseJar {
@@ -1481,17 +1785,56 @@ struct TransactionEditorView: View {
     private var debtFields: some View {
         Group {
             MPDivider()
-            MPGroupedRow { MPOptionSelector(title: "Chiều khoản vay", options: [MPSelectionOption(id: "borrowed", label: "Tôi vay"), MPSelectionOption(id: "lent", label: "Tôi cho vay")], selectionID: $debtDirection, accessibilityIdentifier: "debt-direction-selector") }
+            MPGroupedRow { MPOptionSelector(title: "Chiều khoản vay", options: [MPSelectionOption(id: "borrowed", label: "Tôi vay"), MPSelectionOption(id: "lent", label: "Tôi cho vay")], selectionID: $debtDirection, iconName: "arrow.left.arrow.right", accessibilityIdentifier: "debt-direction-selector") }
             MPInsetDivider()
             MPGroupedRow { MPAmountField(title: "Tiền gốc", text: $amount, presentation: .transaction) }
             MPInsetDivider()
-            MPGroupedRow { MPTextField(title: "Đối tác", text: $debtCounterparty, placeholder: "Tên người hoặc tổ chức", accessibilityIdentifier: "debt-counterparty") }
+            MPGroupedRow {
+                MPTextSheetRow(title: "Đối tác", sheetTitle: "Đối tác", iconName: "person", emptyValue: "Thêm người hoặc tổ chức", placeholder: "Ví dụ: Anh Nam", text: $debtCounterparty,
+                               rowIdentifier: "debt-counterparty-row", sheetIdentifier: "debt-counterparty-editor", saveTitle: "Lưu đối tác", saveIdentifier: "debt-counterparty-save")
+            }
             MPInsetDivider()
-            MPGroupedRow { MPTextField(title: "Ngày đến hạn", text: $debtDueOn, placeholder: "YYYY-MM-DD", accessibilityIdentifier: "debt-due-on") }
+            MPGroupedRow { noteRow }
             MPInsetDivider()
-            MPGroupedRow { MPTextEditor(title: "Ghi chú", text: $note, placeholder: "Không bắt buộc") }
+            MPGroupedRow { MPDateStepper(date: debtDueDate, timeZone: timezone, onPrevious: { shiftDebtDueDate(by: -1) }, onNext: { shiftDebtDueDate(by: 1) }, onSelect: { setDebtDueDate($0) }, accessibilityIdentifier: "debt-due-on", title: "Ngày đến hạn") }
             MPGroupedRow { MPText("Khoản vay/nợ chỉ tạo sổ theo dõi, không làm thay đổi số dư ví.", style: .secondary) }
         }
+    }
+
+    private var reminderBinding: Binding<Date> {
+        Binding(get: { reminderDate }, set: { value in
+            reminderDate = value
+            details.remindAt = Self.timestamp(from: value, timezone: timezone)
+        })
+    }
+
+    /// Turning it on suggests 08:00 a week from today and asks for notification permission.
+    private func toggleReminder() {
+        guard details.remindAt == nil else { details.remindAt = nil; return }
+        reminderBinding.wrappedValue = TransactionReminderScheduler.suggestedDate(now: Date(), timeZone: accountZone)
+        Task { await TransactionReminderScheduler.requestPermission() }
+    }
+
+    /// The same note row and sheet on all three entry tabs.
+    private var noteRow: some View {
+        MPTextSheetRow(title: "Ghi chú", sheetTitle: "Ghi chú giao dịch", emptyValue: "Thêm ghi chú", placeholder: "Ví dụ: Ăn trưa", text: $note,
+                       rowIdentifier: "transaction-note-row", sheetIdentifier: "transaction-note-editor", saveTitle: "Lưu ghi chú", saveIdentifier: "transaction-note-save")
+    }
+
+    /// The draft keeps the server's calendar-date string; the stepper edits it in the account timezone.
+    private var accountZone: TimeZone { TimeZone(identifier: timezone) ?? .current }
+
+    private var debtDueDate: Date {
+        MPFormat.parseCalendarDate(debtDueOn, timeZone: accountZone) ?? Date()
+    }
+
+    private func setDebtDueDate(_ value: Date) {
+        debtDueOn = MPFormat.calendarDateString(value, timeZone: accountZone)
+    }
+
+    private func shiftDebtDueDate(by days: Int) {
+        let calendar = MPCalendarGrid.calendar(timeZone: accountZone)
+        if let next = calendar.date(byAdding: .day, value: days, to: debtDueDate) { setDebtDueDate(next) }
     }
 
     private var entryModeOptions: [(id: String, title: String)] {
@@ -1562,6 +1905,10 @@ struct TransactionEditorView: View {
             errorMessage = "Chuyến đã chọn không áp dụng cho ví này. Hãy chọn chuyến khác hoặc gỡ liên kết."
             return
         }
+        if supportsDetails, let message = details.validationMessage {
+            errorMessage = message
+            return
+        }
         isSaving = true
         errorMessage = nil
         defer { isSaving = false }
@@ -1588,7 +1935,11 @@ struct TransactionEditorView: View {
                 ? false
                 : autoLinkTravel
             let occurredAt = queuedTransactionInput.flatMap { MPFormat.parseInstant($0.occurredAt) == date ? $0.occurredAt : nil } ?? Self.timestamp(from: date, timezone: timezone)
-            let input = TransactionInputModel(walletID: wallet.id, categoryID: selectedCategory.id, jarID: jarID.isEmpty ? nil : jarID, type: type, amount: parsed, occurredAt: occurredAt, note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.trimmingCharacters(in: .whitespacesAndNewlines), includedInReports: includedInReports, travelEventID: selectedTravelEventID, autoLinkTravel: autoLinkTravel)
+            var input = TransactionInputModel(walletID: wallet.id, categoryID: selectedCategory.id, jarID: jarID.isEmpty ? nil : jarID, type: type, amount: parsed, occurredAt: occurredAt, note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.trimmingCharacters(in: .whitespacesAndNewlines), includedInReports: includedInReports, travelEventID: selectedTravelEventID, autoLinkTravel: autoLinkTravel)
+            if supportsDetails {
+                // A stored row keeps untouched values; a new row or replaced draft states them all.
+                details.apply(to: &input, original: transaction.map { TransactionDetailsDraft(with: $0.with, locationLabel: $0.locationLabel, remindAt: $0.remindAt) })
+            }
             if let transaction {
                 var versioned = input
                 versioned.expectedVersion = transaction.version
@@ -1655,7 +2006,6 @@ struct TransactionEditorView: View {
         }
     }
 
-    private var walletOptions: [MPSelectionOption] { TransactionsViewModel.ordinaryTransactionWallets(wallets).map { MPSelectionOption(id: $0.id, label: $0.name) } }
     private var travelEventOptions: [MPSelectionOption] {
         let applicable = travelEvents.filter { TravelEventSelectionPolicy.applies($0, walletID: walletID) }
         var options = [MPSelectionOption(id: "", label: "Không gắn chuyến")] + applicable.map { MPSelectionOption(id: $0.id, label: $0.name) }
@@ -1689,6 +2039,7 @@ struct TransactionEditorView: View {
 }
 
 struct TransactionDetailView: View {
+    @Environment(\.mpFinancialQueue) private var financialQueue
     let api: FinanceAPI
     let transaction: TransactionModel
     let ownerID: String?
@@ -1704,6 +2055,8 @@ struct TransactionDetailView: View {
     @State private var travelEvents: [TravelEventModel] = []
     @State private var travelEventID = ""
     @State private var travelError: String?
+    /// The other leg of a transfer, when the screen that opened this detail has it loaded.
+    var related: RelatedTransfer? = nil
     @Environment(\.timeZone) private var timeZone
     @Environment(\.mpFinancialValuesMasked) private var masked
 
@@ -1763,6 +2116,12 @@ struct TransactionDetailView: View {
         )
     }
 
+    func showing(related: RelatedTransfer?) -> TransactionDetailView {
+        var copy = self
+        copy.related = related
+        return copy
+    }
+
     var body: some View {
         MPEditorScaffold(isBusy: false) {
             MPReferenceScreenHeader(
@@ -1810,7 +2169,16 @@ struct TransactionDetailView: View {
                         MPButton("Lưu liên kết chuyến", style: .secondary) {
                             Task {
                                 let eventID = travelEventID.isEmpty ? nil : travelEventID
-                                do { _ = try await api.updateTransactionTravel(id: transaction.id, eventID: eventID); travelError = nil }
+                                do {
+                                    if let financialQueue, financialQueue.canQueue(.travel), !TransactionsViewModel.isLocalOnlyRow(transaction) {
+                                        var change = LedgerChange(kind: .travel, targetID: transaction.id, rows: [transaction], expectedVersion: LedgerChange.version(of: [transaction]))
+                                        change.travelEventID = eventID
+                                        _ = try await financialQueue.submit(.change(change), key: UUID())
+                                    } else {
+                                        _ = try await api.updateTransactionTravel(id: transaction.id, eventID: eventID)
+                                    }
+                                    travelError = nil
+                                }
                                 catch { travelError = "Không thể cập nhật liên kết chuyến." }
                             }
                         }
@@ -1818,6 +2186,19 @@ struct TransactionDetailView: View {
                         if let travelError {
                             MPGroupedRow { MPStatusMessage(text: travelError, tone: .danger) }
                         }
+                    }
+                }
+            }
+            if let related {
+                MPSurfaceCard(style: .grouped) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        MPGroupedRow { MPText("Giao dịch liên quan", style: .secondary) }
+                        MPInsetDivider()
+                        MPGroupedRow {
+                            MPMetricRow(title: related.title, value: MPFormat.money(related.amount), masked: masked,
+                                        tone: related.isIncoming ? .income : .expense)
+                        }
+                        .accessibilityIdentifier("transaction-detail-related")
                     }
                 }
             }
@@ -1895,39 +2276,50 @@ struct TransferEditorView: View {
     }
 
     var body: some View {
-        ScrollView { VStack(alignment: .leading, spacing: 16) {
-            MPScreenHeader(title: queuedMutation != nil ? "Sửa bản nháp chuyển ví" : existingTransferID == nil ? "Chuyển tiền" : "Sửa chuyển tiền", leading: { MPIconButton(systemName: "xmark", label: "Đóng", action: onCancel) }, trailing: { EmptyView() })
-            MPText("Chuyển tiền tạo cặp giao dịch nguyên tử giữa hai ví; không tính vào báo cáo.", style: .secondary)
-            if queuedMutation != nil { MPStatusMessage(text: "Hãy thay đổi thông tin rồi xác nhận bản sửa với key mới. Không sửa cặp giao dịch đã có trên máy chủ.") }
-            MPOptionSelector(
-                title: "Từ ví",
-                options: walletOptions,
-                selectionID: $sourceID,
-                accessibilityIdentifier: "transfer-source-wallet",
-                isEnabled: existingTransferID == nil
-            )
-            MPOptionSelector(
-                title: "Đến ví",
-                options: walletOptions,
-                selectionID: $destinationID,
-                accessibilityIdentifier: "transfer-destination-wallet",
-                isEnabled: existingTransferID == nil
-            )
-            MPAmountField(title: "Số tiền", text: $amount)
-            MPDateField(title: "Ngày chuyển", date: $date, timeZone: timezone)
-            MPTextField(title: "Ghi chú", text: $note)
+        MPEditorScaffold(
+            title: queuedMutation != nil ? "Sửa bản nháp chuyển ví" : existingTransferID == nil ? "Chuyển tiền" : "Sửa chuyển tiền",
+            isBusy: saving,
+            onCancel: onCancel
+        ) {
+            if queuedMutation != nil {
+                MPStatusMessage(text: "Hãy thay đổi thông tin rồi xác nhận bản sửa với key mới. Không sửa cặp giao dịch đã có trên máy chủ.")
+            }
+            MPSurfaceCard(style: .grouped) {
+                VStack(alignment: .leading, spacing: 0) {
+                    MPGroupedRow { MPWalletField(title: "Từ ví", wallets: Self.transferWallets(wallets), selectionID: $sourceID, isInGroup: true, isEnabled: existingTransferID == nil, accessibilityIdentifier: "transfer-source-wallet") }
+                    MPInsetDivider()
+                    MPGroupedRow { MPWalletField(title: "Đến ví", wallets: Self.transferWallets(wallets), selectionID: $destinationID, isInGroup: true, isEnabled: existingTransferID == nil, accessibilityIdentifier: "transfer-destination-wallet") }
+                    MPInsetDivider()
+                    MPGroupedRow { MPAmountField(title: "Số tiền", text: $amount, presentation: .transaction) }
+                    MPInsetDivider()
+                    MPGroupedRow {
+                        MPTextSheetRow(title: "Ghi chú", sheetTitle: "Ghi chú chuyển tiền", emptyValue: "Thêm ghi chú", text: $note,
+                                       rowIdentifier: "transfer-note-row", sheetIdentifier: "transfer-note-editor", saveTitle: "Lưu ghi chú", saveIdentifier: "transfer-note-save")
+                    }
+                    MPInsetDivider()
+                    MPGroupedRow {
+                        MPDateStepper(date: date, timeZone: timezone, onPrevious: { shiftDate(by: -1) }, onNext: { shiftDate(by: 1) }, onSelect: { date = $0 }, accessibilityIdentifier: "transfer-date-stepper", title: "Ngày chuyển")
+                    }
+                }
+            }
+            MPText("Chuyển tiền tạo hai giao dịch đi và đến cùng lúc; không tính vào báo cáo.", style: .secondary)
+        } footer: {
             if let error { MPStatusMessage(text: error, tone: .danger) }
             MPButton(queuedMutation != nil ? "Xác nhận bản sửa" : existingTransferID == nil ? "Xác nhận chuyển" : "Lưu thay đổi", isLoading: saving) { Task { await save() } }
-        }.padding(MPMetrics.pagePadding) }
-        .environment(\.timeZone, TimeZone(identifier: timezone) ?? .current)
-        .safeAreaInset(edge: .bottom) {
-            MPBottomNavigationInset()
+                .accessibilityIdentifier("transfer-save-footer")
         }
+        .environment(\.timeZone, TimeZone(identifier: timezone) ?? .current)
+        .interactiveDismissDisabled(saving)
         .task {
             let eligibleWallets = Self.transferWallets(wallets)
             if sourceID.isEmpty { sourceID = eligibleWallets.first?.id ?? "" }
             if destinationID.isEmpty { destinationID = eligibleWallets.dropFirst().first?.id ?? eligibleWallets.first?.id ?? "" }
         }
+    }
+
+    private func shiftDate(by days: Int) {
+        let calendar = MPCalendarGrid.calendar(timeZone: TimeZone(identifier: timezone) ?? .current)
+        date = calendar.date(byAdding: .day, value: days, to: date) ?? date
     }
 
     private func save() async {
@@ -1942,7 +2334,17 @@ struct TransferEditorView: View {
                 if calendar.isDate(original, inSameDayAs: date) { occurredAt = draft.occurredAt }
             }
             let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let existingTransferID { _ = try await api.updateTransfer(id: existingTransferID, input: TransferUpdateInputModel(amount: parsed, occurredAt: occurredAt, note: trimmedNote.isEmpty ? nil : trimmedNote)) }
+            if let existingTransferID {
+                let update = TransferUpdateInputModel(amount: parsed, occurredAt: occurredAt, note: trimmedNote.isEmpty ? nil : trimmedNote)
+                let pair = transactions.filter { $0.transferID == existingTransferID }
+                if let financialQueue, financialQueue.canQueue(.transferUpdate), pair.count == 2, !pair.contains(where: TransactionsViewModel.isLocalOnlyRow) {
+                    var change = LedgerChange(kind: .transferUpdate, targetID: existingTransferID, rows: pair, expectedVersion: LedgerChange.version(of: pair))
+                    change.transfer = update
+                    _ = try await financialQueue.submit(.change(change), key: intentKey)
+                } else {
+                    _ = try await api.updateTransfer(id: existingTransferID, input: update)
+                }
+            }
             else {
                 let input = TransferInputModel(sourceWalletID: from.id, destinationWalletID: to.id, amount: parsed, occurredAt: occurredAt, note: trimmedNote.isEmpty ? nil : trimmedNote)
                 if let queuedMutation {
@@ -1955,7 +2357,6 @@ struct TransferEditorView: View {
         }
         catch { self.error = queuedMutation == nil ? "Không thể chuyển tiền. Số dư hoặc ví có thể không hợp lệ." : "Hãy thay đổi thông tin hợp lệ và kiểm tra đúng tài khoản trước khi xác nhận bản sửa." }
     }
-    private var walletOptions: [MPSelectionOption] { Self.transferWallets(wallets).map { MPSelectionOption(id: $0.id, label: $0.name) } }
     static func transferWallets(_ wallets: [WalletModel]) -> [WalletModel] { wallets.filter { $0.type != "credit" } }
     static func timestamp(_ date: Date, timezone: String) -> String {
         let zone = TimeZone(identifier: timezone) ?? .current
@@ -1967,16 +2368,39 @@ struct TransferEditorView: View {
     }
 }
 
+/// The owner states what the wallet really holds; the ledger records the difference.
+struct BalanceAdjustment: Equatable {
+    let amount: Int64
+    let direction: String
+
+    init(amount: Int64, direction: String) {
+        self.amount = amount
+        self.direction = direction
+    }
+
+    /// Nil when there is nothing valid to record: no entry, or no change.
+    /// The amount field keeps the magnitude and its sign apart, because the number pad has no minus key.
+    init?(current: Int64, actualText: String, isNegative: Bool = false) {
+        guard let magnitude = MPFormat.parseNonNegativeInteger(actualText) else { return nil }
+        let actual = isNegative ? -magnitude : magnitude
+        let (difference, overflow) = actual.subtractingReportingOverflow(current)
+        guard !overflow, difference != 0, difference != Int64.min else { return nil }
+        self.init(amount: abs(difference), direction: difference > 0 ? "increase" : "decrease")
+    }
+}
+
 struct AdjustmentEditorView: View {
+    @Environment(\.mpFinancialQueue) private var financialQueue
+    @State private var intentKey = UUID()
+    @State private var occurredAt = Date()
     let api: FinanceAPI
     let wallets: [WalletModel]
     let timezone: String
     let onSaved: () -> Void
     let onCancel: () -> Void
     @State private var walletID = ""
-    @State private var direction = "increase"
-    @State private var amount = ""
-    @State private var note = ""
+    @State private var actualBalance = ""
+    @State private var isOverdrawn = false
     @State private var saving = false
     @State private var error: String?
 
@@ -1989,22 +2413,49 @@ struct AdjustmentEditorView: View {
     }
 
     var body: some View {
-        ScrollView { VStack(alignment: .leading, spacing: 16) {
-            MPScreenHeader(title: "Điều chỉnh số dư", leading: { MPIconButton(systemName: "xmark", label: "Đóng", action: onCancel) }, trailing: { EmptyView() })
-            MPOptionSelector(title: "Ví", options: ledgerWallets.map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: $walletID)
-            MPWalletSelector(title: "Hướng", options: ["increase", "decrease"], selection: $direction)
-            MPAmountField(title: "Số tiền", text: $amount)
-            MPTextField(title: "Lý do", text: $note)
+        MPEditorScaffold(title: "Điều chỉnh số dư", isBusy: saving, onCancel: onCancel) {
+            MPSurfaceCard(style: .grouped) {
+                VStack(alignment: .leading, spacing: 0) {
+                    MPGroupedRow { MPWalletField(title: "Ví", wallets: ledgerWallets, selectionID: $walletID, isInGroup: true) }
+                    MPInsetDivider()
+                    MPGroupedRow { MPAmountField(title: "Nhập số dư hiện tại của ví", text: $actualBalance, presentation: .transaction, accessibilityIdentifier: "adjustment-actual-balance", isNegative: $isOverdrawn) }
+                }
+            }
+        } footer: {
             if let error { MPStatusMessage(text: error, tone: .danger) }
-            MPButton("Lưu điều chỉnh", isLoading: saving) { Task { await save() } }
-        }.padding(MPMetrics.pagePadding) }
-        .safeAreaInset(edge: .bottom) {
-            MPBottomNavigationInset()
+            MPButton("Lưu điều chỉnh", isLoading: saving, isDisabled: change == nil) { Task { await save() } }
+                .accessibilityIdentifier("adjustment-save-footer")
         }
+        .interactiveDismissDisabled(saving)
         .task { if walletID.isEmpty { walletID = ledgerWallets.first?.id ?? "" } }
+        // The field starts at the recorded balance; the owner overwrites it with what the wallet really holds.
+        .onChange(of: walletID) { _, _ in prefill() }
+    }
+    private func prefill() {
+        let balance = selectedWallet?.currentBalance ?? 0
+        isOverdrawn = balance < 0
+        actualBalance = selectedWallet == nil ? "" : String(balance.magnitude)
     }
     private var ledgerWallets: [WalletModel] { wallets.filter { $0.type != "credit" } }
-    private func save() async { guard let selected = ledgerWallets.first(where: { $0.id == walletID }), let parsed = MPFormat.parsePositiveInteger(amount) else { error = "Chọn ví và nhập số tiền hợp lệ."; return }; saving = true; defer { saving = false }; do { _ = try await api.createAdjustment(AdjustmentInputModel(walletID: selected.id, amount: parsed, direction: direction, occurredAt: Self.timestamp(Date(), timezone: timezone), note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.trimmingCharacters(in: .whitespacesAndNewlines))); onSaved() } catch { self.error = "Không thể điều chỉnh số dư." } }
+    private var selectedWallet: WalletModel? { ledgerWallets.first(where: { $0.id == walletID }) }
+    private var change: BalanceAdjustment? {
+        selectedWallet.flatMap { BalanceAdjustment(current: $0.currentBalance, actualText: actualBalance, isNegative: isOverdrawn) }
+    }
+    private func save() async { guard let selected = selectedWallet, let change else { error = "Chọn ví và nhập số dư thực tế khác số dư đang ghi."; return }; saving = true; defer { saving = false }
+        var input = AdjustmentInputModel(walletID: selected.id, amount: change.amount, direction: change.direction, occurredAt: Self.timestamp(occurredAt, timezone: timezone), note: nil)
+        do {
+            if let financialQueue, financialQueue.canQueue(.adjustment) {
+                let id = intentKey.uuidString.lowercased()
+                input.id = id
+                var change = LedgerChange(kind: .adjustment, targetID: id)
+                change.adjustment = input
+                _ = try await financialQueue.submit(.change(change), key: intentKey)
+            } else {
+                _ = try await api.createAdjustment(input)
+            }
+            onSaved()
+        } catch { self.error = "Không thể điều chỉnh số dư." }
+    }
 
     static func timestamp(_ date: Date, timezone: String) -> String {
         let zone = TimeZone(identifier: timezone) ?? .current

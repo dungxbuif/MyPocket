@@ -479,3 +479,24 @@ mode is disabled by default and requires the explicit
 `docs/work/tickets/BANK-NOTIFICATION-IMPORT-20261117-DETAIL_DESIGN.md` for the
 automatic-mode safety gates; the user setup walkthrough is
 `docs/guides/apple-shortcut-bank-notifications.md`.
+
+## Transaction list filtering and paging — 2026-12-02 (not released)
+
+`GET /api/v1/transactions` accepts optional `from` (inclusive) and `to`
+(exclusive) RFC3339 instants, `wallet_id`, `category_id`, `type`, `limit`
+(1–500) and `cursor`, with the existing `jar_id`. If any parameter other than
+`jar_id` alone is present, rows are ordered by `occurred_at` then `id`,
+descending, and `meta.next_cursor` is set while more rows exist. A cursor is
+bound to its filters; invalid input returns `400`. Without these parameters the
+response is unchanged. Filtering happens after the owner's rows are loaded.
+
+## Transaction details (parity S1) — 2026-12-02 (not released)
+
+`POST /api/v1/transactions` and `PATCH /api/v1/transactions/{id}` (with or without
+`Mutation-Contract: 2`) accept optional `with` (array of 1–80 character names,
+at most 10, duplicates ignored case-insensitively), `location_label` (1–200
+characters of text; blank clears) and `remind_at` (RFC3339, same range as
+`occurred_at`; an empty string clears). On PATCH an omitted field keeps its value and `null` clears it.
+Responses include the fields only when set. The server only stores `remind_at`;
+reminders are the app's job. Advertised as `transaction_details_v1` in
+`GET /api/v1/sync/capabilities` `features`.

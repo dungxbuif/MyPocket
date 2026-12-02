@@ -1385,11 +1385,15 @@ definitions:
         type: string
       jar_name:
         type: string
+      location_label:
+        type: string
       note:
         type: string
       occurred_at:
         type: string
       owner_id:
+        type: string
+      remind_at:
         type: string
       transfer_id:
         type: string
@@ -1403,6 +1407,10 @@ definitions:
         type: integer
       wallet_id:
         type: string
+      with:
+        items:
+          type: string
+        type: array
     type: object
   entity.TravelEvent:
     properties:
@@ -1566,10 +1574,19 @@ definitions:
     type: object
   httpapi.SyncCapabilitiesResponse:
     properties:
+      client_ids:
+        description: 'ClientIDs: transaction creates honour client generated identifiers.'
+        type: boolean
       contract_version:
         type: integer
       enabled:
         type: boolean
+      features:
+        description: Features lists optional server capabilities; clients show matching
+          UI only when listed.
+        items:
+          type: string
+        type: array
       idempotency_key_required_for_offline:
         type: boolean
       legacy_unkeyed_online:
@@ -1582,12 +1599,18 @@ definitions:
         type: string
       transaction_create_context:
         type: string
+      versioned_writes:
+        description: 'VersionedWrites: Mutation-Contract 2 edits and deletes are replay-safe
+          and version checked.'
+        type: boolean
     type: object
   httpapi.adjustmentInput:
     properties:
       amount:
         type: integer
       direction:
+        type: string
+      id:
         type: string
       note:
         type: string
@@ -2208,13 +2231,22 @@ definitions:
         type: string
       expected_version:
         type: integer
+      id:
+        description: ID lets an offline client reference the row before it syncs;
+          requires Idempotency-Key.
+        type: string
       included_in_reports:
         type: boolean
       jar_id:
         type: string
+      location_label:
+        type: string
       note:
         type: string
       occurred_at:
+        type: string
+      remind_at:
+        format: date-time
         type: string
       travel_event_id:
         type: string
@@ -2222,6 +2254,12 @@ definitions:
         type: string
       wallet_id:
         type: string
+      with:
+        description: Optional details (S1). Omitted means unchanged on edit; null
+          clears.
+        items:
+          type: string
+        type: array
     type: object
   httpapi.transactionInput:
     properties:
@@ -2235,9 +2273,14 @@ definitions:
         type: boolean
       jar_id:
         type: string
+      location_label:
+        type: string
       note:
         type: string
       occurred_at:
+        type: string
+      remind_at:
+        format: date-time
         type: string
       travel_event_id:
         type: string
@@ -2245,18 +2288,30 @@ definitions:
         type: string
       wallet_id:
         type: string
+      with:
+        description: Optional details (S1). Omitted means unchanged on edit; null
+          clears.
+        items:
+          type: string
+        type: array
     type: object
   httpapi.transferInput:
     properties:
       amount:
         type: integer
+      destination_id:
+        type: string
       destination_wallet_id:
         type: string
       note:
         type: string
       occurred_at:
         type: string
+      source_id:
+        type: string
       source_wallet_id:
+        type: string
+      transfer_id:
         type: string
     type: object
   httpapi.transferUpdateInput:
@@ -4024,9 +4079,18 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/httpapi.creditEntryInput'
+      - description: Reuse the same key and body to retry safely; a replay answers
+          200
+        in: header
+        name: Idempotency-Key
+        type: string
       produces:
       - application/json
       responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/entity.Transaction'
         "201":
           description: Created
           schema:
@@ -4041,6 +4105,10 @@ paths:
             $ref: '#/definitions/httpapi.Problem'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/httpapi.Problem'
       security:
@@ -4064,9 +4132,20 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/httpapi.creditPaymentInput'
+      - description: Reuse the same key and body to retry safely; a replay answers
+          200
+        in: header
+        name: Idempotency-Key
+        type: string
       produces:
       - application/json
       responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/entity.Transaction'
+            type: array
         "201":
           description: Created
           schema:
@@ -4083,6 +4162,10 @@ paths:
             $ref: '#/definitions/httpapi.Problem'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/httpapi.Problem'
       security:
@@ -6068,6 +6151,35 @@ paths:
         in: query
         name: jar_id
         type: string
+      - description: Inclusive RFC3339 lower bound
+        in: query
+        name: from
+        type: string
+      - description: Exclusive RFC3339 upper bound
+        in: query
+        name: to
+        type: string
+      - description: Wallet filter
+        in: query
+        name: wallet_id
+        type: string
+      - description: Category filter
+        in: query
+        name: category_id
+        type: string
+      - description: income, expense or adjustment
+        in: query
+        name: type
+        type: string
+      - description: Page size 1-500; without paging or filter parameters the whole
+          ledger is returned
+        in: query
+        name: limit
+        type: integer
+      - description: meta.next_cursor of the previous page, with the same filters
+        in: query
+        name: cursor
+        type: string
       produces:
       - application/json
       responses:
@@ -6219,6 +6331,10 @@ paths:
       produces:
       - application/octet-stream
       responses:
+        "200":
+          description: Short-lived private object URL when Accept is application/json
+          schema:
+            $ref: '#/definitions/httpapi.Response'
         "302":
           description: Redirect to a short-lived private object URL
         "404":

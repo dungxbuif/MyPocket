@@ -143,7 +143,7 @@ func (r *TravelPostgresRepository) Delete(ownerID, id string) error {
 			}
 			return err
 		}
-		if err := tx.Model(&entity.Transaction{}).Where("owner_id = ? AND travel_event_id = ?", ownerID, id).Update("travel_event_id", nil).Error; err != nil {
+		if err := tx.Model(&entity.Transaction{}).Where("owner_id = ? AND travel_event_id = ?", ownerID, id).Updates(map[string]any{"travel_event_id": nil, "version": gorm.Expr("version + 1")}).Error; err != nil {
 			return err
 		}
 		return tx.Delete(&event).Error
@@ -202,7 +202,7 @@ func (r *TravelPostgresRepository) LinkTransaction(ownerID, transactionID string
 				return travelrepo.ErrTravelTransaction
 			}
 		}
-		if err := tx.Model(&row).Update("travel_event_id", eventID).Error; err != nil {
+		if err := tx.Model(&row).Updates(map[string]any{"travel_event_id": eventID, "version": gorm.Expr("version + 1")}).Error; err != nil {
 			return err
 		}
 		return tx.Where("id = ?", row.ID).First(&result).Error

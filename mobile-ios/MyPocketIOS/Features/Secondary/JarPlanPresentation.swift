@@ -310,6 +310,12 @@ struct JarDetailView: View {
     private func load() async {
         guard !loading else { return }
         loading = true; defer { loading = false }
+        if transactions.isEmpty {
+            await APIClient.paintFromDevice {
+                transactions = try await api.transactions(jarID: jarID).sorted { $0.occurredAt > $1.occurredAt }
+                categories = try await api.categories()
+            }
+        }
         do {
             async let rows = api.transactions(jarID: jarID)
             async let cats = api.categories()

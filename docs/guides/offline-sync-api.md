@@ -301,3 +301,31 @@ cho giao dịch gửi muộn.
 | Outstanding | authenticated capability payload, full cache/recovery/transfer/session UI verification and physical-device UAT; no full offline availability claim until those gates pass |
 
 [API/OpenAPI](../architecture/API.md), [verification](../work/tickets/OFFLINE-CREATE-RECEIPTS-20261014.md).
+
+## Mutation contract 2 (implemented 2026-11-27, not released)
+
+Send `Mutation-Contract: 2` with one `Idempotency-Key` to make these writes
+replay-safe: `PATCH`/`DELETE /transactions/{id}`, `PATCH /transactions/{id}/travel`,
+`PATCH`/`DELETE /transactions/transfer/{transfer_id}` and
+`POST /transactions/adjustment`. All but the adjustment require `expected_version`
+in the body (for a transfer, the newer of its two rows).
+
+Success is always 200 with `meta.mutation` `{operation, idempotency_key, status,
+replayed, resources:[{type,id,version}]}`. A replay is answered before the row is
+looked up. 409 `VERSION_CONFLICT` or `IDEMPOTENCY_KEY_REUSED`; 404 for a missing
+row; 422 for a business-rule refusal. Without the header, behaviour is unchanged.
+
+Keyed creates accept client UUIDs: `id` (transaction; adjustment with the
+contract header) and `transfer_id`, `source_id`, `destination_id` (transfer).
+A used identifier returns 409 `ID_CONFLICT`. Capabilities add the operation
+names plus `client_ids` and `versioned_writes`.
+
+## Credit entry and payment replay protection (2026-11-27, not released)
+
+`POST /credit/wallets/{wallet_id}/entries` and `.../payments` honour one
+`Idempotency-Key` (no contract header needed). The first write answers 201 and a
+repeat answers 200 with the original rows; both carry `meta.mutation`. The same
+key with another body or wallet answers 409 `IDEMPOTENCY_KEY_REUSED`. A refused
+write stores no receipt. Without a key the routes behave as before and are not
+safe to retry. Clients must reuse the key and the exact body, including
+`occurred_at`, when retrying. These writes are not queued offline.

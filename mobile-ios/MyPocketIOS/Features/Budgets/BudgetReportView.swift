@@ -96,6 +96,7 @@ struct BudgetReportView: View {
         // refresh never flashes an empty report screen.
         loading = true; error = nil
         defer { loading = false }
+        if report == nil { await APIClient.paintFromDevice { report = try await api.budgetReport(id: budget.id, ownerID: ownerID) } }
         do {
             let loaded = try await api.budgetReport(id: budget.id, ownerID: ownerID)
             try Task.checkCancellation()

@@ -18,6 +18,36 @@ shared_fields:
 updated: 2026-11-27
 ---
 
+## Money Lover parity: server design and MCP M0 — 2026-12-02
+
+S1 server and app fields are implemented locally (`in_review`), not released. Release order: local-first phases 0–1, MCP M0, then S1 (migration 000059).
+
+`PARITY-SERVER-20261202`: [server design](tickets/PARITY-SERVER-20261202-DETAIL_DESIGN.md),
+[ADR-031 accepted](../decisions/ADR-031-debt-as-ledger-transaction.md). Decisions D1–D9 settled 2026-12-02 as recommended (owner delegated). S1 (transaction "Với", place label, reminder time) is implemented on the server, not released; app UI and local reminders open. S2–S6 not started.
+
+[MCP design](tickets/PARITY-MCP-20261202-DETAIL_DESIGN.md): M0 approved and implemented in the working tree
+(`in_review`), not committed or released. Open: release after local-first phases 0–1; agent evaluation with
+synthetic data; MCP replay tests for travel link, budget series, portfolio correction, advisor reset and
+notification import; remaining enums and required fields. Proposed server order: S1, S2, S4, S3, S5, S6.
+Two backend tests fail with and without M0 (budget series list, advisor async revocation); not investigated.
+[Backlog triage](audits/BACKLOG-TRIAGE-20261201.md) · [parity matrix](../design/reference-survey/2026-12-01-money-lover-parity-matrix.md).
+
+## Duplicate credit writes — fixed locally, release open, 2026-11-27
+
+Server and app replay protection implemented and tested. Production read-only
+check on 2026-11-27 found no credit wallet or card rows. Open: release (server
+first, then app).
+
+## Local-first writes — phases 0–1 implemented locally, release open, 2026-11-27
+
+`LOCAL-FIRST-WRITES-20261127`: durable offline create, edit and delete with
+replay receipts and version checks. Phases 0–1 approved and implemented, not
+committed or released; phases 2–4 are open. Separate live risk found while designing: credit entry and
+payment routes accept no idempotency key.
+[Detail design](tickets/LOCAL-FIRST-WRITES-20261127-DETAIL_DESIGN.md)
+
+## GitLab CI/CD preparation — in review, 2026-11-19
+
 ## Portfolio correction read-model — done, 2026-11-27
 
 Production committed an immutable trade replacement and advanced the asset

@@ -57,6 +57,7 @@ struct AppRootView: View {
         .environment(\.mpBackgroundWrites, backgroundWrites)
         .task(id: FinancialQueueLifecycle(ownerID: authenticatedOwnerID, foreground: scenePhase == .active)) {
             try? await auth.financialQueue?.updateLifecycle(ownerID: authenticatedOwnerID, isForeground: scenePhase == .active)
+            if scenePhase == .active { await auth.financialQueue?.refreshCapabilities() }
         }
         .task(id: authenticatedOwnerID) {
             guard authenticatedOwnerID != nil else { return }

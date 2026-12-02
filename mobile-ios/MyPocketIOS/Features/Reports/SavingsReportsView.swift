@@ -24,7 +24,7 @@ struct SavingsReportsView: View {
                         MPFinanceCard {
                             VStack(alignment: .leading, spacing: 8) {
                                 MPTextField(title: "Tháng (YYYY-MM)", text: $month, accessibilityIdentifier: "savings-report-month")
-                                MPOptionSelector(title: "Ví mục tiêu", options: [MPSelectionOption(id: "__all__", label: "Tất cả ví mục tiêu")] + wallets.map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: $walletID, emptyLabel: "Tất cả ví mục tiêu")
+                                MPWalletScopeSelector(wallets: wallets, selectionID: $walletID, allLabel: "Tất cả ví mục tiêu", accessibilityIdentifier: "form-row-Ví mục tiêu")
                                 MPButton("Xem báo cáo", isLoading: loading) { Task { await load() } }
                             }
                             .disabled(loading)
@@ -170,6 +170,15 @@ struct SavingsReportsView: View {
         error = nil
         guard ReportsMonthPolicy.isValid(requestedMonth) else { error = "Nhập tháng hợp lệ theo YYYY-MM."; return }
         loading = true; defer { loading = false }
+        if report == nil {
+            await APIClient.paintFromDevice {
+                let stored = try await api.savingsReport(month: requestedMonth, walletID: requestedWallet == "__all__" ? nil : requestedWallet, ownerID: ownerID)
+                let storedWallets = try await api.wallets(ownerID: ownerID)
+                guard requestedMonth == month.trimmingCharacters(in: .whitespacesAndNewlines), requestedWallet == walletID else { return }
+                wallets = storedWallets.filter { $0.type == "goal" }
+                report = stored
+            }
+        }
         do {
             async let result = api.savingsReport(month: requestedMonth, walletID: requestedWallet == "__all__" ? nil : requestedWallet, ownerID: ownerID)
             async let walletResult = api.wallets(ownerID: ownerID)

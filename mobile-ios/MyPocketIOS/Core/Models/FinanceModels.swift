@@ -9,11 +9,19 @@ struct OfflineSyncCapabilitiesModel: Codable, Equatable, Sendable {
     let idempotencyKeyRequiredForOffline: Bool
     let legacyUnkeyedOnline: Bool
     var transactionCreateContext: String? = nil
+    var clientIDs: Bool? = nil
+    var versionedWrites: Bool? = nil
+    var features: [String]? = nil
+
+    /// An older server ignores unknown fields, so details are offered only when advertised.
+    var supportsTransactionDetails: Bool { features?.contains("transaction_details_v1") == true }
+
+    static let createOperations: Set<String> = ["transaction.create", "transfer.create"]
 
     func supports(operation: String) -> Bool {
         guard enabled, contractVersion == 1, idempotencyKeyRequiredForOffline,
               receiptMetadata == "/meta/mutation",
-              operation == "transaction.create" || operation == "transfer.create" else { return false }
+              Self.createOperations.contains(operation) || (versionedWrites == true && LedgerChange.Kind(rawValue: operation) != nil) else { return false }
         return operations.contains(operation) && (operation != "transaction.create" || transactionCreateContext == "explicit_travel_v1")
     }
 }
@@ -245,6 +253,9 @@ struct TransactionModel: Codable, Identifiable, Equatable, Sendable {
     var updatedAt: String
     /// Server optimistic-lock version; sent back as `expected_version` when editing.
     var version: Int64? = nil
+    var with: [String]? = nil
+    var locationLabel: String? = nil
+    var remindAt: String? = nil
 }
 
 struct TransactionInputModel: Codable, Sendable {
@@ -260,6 +271,59 @@ struct TransactionInputModel: Codable, Sendable {
     var autoLinkTravel: Bool? = nil
     /// Set only for edits: the server rejects the write (409) when the row changed meanwhile.
     var expectedVersion: Int64? = nil
+    /// Client generated row identifier, sent only when the server honours it.
+    var id: String? = nil
+    /// Details: nil leaves the stored value, an empty value clears it.
+    var with: [String]? = nil
+    var locationLabel: String? = nil
+    var remindAt: String? = nil
+}
+
+/// "Với", place and reminder as the editor holds them.
+struct TransactionDetailsDraft: Equatable {
+    static let maxPeople = 10
+    static let maxPersonLength = 80
+    static let maxLocationLength = 200
+
+    var people = ""
+    var location = ""
+    var remindAt: String? = nil
+
+    init(people: String = "", location: String = "", remindAt: String? = nil) {
+        self.people = people
+        self.location = location
+        self.remindAt = remindAt
+    }
+
+    init(with: [String]?, locationLabel: String?, remindAt: String?) {
+        self.init(people: (with ?? []).joined(separator: ", "), location: locationLabel ?? "",
+                  remindAt: remindAt.flatMap { $0.isEmpty ? nil : $0 })
+    }
+
+    /// Comma separated names, trimmed, without case-insensitive repeats.
+    var names: [String] {
+        var seen = Set<String>()
+        return people.split(whereSeparator: { $0 == "," || $0.isNewline })
+            .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+
+    private var trimmedLocation: String { location.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var validationMessage: String? {
+        if names.count > Self.maxPeople { return "Mục Với tối đa \(Self.maxPeople) người." }
+        if names.contains(where: { $0.unicodeScalars.count > Self.maxPersonLength }) { return "Mỗi tên tối đa \(Self.maxPersonLength) ký tự." }
+        if trimmedLocation.unicodeScalars.count > Self.maxLocationLength { return "Địa điểm tối đa \(Self.maxLocationLength) ký tự." }
+        return nil
+    }
+
+    /// Writes only what differs from `original` (nil when creating), so an untouched value is kept.
+    func apply(to input: inout TransactionInputModel, original: TransactionDetailsDraft?) {
+        let before = original ?? TransactionDetailsDraft()
+        if names != before.names { input.with = names }
+        if trimmedLocation != before.trimmedLocation { input.locationLabel = trimmedLocation }
+        if remindAt != before.remindAt { input.remindAt = remindAt ?? "" }
+    }
 }
 
 struct BankNotificationImportInputModel: Codable, Sendable {
@@ -364,6 +428,9 @@ struct TransferInputModel: Codable, Sendable {
     var amount: Int64
     var occurredAt: String
     var note: String?
+    var transferID: String? = nil
+    var sourceID: String? = nil
+    var destinationID: String? = nil
 }
 
 struct TransferUpdateInputModel: Codable, Sendable {
@@ -373,6 +440,7 @@ struct TransferUpdateInputModel: Codable, Sendable {
 }
 
 struct AdjustmentInputModel: Codable, Sendable {
+    var id: String? = nil
     var walletID: String
     var amount: Int64
     var direction: String
@@ -1251,5 +1319,66 @@ enum APIKeySecretClipboard {
         guard !secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         write(secret)
         return true
+    }
+}
+
+/// Keeps one idempotency key and one timestamp per unanswered credit write, across closed
+/// forms and app restarts, so pressing save again cannot create a second ledger event.
+struct CreditSubmissionLedger {
+    struct Submission: Codable, Equatable {
+        let key: String
+        let occurredAt: String
+        let createdAt: Date
+    }
+
+    /// After this long the owner has had the statement to check; a new key and date are used.
+    static let lifetime: TimeInterval = 24 * 60 * 60
+    private static let storageKey = "mypocket.credit-submissions"
+    let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    /// `intent` lists what the owner typed; only its digest is stored.
+    func submission(for intent: [String], now: Date = Date()) -> Submission {
+        var pending = load(now: now)
+        let digest = Self.digest(intent)
+        if let known = pending[digest] { return known }
+        let created = Submission(key: UUID().uuidString, occurredAt: MPFormat.instantString(now), createdAt: now)
+        pending[digest] = created
+        save(pending)
+        return created
+    }
+
+    /// Call after any definite answer: recorded, already recorded, or refused.
+    func resolve(_ intent: [String], now: Date = Date()) {
+        var pending = load(now: now)
+        pending[Self.digest(intent)] = nil
+        save(pending)
+    }
+
+    /// True when the server may have recorded the write although no usable answer arrived.
+    static func isAmbiguous(_ error: Error) -> Bool {
+        guard let api = error as? APIError else { return true }
+        switch api {
+        case .transport, .decoding: return true
+        default:
+            guard let status = api.httpStatus else { return false }
+            return status == 408 || status == 429 || status >= 500
+        }
+    }
+
+    private func load(now: Date) -> [String: Submission] {
+        guard let data = defaults.data(forKey: Self.storageKey),
+              let stored = try? JSONDecoder().decode([String: Submission].self, from: data) else { return [:] }
+        return stored.filter { now.timeIntervalSince($0.value.createdAt) < Self.lifetime }
+    }
+
+    private func save(_ pending: [String: Submission]) {
+        defaults.set(try? JSONEncoder().encode(pending), forKey: Self.storageKey)
+    }
+
+    private static func digest(_ intent: [String]) -> String {
+        let encoded = (try? JSONEncoder().encode(intent)) ?? Data()
+        return SHA256.hash(data: encoded).map { String(format: "%02x", $0) }.joined()
     }
 }

@@ -434,7 +434,7 @@ struct MPSecureField: View {
 }
 
 @MainActor
-private struct MPNumberPadTextField: UIViewRepresentable {
+struct MPNumberPadTextField: UIViewRepresentable {
     enum Presentation: Equatable {
         case control
         case groupedControl
@@ -446,12 +446,20 @@ private struct MPNumberPadTextField: UIViewRepresentable {
     let accessibilityLabel: String
     var presentation: Presentation = .control
     var accessibilityIdentifier: String?
+    /// Non-nil gives the keyboard a ± key. `text` stays the magnitude.
+    var isNegative: Binding<Bool>? = nil
+    /// Opens the keypad as soon as the field appears, for forms where the amount comes first.
+    var autoFocus = false
 
     private var displayValue: String {
-        Self.display(text, presentation: presentation)
+        Self.signed(Self.display(text, presentation: presentation), negative: isNegative?.wrappedValue == true)
     }
 
-    private static func display(_ raw: String, presentation: Presentation) -> String {
+    fileprivate static func signed(_ display: String, negative: Bool) -> String {
+        negative ? "-" + display : display
+    }
+
+    fileprivate static func display(_ raw: String, presentation: Presentation) -> String {
         if presentation == .groupedControl {
             return MPFormat.groupedIntegerDisplay(raw, isEditing: false)
         }
@@ -466,7 +474,7 @@ private struct MPNumberPadTextField: UIViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(text: $text, presentation: presentation)
+        Coordinator(text: $text, presentation: presentation, isNegative: isNegative)
     }
 
     func makeUIView(context: Context) -> UITextField {
@@ -485,13 +493,20 @@ private struct MPNumberPadTextField: UIViewRepresentable {
         field.addTarget(context.coordinator, action: #selector(Coordinator.valueChanged(_:)), for: .editingChanged)
         field.addTarget(context.coordinator, action: #selector(Coordinator.editingDidBegin(_:)), for: .editingDidBegin)
         field.addTarget(context.coordinator, action: #selector(Coordinator.editingDidEnd(_:)), for: .editingDidEnd)
-        field.inputAccessoryView = context.coordinator.makeInputAccessoryView(for: field)
+        context.coordinator.attachKeypad(to: field)
+        if autoFocus {
+            // Wait for the presentation to finish, otherwise the field is not yet in a window.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak field] in field?.becomeFirstResponder() }
+        }
         return field
     }
 
     func updateUIView(_ field: UITextField, context: Context) {
         context.coordinator.presentation = presentation
-        let targetDisplay = presentation == .groupedControl && field.isFirstResponder ? text : displayValue
+        context.coordinator.sync(isNegative: isNegative)
+        // While the keypad owns the draft (including a pending calculation) the field must not be rewritten.
+        let keypadDisplay = context.coordinator.keypadDisplay(matching: text)
+        let targetDisplay = keypadDisplay ?? (presentation == .groupedControl && field.isFirstResponder ? text : displayValue)
         if field.text != targetDisplay {
             field.text = targetDisplay
             if field.isFirstResponder, let end = field.position(from: field.beginningOfDocument, offset: field.text?.utf16.count ?? 0) {
@@ -513,9 +528,98 @@ private struct MPNumberPadTextField: UIViewRepresentable {
         var presentation: MPNumberPadTextField.Presentation
         private weak var field: UITextField?
 
-        init(text: Binding<String>, presentation: MPNumberPadTextField.Presentation) {
+        private var isNegative: Binding<Bool>?
+        // Cached so a key handled before the next SwiftUI update still sees the new sign.
+        private var negative: Bool
+
+        init(text: Binding<String>, presentation: MPNumberPadTextField.Presentation, isNegative: Binding<Bool>? = nil) {
             self.text = text
             self.presentation = presentation
+            self.isNegative = isNegative
+            self.negative = isNegative?.wrappedValue == true
+        }
+
+        func sync(isNegative: Binding<Bool>?) {
+            self.isNegative = isNegative
+            negative = isNegative?.wrappedValue == true
+        }
+
+        private let keyboardState = MPAmountKeyboardState()
+        private var expression: MPAmountExpression?
+        private var published: String?
+        private var publishedNegative = false
+
+        func attachKeypad(to field: UITextField) {
+            self.field = field
+            field.inputView = MPAmountKeyboardView(state: keyboardState) { [weak self, weak field] key in
+                guard let self, let field else { return }
+                self.press(key, in: field)
+            }
+        }
+
+        /// The keypad draft, while it is still what produced the bound amount.
+        func keypadDisplay(matching value: String) -> String? {
+            guard let expression, published == value, publishedNegative == negative else {
+                self.expression = nil
+                keyboardState.isPending = false
+                return nil
+            }
+            return expression.display
+        }
+
+        private var currentExpression: MPAmountExpression {
+            if let expression, published == text.wrappedValue { return expression }
+            let value = text.wrappedValue
+            return MPAmountExpression(raw: negative ? "−" + value : value, isSigned: isNegative != nil)
+        }
+
+        func press(_ key: String, in sender: UITextField) {
+            var next = currentExpression
+            keyboardState.message = nil
+            switch key {
+            case "XONG":
+                sender.resignFirstResponder()
+                return
+            case "=":
+                if !next.evaluate() {
+                    keyboardState.message = next.isSigned ? "Kết quả phải là số nguyên." : "Kết quả phải là số nguyên không âm."
+                }
+            default:
+                next.press(key)
+            }
+            apply(next, to: sender)
+        }
+
+        private func apply(_ next: MPAmountExpression, to sender: UITextField) {
+            expression = next
+            keyboardState.isPending = next.isPending
+            if let isNegative {
+                negative = next.startsNegative
+                isNegative.wrappedValue = negative
+            }
+            let amount = next.value.map { String($0.magnitude) } ?? ""
+            published = amount
+            publishedNegative = negative
+            text.wrappedValue = amount
+            let display = next.display
+            if sender.text != display {
+                sender.text = display
+                let end = sender.endOfDocument
+                sender.selectedTextRange = sender.textRange(from: end, to: end)
+            }
+        }
+
+        private func finishCalculation(in sender: UITextField) {
+            guard var pending = expression, pending.isPending, pending.evaluate() else { return }
+            apply(pending, to: sender)
+        }
+
+        private func show(_ display: String, in sender: UITextField) {
+            let target = MPNumberPadTextField.signed(display, negative: negative)
+            guard sender.text != target else { return }
+            sender.text = target
+            let end = sender.endOfDocument
+            sender.selectedTextRange = sender.textRange(from: end, to: end)
         }
 
         private static func canonicalGroupedDraft(_ raw: String) -> String? {
@@ -530,7 +634,11 @@ private struct MPNumberPadTextField: UIViewRepresentable {
             let value = sender.text ?? ""
             switch presentation {
             case .transactionAmount:
-                text.wrappedValue = value.filter(\.isNumber)
+                let digits = value.filter(\.isNumber)
+                // Group now, not in a later SwiftUI update: rewriting the field while more
+                // keys are in flight silently drops them.
+                show(MPNumberPadTextField.display(digits, presentation: presentation), in: sender)
+                text.wrappedValue = digits
             case .groupedControl:
                 text.wrappedValue = MPFormat.normalizedGroupedVNDInput(value) ?? value
             case .control:
@@ -539,6 +647,16 @@ private struct MPNumberPadTextField: UIViewRepresentable {
         }
 
         func textField(_ sender: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
+            if let expression, expression.isPending {
+                if string.isEmpty {
+                    press("⌫", in: sender)
+                } else {
+                    for character in string where character.isNumber || MPAmountExpression.operators.contains(character) {
+                        press(String(character), in: sender)
+                    }
+                }
+                return false
+            }
             guard presentation == .groupedControl,
                   let current = sender.text,
                   let swiftRange = Range(range, in: current) else {
@@ -588,6 +706,11 @@ private struct MPNumberPadTextField: UIViewRepresentable {
         }
 
         @objc func editingDidEnd(_ sender: UITextField) {
+            finishCalculation(in: sender)
+            if expression != nil {
+                applyStyle(to: sender, focused: false, presentation: presentation)
+                return
+            }
             if presentation == .groupedControl {
                 if let normalized = Self.canonicalGroupedDraft(sender.text ?? "") {
                     text.wrappedValue = normalized
@@ -621,21 +744,6 @@ private struct MPNumberPadTextField: UIViewRepresentable {
                 field.layer.shadowRadius = 0
             }
         }
-
-        func makeInputAccessoryView(for field: UITextField) -> UIToolbar {
-            self.field = field
-            let toolbar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 0, height: 44))
-            toolbar.items = [
-                UIBarButtonItem(systemItem: .flexibleSpace),
-                UIBarButtonItem(title: "Xong", style: .done, target: self, action: #selector(done(_:)))
-            ]
-            toolbar.sizeToFit()
-            return toolbar
-        }
-
-        @objc private func done(_ sender: UIBarButtonItem) {
-            field?.resignFirstResponder()
-        }
     }
 }
 
@@ -646,9 +754,12 @@ private struct MPNumberPadTextField: UIViewRepresentable {
 enum MPAmountCalculator {
     static let maximumExpressionLength = 80
 
-    static func calculate(_ expression: String) -> Int64? {
-        let characters = Array(expression)
-        guard !characters.isEmpty, characters.count <= maximumExpressionLength else { return nil }
+    static func calculate(_ expression: String, allowingNegative: Bool = false) -> Int64? {
+        guard expression.count <= maximumExpressionLength else { return nil }
+        // A signed amount may start with a minus: read it as "0 − …".
+        let startsNegative = allowingNegative && (expression.first == "-" || expression.first == "−")
+        let characters = Array(startsNegative ? "0" + expression : expression)
+        guard !characters.isEmpty else { return nil }
 
         var numbers: [Int64] = []
         var operators: [Character] = []
@@ -708,7 +819,7 @@ enum MPAmountCalculator {
             signedTerm = negated.partialValue
         }
         let result = total.addingReportingOverflow(signedTerm)
-        guard !result.overflow, result.partialValue >= 0 else { return nil }
+        guard !result.overflow, result.partialValue != Int64.min, allowingNegative || result.partialValue >= 0 else { return nil }
         return result.partialValue
     }
 
@@ -717,111 +828,169 @@ enum MPAmountCalculator {
     }
 }
 
-/// Shared calculator surface for integer VND amounts. Consumers bind only the
-/// final amount; keypad state, arithmetic validation and key geometry stay in
-/// this DesignSystem base.
-struct MPAmountKeypad: View {
-    @Binding var amount: String
-    let title: String
-    @Environment(\.dismiss) private var dismiss
-    @State private var expression: String
-    @State private var errorMessage: String?
+/// What the owner has typed on the amount keypad: a number, or a calculation not yet evaluated.
+struct MPAmountExpression: Equatable {
+    static let operators = "+−×÷"
+    private static let maximumDigits = 15
 
-    private static let keys: [[String]] = [
-        ["C", "÷", "×", "⌫"],
-        ["7", "8", "9", "−"],
-        ["4", "5", "6", "+"],
-        ["1", "2", "3", "="],
-        ["0", "000", ",", "XONG"]
-    ]
+    private(set) var raw: String
+    let isSigned: Bool
 
-    init(amount: Binding<String>, title: String = "Bàn phím số") {
-        self._amount = amount
-        self.title = title
-        self._expression = State(initialValue: amount.wrappedValue)
+    init(raw: String, isSigned: Bool) {
+        self.raw = raw.replacingOccurrences(of: "-", with: "−")
+        self.isSigned = isSigned
     }
 
-    var body: some View {
-        VStack(spacing: 12) {
-            MPReferenceScreenHeader(title: title, closeLabel: "Hủy", onClose: { dismiss() })
-            MPSurfaceCard(style: .reference) {
-                VStack(alignment: .leading, spacing: 8) {
-                    MPText("Số tiền", style: .secondary)
-                    MPText(Self.displayExpression(expression), style: .display)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.55)
-                        .accessibilityIdentifier("amount-keypad-display")
-                    if let errorMessage {
-                        MPStatusMessage(text: errorMessage, tone: .danger)
-                    }
-                }
+    /// A leading minus is a sign; any later operator is a calculation still to be run.
+    var isPending: Bool { raw.dropFirst().contains { Self.operators.contains($0) } }
+
+    var startsNegative: Bool { raw.first == "−" }
+
+    /// Nil while a calculation is pending, so an amount the owner has not seen can never be saved.
+    var value: Int64? {
+        guard !isPending else { return nil }
+        return Int64(raw.replacingOccurrences(of: "−", with: "-"))
+    }
+
+    var display: String {
+        var result = ""
+        var number = ""
+        for (index, character) in raw.enumerated() {
+            if Self.operators.contains(character) {
+                result += Self.grouped(number)
+                number = ""
+                result.append(index == 0 && character == "−" ? "-" : character)
+            } else {
+                number.append(character)
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                ForEach(Self.keys.flatMap { $0 }, id: \.self) { key in
-                    MPButton(
-                        style: key == "XONG" ? .primary : .key,
-                        fullWidth: true,
-                        action: { press(key) }
-                    ) {
-                        if key == "⌫" {
-                            Image(systemName: "delete.left")
-                                .accessibilityLabel("Xóa số cuối")
-                        } else {
-                            Text(key)
-                        }
-                    }
-                    .accessibilityLabel(key == "⌫" ? "Xóa số cuối" : key)
-                    .accessibilityIdentifier("amount-key-\(key == "⌫" ? "backspace" : key.lowercased())")
-                }
-            }
-            .padding(.horizontal, MPMetrics.pagePadding)
-            Spacer(minLength: 0)
         }
-        .padding(MPMetrics.pagePadding)
-        .background(MPColor.canvas.ignoresSafeArea())
-        .onAppear {
-            expression = amount
-            errorMessage = nil
-        }
+        return result + Self.grouped(number)
     }
 
-    private static func displayExpression(_ value: String) -> String {
-        value.isEmpty ? "0" : value
+    private static func grouped(_ digits: String) -> String {
+        guard digits.count > 3, digits.first != "0", digits.allSatisfy(\.isNumber) else { return digits }
+        var result = ""
+        for (offset, digit) in digits.reversed().enumerated() {
+            if offset > 0, offset % 3 == 0 { result.append(".") }
+            result.append(digit)
+        }
+        return String(result.reversed())
     }
 
-    private func press(_ key: String) {
-        errorMessage = nil
+    mutating func press(_ key: String) {
         switch key {
         case "C":
-            expression = ""
+            raw = ""
         case "⌫":
-            guard !expression.isEmpty else { return }
-            expression.removeLast()
-        case "=":
-            evaluate(commit: false)
-        case "XONG":
-            evaluate(commit: true)
-        case ",":
-            // VND writes are integer-only. Keep the visual reference key, but
-            // fail at evaluation instead of silently rounding money.
-            expression.append(",")
+            if !raw.isEmpty { raw.removeLast() }
+        case "+", "−", "×", "÷":
+            if raw.isEmpty {
+                if isSigned, key == "−" { raw = "−" }
+                return
+            }
+            if let last = raw.last, Self.operators.contains(last) {
+                if raw.count == 1 { return }
+                raw.removeLast()
+            }
+            append(key)
         default:
-            guard expression.count < MPAmountCalculator.maximumExpressionLength else { return }
-            expression.append(contentsOf: key)
+            // "," stays on the keypad for layout only: VND amounts are whole numbers.
+            guard !key.isEmpty, key.allSatisfy(\.isNumber) else { return }
+            let current = raw.reversed().prefix { $0.isNumber }.count
+            if current == 0, key.allSatisfy({ $0 == "0" }), key.count > 1 { return }
+            if current == 1, raw.last == "0" { raw.removeLast() }
+            guard current + key.count <= Self.maximumDigits else { return }
+            append(key)
         }
     }
 
-    private func evaluate(commit: Bool) {
-        guard let result = MPAmountCalculator.calculate(expression) else {
-            errorMessage = "Nhập phép tính hợp lệ, kết quả phải là số nguyên không âm."
-            return
-        }
-        expression = String(result)
-        if commit {
-            amount = String(result)
-            dismiss()
-        }
+    private mutating func append(_ text: String) {
+        guard raw.count + text.count <= MPAmountCalculator.maximumExpressionLength else { return }
+        raw += text
     }
+
+    /// Runs the pending calculation. A trailing operator is dropped first.
+    @discardableResult
+    mutating func evaluate() -> Bool {
+        var candidate = raw
+        if candidate.count > 1, let last = candidate.last, Self.operators.contains(last) { candidate.removeLast() }
+        guard let result = MPAmountCalculator.calculate(candidate, allowingNegative: isSigned) else { return false }
+        raw = String(result).replacingOccurrences(of: "-", with: "−")
+        return true
+    }
+}
+
+@MainActor
+final class MPAmountKeyboardState: ObservableObject {
+    @Published var isPending = false
+    @Published var message: String?
+}
+
+/// Calculator keypad that replaces the system keyboard under every VND amount field.
+struct MPAmountKeyboard: View {
+    @ObservedObject var state: MPAmountKeyboardState
+    let onKey: (String) -> Void
+
+    private static let rows: [[String]] = [["C", "÷", "×", "⌫"], ["7", "8", "9", "−"], ["4", "5", "6", "+"]]
+    static let keyHeight: CGFloat = 46
+    static let spacing: CGFloat = 6
+
+    var body: some View {
+        VStack(spacing: Self.spacing) {
+            if let message = state.message {
+                MPStatusMessage(text: message, tone: .danger)
+            }
+            ForEach(Self.rows, id: \.self) { row in
+                HStack(spacing: Self.spacing) { ForEach(row, id: \.self) { key($0) } }
+            }
+            HStack(spacing: Self.spacing) {
+                VStack(spacing: Self.spacing) {
+                    HStack(spacing: Self.spacing) { ForEach(["1", "2", "3"], id: \.self) { key($0) } }
+                    HStack(spacing: Self.spacing) { ForEach(["0", "000", ","], id: \.self) { key($0) } }
+                }
+                .containerRelativeFrame(.horizontal) { width, _ in (width - Self.spacing * 5) * 0.75 + Self.spacing * 2 }
+                key(state.isPending ? "=" : "XONG", style: .primary, height: Self.keyHeight * 2 + Self.spacing)
+            }
+        }
+        .padding(Self.spacing)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(MPColor.surface)
+    }
+
+    private func key(_ title: String, style: MPButtonStyle = .key, height: CGFloat = MPAmountKeyboard.keyHeight) -> some View {
+        MPButton(style: style, fullWidth: true, action: { onKey(title) }) {
+            Group {
+                if title == "⌫" { Image(systemName: "delete.left") } else { Text(title == "XONG" ? "Xong" : title) }
+            }
+            .frame(maxWidth: .infinity, minHeight: height)
+        }
+        .frame(height: height)
+        .accessibilityLabel(title == "⌫" ? "Xóa số cuối" : title)
+        .accessibilityIdentifier("amount-key-\(title == "⌫" ? "backspace" : title.lowercased())")
+    }
+}
+
+final class MPAmountKeyboardView: UIView {
+    private let host: UIHostingController<MPAmountKeyboard>
+    private static let contentHeight = MPAmountKeyboard.keyHeight * 5 + MPAmountKeyboard.spacing * 6
+
+    init(state: MPAmountKeyboardState, onKey: @escaping (String) -> Void) {
+        host = UIHostingController(rootView: MPAmountKeyboard(state: state, onKey: onKey))
+        // A fixed frame that includes the home-indicator area, so forms avoid exactly what is covered.
+        let bottomInset = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets.bottom }.first ?? 0
+        super.init(frame: CGRect(x: 0, y: 0, width: 0, height: Self.contentHeight + bottomInset))
+        autoresizingMask = .flexibleWidth
+        backgroundColor = UIColor(MPColor.surface)
+        host.safeAreaRegions = []
+        host.view.backgroundColor = .clear
+        host.view.frame = CGRect(x: 0, y: 0, width: bounds.width, height: Self.contentHeight)
+        host.view.autoresizingMask = .flexibleWidth
+        addSubview(host.view)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 }
 
 struct MPAmountField: View {
@@ -833,11 +1002,11 @@ struct MPAmountField: View {
     let title: String
     @Binding var text: String
     var error: String?
-    var showsCalculator: Bool = true
     var presentation: Presentation = .standard
     var groupsDigits: Bool = false
     var accessibilityIdentifier: String?
-    @State private var calculatorPresented = false
+    var isNegative: Binding<Bool>? = nil
+    var autoFocus = false
 
     var body: some View {
         Group {
@@ -863,17 +1032,13 @@ struct MPAmountField: View {
                             placeholder: "0",
                             accessibilityLabel: title,
                             presentation: .transactionAmount,
-                            accessibilityIdentifier: accessibilityIdentifier
+                            accessibilityIdentifier: accessibilityIdentifier,
+                            isNegative: isNegative,
+                            autoFocus: autoFocus
                         )
                         .frame(maxWidth: .infinity, minHeight: 50)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if showsCalculator {
-                        MPIconButton(systemName: "calculator", label: "Mở bàn phím số") {
-                            calculatorPresented = true
-                        }
-                        .accessibilityIdentifier("amount-calculator-\(title)")
-                    }
                 }
                 .padding(.vertical, 4)
             } else {
@@ -887,17 +1052,12 @@ struct MPAmountField: View {
                             placeholder: "0",
                             accessibilityLabel: title,
                             presentation: groupsDigits ? .groupedControl : .control,
-                            accessibilityIdentifier: accessibilityIdentifier
+                            accessibilityIdentifier: accessibilityIdentifier,
+                            isNegative: isNegative
                         )
                             .frame(maxWidth: .infinity, minHeight: MPMetrics.controlHeight, maxHeight: MPMetrics.controlHeight)
                         MPText("VND", style: .secondary)
                             .accessibilityIdentifier("\(title)-currency")
-                        if showsCalculator {
-                            MPIconButton(systemName: "calculator", label: "Mở bàn phím số") {
-                                calculatorPresented = true
-                            }
-                            .accessibilityIdentifier("amount-calculator-\(title)")
-                        }
                     }
                 }
             }
@@ -907,9 +1067,6 @@ struct MPAmountField: View {
                     .foregroundStyle(MPColor.danger)
                     .accessibilityLabel("Lỗi: \(error)")
             }
-        }
-        .mpFullScreenCover(isPresented: $calculatorPresented) {
-            MPAmountKeypad(amount: $text)
         }
     }
 }
@@ -926,7 +1083,8 @@ struct MPFormRowLabel: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            Image(systemName: iconName)
+            // Category rows pass a bundled asset name, which a plain system image draws as nothing.
+            MPIconImage(systemName: iconName)
                 .font(MPFont.bodyEmphasis)
                 .foregroundStyle(isEnabled ? MPColor.ink : MPColor.muted)
                 .frame(width: MPMetrics.hitTarget, height: MPMetrics.hitTarget)
@@ -975,6 +1133,59 @@ struct MPFormRow: View {
         .disabled(!isEnabled)
         .accessibilityLabel(value.isEmpty ? title : "\(title): \(value)")
         .accessibilityIdentifier(accessibilityIdentifier ?? "form-row-\(title)")
+    }
+}
+
+/// Sheet-local text. The editor observes it itself, so typing never waits for the screen
+/// behind the sheet to redraw; a late redraw there writes older text over the keys in flight.
+final class MPTextDraft: ObservableObject {
+    @Published var value = ""
+}
+
+private struct MPTextDraftEditor: View {
+    let title: String
+    let placeholder: String
+    @ObservedObject var draft: MPTextDraft
+
+    var body: some View {
+        MPTextEditor(title: title, text: $draft.value, placeholder: placeholder)
+    }
+}
+
+/// A free-text line inside a grouped form: a row showing the value, edited in a bottom sheet.
+struct MPTextSheetRow: View {
+    let title: String
+    let sheetTitle: String
+    var iconName: String = "text.alignleft"
+    /// Shown on the row while the value is empty.
+    let emptyValue: String
+    var placeholder: String = ""
+    @Binding var text: String
+    let rowIdentifier: String
+    let sheetIdentifier: String
+    let saveTitle: String
+    let saveIdentifier: String
+    @State private var isPresented = false
+    @StateObject private var draft = MPTextDraft()
+
+    private var rowValue: String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? emptyValue : text
+    }
+
+    var body: some View {
+        MPFormRow(title: title, iconName: iconName, value: rowValue, accessibilityIdentifier: rowIdentifier) {
+            draft.value = text
+            isPresented = true
+        }
+        .mpFormBottomSheet(isPresented: $isPresented, title: sheetTitle, accessibilityIdentifier: sheetIdentifier, onClose: { isPresented = false }) {
+            MPTextDraftEditor(title: title, placeholder: placeholder, draft: draft)
+        } footer: {
+            MPButton(saveTitle) {
+                text = draft.value
+                isPresented = false
+            }
+            .accessibilityIdentifier(saveIdentifier)
+        }
     }
 }
 
@@ -1112,6 +1323,8 @@ struct MPDateStepper: View {
     let onNext: () -> Void
     let onSelect: ((Date) -> Void)?
     var accessibilityIdentifier: String = "date-stepper"
+    /// Names the date when the screen would not otherwise say what it is.
+    var title: String?
     @State private var calendarPresented = false
     @State private var calendarSelection: Date
 
@@ -1121,8 +1334,10 @@ struct MPDateStepper: View {
         onPrevious: @escaping () -> Void,
         onNext: @escaping () -> Void,
         onSelect: ((Date) -> Void)? = nil,
-        accessibilityIdentifier: String = "date-stepper"
+        accessibilityIdentifier: String = "date-stepper",
+        title: String? = nil
     ) {
+        self.title = title
         self.date = date
         self.timeZone = timeZone
         self.onPrevious = onPrevious
@@ -1141,6 +1356,16 @@ struct MPDateStepper: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let title {
+                MPText(title, style: .secondary)
+                    .padding(.leading, MPMetrics.hitTarget + 10)
+            }
+            stepper
+        }
+    }
+
+    private var stepper: some View {
         HStack(spacing: 10) {
             Image(systemName: "calendar")
                 .font(MPFont.bodyEmphasis)
@@ -1161,7 +1386,7 @@ struct MPDateStepper: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .accessibilityLabel("Ngày giao dịch")
+            .accessibilityLabel(title ?? "Ngày giao dịch")
             .accessibilityIdentifier("\(accessibilityIdentifier)-calendar-button")
             MPIconButton(systemName: "chevron.right", label: "Ngày sau", action: onNext)
                 .background(MPColor.row, in: Circle())
@@ -1687,48 +1912,47 @@ struct MPMenuSelector<Label: View>: View {
     }
 }
 
-/// Compact wallet-scope control used by ordinary ledger screens. It keeps the
-/// centered capsule anatomy from the web ledger while delegating menu
-/// interaction and wallet identity to shared design-system components.
+/// The one wallet filter: it chooses which wallet's data a screen shows. Always full width,
+/// so ledgers, reports and lists place it the same way.
 struct MPWalletScopeSelector: View {
+    static let allID = "__all__"
+
     let wallets: [WalletModel]
     @Binding var selectionID: String
-    var centered: Bool = true
+    /// Label of the "every wallet" choice; nil when the screen must show exactly one wallet.
+    var allLabel: String? = "Tổng cộng"
+    var accessibilityIdentifier: String = "transaction-wallet-selector"
 
     private var selectedWallet: WalletModel? {
         wallets.first(where: { $0.id == selectionID })
     }
 
     private var selectedName: String {
-        selectedWallet?.name ?? "Tổng cộng"
+        selectedWallet?.name ?? allLabel ?? "Chọn ví"
     }
 
     private var options: [MPSelectionOption] {
-        [MPSelectionOption(id: "__all__", label: "Tổng cộng")]
+        (allLabel.map { [MPSelectionOption(id: Self.allID, label: $0)] } ?? [])
             + wallets.map { MPSelectionOption(id: $0.id, label: $0.name) }
     }
 
     var body: some View {
-        HStack {
-            if centered { Spacer(minLength: 0) }
-            MPMenuSelector(options: options) { selectionID = $0 } label: {
-                HStack(spacing: 8) {
-                    walletIcon
-                    MPText(selectedName, style: .emphasis)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: 176, alignment: .leading)
-                    MPIcon(systemName: "chevron.down", color: MPColor.ink, size: 16)
-                }
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
-                .background(MPColor.surface, in: RoundedRectangle(cornerRadius: MPMetrics.buttonCornerRadius))
-                .contentShape(Rectangle())
+        MPMenuSelector(options: options) { selectionID = $0 } label: {
+            HStack(spacing: 8) {
+                walletIcon
+                MPText(selectedName, style: .emphasis)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                MPIcon(systemName: "chevron.down", color: MPColor.ink, size: 16)
             }
-            .accessibilityLabel("Ví: \(selectedName)")
-            .accessibilityIdentifier("transaction-wallet-selector")
-            if centered { Spacer(minLength: 0) }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(MPColor.surface, in: RoundedRectangle(cornerRadius: MPMetrics.buttonCornerRadius))
+            .contentShape(Rectangle())
         }
+        .accessibilityLabel("Ví: \(selectedName)")
+        .accessibilityIdentifier(accessibilityIdentifier)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -1739,6 +1963,54 @@ struct MPWalletScopeSelector: View {
         } else {
             MPWalletScopeGlyph(type: nil)
         }
+    }
+}
+
+/// The one way a form asks for a wallet. Standalone fields carry their own surface;
+/// inside a grouped card the card already provides it.
+struct MPWalletField: View {
+    let title: String
+    let wallets: [WalletModel]
+    @Binding var selectionID: String
+    /// An extra first choice such as "all wallets" for fields that allow it.
+    var allOption: MPSelectionOption?
+    var emptyLabel: String = "Chọn ví"
+    var isInGroup: Bool = false
+    var isEnabled: Bool = true
+    var accessibilityIdentifier: String?
+
+    private var options: [MPSelectionOption] {
+        (allOption.map { [$0] } ?? []) + wallets.map { MPSelectionOption(id: $0.id, label: $0.name) }
+    }
+
+    private var selectedLabel: String {
+        options.first(where: { $0.id == selectionID })?.label ?? emptyLabel
+    }
+
+    private var canChoose: Bool { isEnabled && !options.isEmpty }
+
+    var body: some View {
+        MPMenuSelector(options: options) { selectionID = $0 } label: {
+            MPFormRowLabel(
+                title: title,
+                iconName: MPReferenceIcon.wallet,
+                value: selectedLabel,
+                isEnabled: canChoose,
+                showsDisclosure: canChoose
+            )
+            .padding(.horizontal, isInGroup ? 0 : MPMetrics.inputHorizontalPadding)
+            .background(isInGroup ? Color.clear : MPColor.surface, in: RoundedRectangle(cornerRadius: MPMetrics.cornerRadius))
+            .overlay {
+                // The same outline as the text, amount and date inputs it sits beside.
+                if !isInGroup {
+                    RoundedRectangle(cornerRadius: MPMetrics.cornerRadius)
+                        .stroke(MPColor.line, lineWidth: MPMetrics.inputBorderWidth)
+                }
+            }
+        }
+        .disabled(!canChoose)
+        .accessibilityLabel("\(title): \(selectedLabel)")
+        .accessibilityIdentifier(accessibilityIdentifier ?? "form-row-\(title)")
     }
 }
 

@@ -3,7 +3,7 @@ artifact_type: architecture_decision
 id: ADR-025
 status: accepted
 owner: shared
-updated: 2026-10-20
+updated: 2026-12-02
 ---
 
 # ADR-025 — MCP preserves authenticated REST owner authority
@@ -59,6 +59,32 @@ slots and at most one drain worker, with drop-on-full semantics. Feedback PNG
 multipart and screenshot ResourceLinks follow the canonical 1 MiB/2 MiB limits
 and owner checks. Category replay uses the existing durable mutation ledger,
 with category, wallet links and response receipt in one database transaction.
+
+## Addendum 2026-12-02: stricter MCP inputs and agent guidance
+
+The owner approved MCP phase M0 of
+[PARITY-MCP-20261202](../work/tickets/PARITY-MCP-20261202-DETAIL_DESIGN.md).
+Authority stays equal and REST is unchanged for existing clients, but this
+narrows "preserve canonical validation" in one direction: the MCP schema may
+require more than REST does.
+
+- Versioned ledger writes and adjustment require a key, send
+  `Mutation-Contract: 2`, and (except adjustment) require `expected_version` and
+  every field the replace operation would otherwise erase. A trimming or
+  field-merging adapter was rejected: it would add domain logic to the transport.
+- Keys are also accepted as a tool argument, because some hosts cannot set
+  request metadata.
+- The server publishes instructions, resources, titles, descriptions and
+  annotations. They are advisory, not authorization or confirmation.
+- `GET /api/v1/transactions` gains optional filtering and paging; without the
+  new parameters its response is unchanged.
+- Breaking for MCP scripts: the six tools above reject calls without the new
+  required fields, and now answer `200` with `meta.mutation` (adjustment was
+  `201`, transfer delete `204`). `transactions.list` returns at most 100 rows
+  unless `limit` or `cursor` is used.
+
+The inventory figures in the Decision section are the 2026-10-20 baseline; the
+current catalog has 130 tools and 21 excluded entries.
 
 ## Alternatives
 

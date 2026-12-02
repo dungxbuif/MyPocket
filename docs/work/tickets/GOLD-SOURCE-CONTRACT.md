@@ -2,7 +2,7 @@
 artifact_type: ticket
 id: GOLD-SOURCE-CONTRACT
 status: implemented
-updated: 2026-11-01
+updated: 2026-12-01
 lane: active
 ---
 
@@ -23,10 +23,17 @@ MyPocket default configuration:
   `VÀNG MIẾNG VRTL BẢO TÍN MINH CHÂU` and `NHẪN TRÒN TRƠN BẢO TÍN MINH CHÂU`.
   The source labels values as `1 = 1.000 VNĐ`; the adapter stores the first
   (buy) field as VND per `chỉ`.
-- BTMH: `https://baotinmanhhai.vn/bang-gia-vang`, `GET`; embedded product
-  records expose `Trang sức - Nhẫn tròn BTMH` and `Vàng trang sức 24K (999.9)`.
-  The first numeric price after each stable row marker is the buy field in VND
-  per `chỉ`.
+- BTMH: `https://baotinmanhhai.vn/bang-gia-vang`, `GET`; the adapter reads only
+  the visible table (revised 2026-12-01). Its header must read
+  `Đơn giá (nghìn VNĐ)`, then `Mua vào` before `Bán ra`. In each `role="row"` of
+  that table the cells are name, purity, buy, sell; the buy cell, written like
+  `12.850`, is stored ×1000 as VND per `chỉ`. Sell may be blank. A missing or
+  differently formatted buy cell, buy above sell, conflicting duplicate rows or a
+  changed header refuses the poll. Embedded chart data repeats the product names
+  beside older prices and is never a price source: the previous
+  first-number-after-the-last-name rule stored 13.150.000 for the 24K product
+  while the table listed 12.850.000. Whether the n8n workflow uses that old rule
+  has not been checked.
 - Source timestamps are parsed in `Asia/Ho_Chi_Minh`; a missing or malformed
   timestamp, missing product, invalid response, or partial source fails that
   provider poll closed. Existing quotes are retained on failure.

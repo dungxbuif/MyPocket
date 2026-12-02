@@ -167,7 +167,7 @@ func (o *AdvisorOrchestrator) Answer(ctx context.Context, principal Principal, m
 	system := BuildAdvisorSystemMessage(principal)
 	if o.GroundingEnabled {
 		system.Content += "\nFor every final answer, call finish_answer. Finance answers must use mode=finance with claims bound to the exact source_ref values in tool facts from this run. For prepared actions use template_id=proposal with no claims. For product_help, read get_product_help then provide source_id from its sources. Server renders labels/help/clarification; explanation and slot text are not displayed. Never put unverified amounts in free text."
-		system.Content += " For clarification choose one question_id: intent, wallet, category, period, transaction, amount, jar_month, proposal_edit. Use jar_month when a jar allocation month is missing; use proposal_edit for an amount-only edit to a pending card. Ask only for the next missing input."
+		system.Content += " For clarification choose one question_id: intent, wallet, category, period, transaction, amount, jar_month, proposal_edit. Use jar_month only when the user names a jar month you cannot resolve (a missing month defaults to the current month); use proposal_edit for an amount-only edit to a pending card. Ask only for the next missing input."
 		system.Content += " Finance mode REQUIRES template_id: choose summary, period_comparison, transaction, wallet, budget, goal, jar, or proposal. Do not omit template_id. The fact_ref must equal the full source_ref string from the tool result."
 	}
 	working = append(working, system)

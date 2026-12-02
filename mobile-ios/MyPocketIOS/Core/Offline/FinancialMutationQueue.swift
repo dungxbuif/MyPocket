@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import Network
+import CryptoKit
 
 enum FinancialSubmission: Equatable, Sendable { case applied, queued }
 
@@ -11,12 +12,23 @@ final class FinancialMutationQueue: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var result: SyncDrainResult?
     @Published private(set) var isSyncing = false
+    /// Counts receipts received in this session. A screen remembers the value at the start of
+    /// the read it displays and keeps overlaying anything confirmed after it.
+    @Published private(set) var ackSequence = 0
+    private var acknowledgedIntents: [(sequence: Int, intent: OutboxMutation)] = []
+    /// Last capability answer from this server, so the app knows what may be queued while offline.
+    private(set) var capabilities: OfflineSyncCapabilitiesModel?
+    private var capabilityDefaults: UserDefaults?
+    private static var capabilityKey: String { "mypocket.sync-capabilities." + EnvironmentConfig.apiBaseURL.absoluteString }
 
     static func makeDefault(api: FinanceAPI, sessions: any SessionStore) throws -> FinancialMutationQueue {
         let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let store = try OutboxStore(directory: support.appendingPathComponent("MyPocket/outbox", isDirectory: true),
             serverURL: EnvironmentConfig.apiBaseURL, keys: KeychainOutboxKeyProvider(service: "com.mypocket.outbox.keys"))
         let queue = FinancialMutationQueue(store: store, api: api, sessions: sessions)
+        queue.capabilityDefaults = .standard
+        queue.capabilities = UserDefaults.standard.data(forKey: capabilityKey)
+            .flatMap { try? JSONDecoder().decode(OfflineSyncCapabilitiesModel.self, from: $0) }
         queue.isForeground = false
         queue.networkAvailable = false
         queue.reachability = FinancialReachability { [weak queue] available in
@@ -41,13 +53,77 @@ final class FinancialMutationQueue: ObservableObject {
     private var networkAvailable = true
     private var resumeAuthPending = false
     private lazy var engine = SyncEngine(store: store, api: api, owner: { [sessions] in sessions.load()?.user.id }, now: now,
-        invalidate: { [weak self] owner, _ in await self?.acknowledged(owner: owner) })
+        invalidate: { [weak self] owner, ids in await self?.acknowledged(owner: owner, resourceIDs: ids) })
 
     init(store: OutboxStore, api: any OfflineSyncAPI, sessions: any SessionStore,
          now: @escaping @Sendable () -> Date = { Date() },
          sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
         self.store = store; self.api = api; self.sessions = sessions
         self.now = now; self.sleep = sleep
+    }
+
+    /// Fires after the overlay has changed (not while it is about to).
+    var overlayChanges: AnyPublisher<Void, Never> {
+        $items.map { _ in () }.merge(with: $ackSequence.map { _ in () })
+            .receive(on: DispatchQueue.main).eraseToAnyPublisher()
+    }
+    var boundOwnerID: String? { ownerID }
+
+    func adopt(_ capabilities: OfflineSyncCapabilitiesModel) {
+        self.capabilities = capabilities
+        if let data = try? JSONEncoder().encode(capabilities) { capabilityDefaults?.set(data, forKey: Self.capabilityKey) }
+    }
+
+    /// Best effort: offline keeps the previous answer.
+    func refreshCapabilities() async {
+        guard let ownerID, let latest = try? await api.syncCapabilities(ownerID: ownerID) else { return }
+        adopt(latest)
+    }
+
+    /// Edits and deletes are queued only when this server has said it can replay them safely.
+    /// Otherwise the caller keeps the online request.
+    func canQueue(_ kind: LedgerChange.Kind) -> Bool {
+        ownerID != nil && capabilities?.supports(operation: kind.rawValue) == true && capabilities?.clientIDs == true
+    }
+
+    /// Unconfirmed intents plus those confirmed after the displayed read, oldest first.
+    func overlay(since sequence: Int) -> [OutboxMutation] {
+        let confirmed = acknowledgedIntents.filter { $0.sequence > sequence }.map(\.intent)
+        let confirmedIDs = Set(confirmed.map(\.id))
+        return (confirmed + items.filter { !confirmedIDs.contains($0.id) }).sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// A read may replace the displayed base only if no write could have landed while it ran;
+    /// otherwise an unconfirmed change might be counted twice.
+    func acceptsRead(startedAt sequence: Int) -> Bool {
+        sequence == ackSequence && !items.contains { $0.attemptCount > 0 && [.sending, .retryWait, .blockedAuth].contains($0.state) }
+    }
+
+    func dependentCount(of id: UUID) -> Int { OutboxRules.dependents(of: id, in: items).count }
+
+    /// The same key and ids for the same intent, so retrying a save never forks it.
+    private static func derivedID(_ key: UUID, _ suffix: String) -> String {
+        var bytes = Array(SHA256.hash(data: Data((key.uuidString + "|" + suffix).utf8)).prefix(16))
+        bytes[6] = (bytes[6] & 0x0F) | 0x40
+        bytes[8] = (bytes[8] & 0x3F) | 0x80
+        let uuid = bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
+        return uuid.uuidString.lowercased()
+    }
+
+    private func identified(_ payload: OutboxPayload, key: UUID) -> OutboxPayload {
+        guard capabilities?.clientIDs == true else { return payload }
+        switch payload {
+        case .transaction(var input):
+            input.id = input.id ?? Self.derivedID(key, "row")
+            return .transaction(input)
+        case .transfer(var input):
+            input.transferID = input.transferID ?? Self.derivedID(key, "pair")
+            input.sourceID = input.sourceID ?? Self.derivedID(key, "source")
+            input.destinationID = input.destinationID ?? Self.derivedID(key, "destination")
+            return .transfer(input)
+        case .change:
+            return payload
+        }
     }
 
     func updateLifecycle(ownerID: String?, isForeground: Bool) async throws {
@@ -86,6 +162,7 @@ final class FinancialMutationQueue: ObservableObject {
         let activation = epoch
         cancelWake()
         self.ownerID = nil; items = []; errorMessage = nil; result = nil
+        if previous != ownerID { acknowledgedIntents = [] }
         if let previous, previous != ownerID { try await engine.stop(accountID: previous) }
         guard epoch == activation, !Task.isCancelled else { return }
         guard let ownerID else { return }
@@ -109,7 +186,7 @@ final class FinancialMutationQueue: ObservableObject {
         guard let ownerID else { throw APIError.missingSession }
         guard sessions.load()?.user.id == ownerID else { throw APIError.accountMismatch }
         let submission = epoch
-        let mutation = try await store.enqueue(accountID: ownerID, payload: payload, key: key)
+        let mutation = try await store.enqueue(accountID: ownerID, payload: identified(payload, key: key), key: key)
         return try await finishPersisted(mutation, owner: ownerID, submission: submission)
     }
 
@@ -151,6 +228,7 @@ final class FinancialMutationQueue: ObservableObject {
             }
         }
         errorMessage = nil
+        await engine.observeCapabilities { [weak self] value in await self?.adopt(value) }
         let result = try await engine.trigger(accountID: ownerID, reason: resumeAuthPending ? .sameOwnerLogin : reason)
         guard matches(owner: ownerID, epoch: run), drainID == id else { return }
         if result != .stopped { resumeAuthPending = false }
@@ -208,7 +286,7 @@ final class FinancialMutationQueue: ObservableObject {
         cancelWake()
         guard isForeground, networkAvailable, drainID == nil, let ownerID,
               matches(owner: ownerID, epoch: epoch),
-              let head = items.first(where: { [.pending, .sending, .retryWait, .blockedAuth].contains($0.state) }),
+              let head = OutboxRules.nextEligible(items).map({ items[$0] }),
               head.state != .blockedAuth else { return }
         let due: Date
         switch head.state {
@@ -245,8 +323,18 @@ final class FinancialMutationQueue: ObservableObject {
         items = rows.filter { $0.state != .applied && $0.state != .cancelled }
     }
 
-    private func acknowledged(owner: String) {
+    private func acknowledged(owner: String, resourceIDs: [String]) async {
         guard ownerID == owner, sessions.load()?.user.id == owner else { return }
+        let known = Set(acknowledgedIntents.map(\.intent.id))
+        let confirmed = (try? await store.items(accountID: owner))?.last {
+            $0.state == .applied && $0.serverResourceIDs == resourceIDs && !known.contains($0.id)
+        }
+        guard ownerID == owner else { return }
+        if let confirmed {
+            ackSequence += 1
+            acknowledgedIntents.append((ackSequence, confirmed))
+            if acknowledgedIntents.count > 200 { acknowledgedIntents.removeFirst() }
+        }
         revision &+= 1
     }
 }

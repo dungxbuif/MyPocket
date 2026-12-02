@@ -1,5 +1,19 @@
 # Portfolio page contract
 
+## Native list/detail redesign — 2026-11-26
+
+Supersedes the card layout described below where they differ.
+
+- List: `MPHeroValueCard` (today's value, gain/loss with percent) and one
+  `MPHoldingRow` per asset. Totals compare only priced holdings; unpriced ones
+  are counted in a footnote. Add asset is the header `+`.
+- Detail: hero, `Mua thêm` / `Bán`, manual price action, position rows and
+  compact history. Rename, unit/price source and delete live in the header
+  overflow; trade correction lives in each history row overflow.
+- Creating an asset opens its detail page. Pull to refresh replaces `Làm mới`.
+- Loads paint the device copy first; trade histories load concurrently.
+- Portfolio UI tests still describe the previous layout.
+
 ## Native editor workflow — 2026-10-14
 
 List owns summary and flat asset sections only. Add/trade actions open

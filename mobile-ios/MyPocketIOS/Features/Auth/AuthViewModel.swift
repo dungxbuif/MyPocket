@@ -222,6 +222,7 @@ final class AuthViewModel: ObservableObject {
             do { try await financeAPI.logout(refreshToken: session.refreshToken) }
             catch APIError.unauthorized { /* Session has already been revoked. */ }
         }
+        await TransactionReminderScheduler.cancelAll()
         store.clear()
         bankImportAuthorityStore.clear()
         phase = .unauthenticated

@@ -128,10 +128,14 @@ func TestMCPMachineCatalogDocsPublishEveryRouteAndSchema(t *testing.T) {
 	}
 	names, routes := map[string]bool{}, map[string]bool{}
 	for _, tool := range listed.Tools {
-		if names[tool.Name] || !externalOperationName.MatchString(tool.Name) || !want[tool.Description] || routes[tool.Description] {
-			t.Errorf("invalid/duplicate discovery entry: %s %s", tool.Name, tool.Description)
+		route, _ := tool.Meta["mypocket/route"].(string)
+		if names[tool.Name] || !externalOperationName.MatchString(tool.Name) || !want[route] || routes[route] {
+			t.Errorf("invalid/duplicate discovery entry: %s %s", tool.Name, route)
 		}
-		names[tool.Name], routes[tool.Description] = true, true
+		if !strings.HasSuffix(tool.Description, "\nREST: "+route) || strings.Count(tool.Description, "REST: ") != 1 {
+			t.Errorf("%s description must end with its one REST line", tool.Name)
+		}
+		names[tool.Name], routes[route] = true, true
 		var schema map[string]any
 		if err := json.Unmarshal(mustMarshalMCP(t, tool.InputSchema), &schema); err != nil {
 			t.Fatal(err)

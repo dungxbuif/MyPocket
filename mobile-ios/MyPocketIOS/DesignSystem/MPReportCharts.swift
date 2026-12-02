@@ -77,7 +77,7 @@ struct MPCumulativeReportChart: View {
                         }
                     }
                 }
-                .chartYAxis { AxisMarks(position: .leading) { _ in AxisGridLine().foregroundStyle(MPColor.line.opacity(0.45)); AxisValueLabel() } }
+                .chartYAxis { AxisMarks(position: .leading) { value in AxisGridLine().foregroundStyle(MPColor.line.opacity(0.45)); MPAmountAxisLabel.make(value) } }
                 .chartXSelection(value: $selectedIndex)
                 .frame(height: 210)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: current.map(\.value))
@@ -127,7 +127,7 @@ struct MPReportBarChart: View {
                         .foregroundStyle(tone).position(by: .value("Loại", "Thu"))
                 }
                 .chartXSelection(value: $selectedLabel)
-                .chartYAxis { AxisMarks(position: .leading) }
+                .chartYAxis { AxisMarks(position: .leading) { value in AxisGridLine(); MPAmountAxisLabel.make(value) } }
                 .frame(height: 170)
                 .onChange(of: selectedLabel) { _, label in
                     guard let point = points.first(where: { $0.label == label }) else { return }
@@ -215,7 +215,7 @@ struct MPReportContributorChart: View {
                         .foregroundStyle(item.delta >= 0 ? MPColor.danger : MPColor.action)
                         .annotation(position: item.delta >= 0 ? .trailing : .leading) { MPText(MPFormat.signedMoney(item.delta), style: .secondary) }
                 }
-                .chartXAxis { AxisMarks(position: .bottom); AxisMarks(values: [0]) { _ in AxisGridLine().foregroundStyle(MPColor.secondary) } }
+                .chartXAxis { AxisMarks(position: .bottom) { value in MPAmountAxisLabel.make(value) }; AxisMarks(values: [0]) { _ in AxisGridLine().foregroundStyle(MPColor.secondary) } }
                 .frame(height: CGFloat(max(1, min(3, contributors.count))) * 58)
                 ForEach(Array(contributors.prefix(3))) { item in
                     MPButton(style: .plain, action: { onSelect(item) }) {
@@ -382,6 +382,15 @@ struct MPReportInsiderCard: View {
                 }
                 MPButton("Mở báo cáo", style: .secondary, fullWidth: false, action: onOpen)
             }
+        }
+    }
+}
+
+/// One amount formatter for every chart axis.
+enum MPAmountAxisLabel {
+    static func make(_ value: AxisValue) -> some AxisMark {
+        AxisValueLabel {
+            if let amount = value.as(Double.self) { Text(MPFormat.axisAmount(amount)).font(MPFont.labelSmall) }
         }
     }
 }

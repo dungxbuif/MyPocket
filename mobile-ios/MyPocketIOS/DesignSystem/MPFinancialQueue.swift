@@ -16,18 +16,43 @@ struct MPFinancialQueueStatus: View {
     var onEdit: ((OutboxMutation) -> Void)? = nil
     var canEdit: ((OutboxMutation) -> Bool)? = nil
     var onDiscarded: () -> Void = {}
+    /// The server's current copy of a conflicting row, for side-by-side comparison.
+    var serverSummary: ((OutboxMutation) -> String?)? = nil
+    var onReapply: ((OutboxMutation) async -> Bool)? = nil
     @Environment(\.mpFinancialValuesMasked) private var masked
     @State private var discardID: UUID?
     @State private var confirmDiscard = false
     @State private var busyID: UUID?
     @State private var actionError: String?
+    @State private var expanded = false
+
+    /// Healthy syncing stays out of the way; anything the owner must act on opens the full list.
+    private var needsAttention: Bool {
+        queue.errorMessage != nil || actionError != nil || queue.result == .unsupported
+            || queue.items.contains { [.conflict, .rejected, .blockedAuth].contains($0.state) }
+    }
 
     var body: some View {
-        if !queue.items.isEmpty {
+        if !queue.items.isEmpty && !needsAttention && !expanded {
+            MPSurfaceCard {
+                MPButton(style: .plain, action: { expanded = true }) {
+                    HStack(spacing: 8) {
+                        Image(systemName: queue.isSyncing ? "arrow.triangle.2.circlepath" : "checkmark.icloud")
+                            .foregroundStyle(MPColor.action)
+                        Text("Đã lưu trên máy · \(queue.items.count) mục \(queue.isSyncing ? "đang đồng bộ" : "chờ đồng bộ")")
+                            .font(MPFont.bodySmall).foregroundStyle(MPColor.secondary)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.down").foregroundStyle(MPColor.muted)
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("financial-outbox-compact")
+        } else if !queue.items.isEmpty {
             MPSurfaceCard {
                 VStack(alignment: .leading, spacing: MPMetrics.sectionSpacing) {
                     MPText("Chờ xác nhận · \(queue.items.count)", style: .title)
-                    MPText("Chưa tính vào số dư và báo cáo trên máy chủ.", style: .secondary)
+                    MPText("Số dư đang hiển thị là tạm tính. Báo cáo chưa gồm các mục này.", style: .secondary)
                     ForEach(queue.items, id: \.id) { item in
                         HStack(alignment: .top, spacing: MPMetrics.sectionSpacing) {
                             VStack(alignment: .leading, spacing: 4) {
@@ -37,7 +62,10 @@ struct MPFinancialQueueStatus: View {
                                     MPText(MPFormat.money(amount(item.payload), masked: masked))
                                 }
                                 if let note = note(item.payload), !note.isEmpty { MPText(note, style: .secondary) }
-                                MPStatusBadge(text: label(item.state), tone: item.state == .conflict || item.state == .rejected ? .danger : .muted)
+                                MPStatusBadge(text: OutboxRules.heldIDs(queue.items).contains(item.id) ? "Chờ thay đổi trước được xử lý" : label(item.state), tone: item.state == .conflict || item.state == .rejected ? .danger : .muted)
+                                if item.state == .conflict, let summary = serverSummary?(item) {
+                                    MPText("Dữ liệu đã đổi ở nơi khác. \(masked ? "" : summary)", style: .secondary)
+                                }
                             }
                             if item.state != .sending {
                                 MPOverflowMenu(label: "Thao tác bản nháp", actions: actions(for: item))
@@ -60,7 +88,7 @@ struct MPFinancialQueueStatus: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("financial-outbox-section")
             .mpConfirmDialog(isPresented: $confirmDiscard, title: "Bỏ bản nháp trên thiết bị?",
-                message: "Nếu lần gửi trước mất kết nối, giao dịch có thể đã được lưu trên máy chủ. Thao tác này chỉ dừng bản nháp, không xóa giao dịch đã lưu. Hãy tải lại dữ liệu để kiểm tra.", confirmTitle: "Bỏ bản nháp") {
+                message: discardWarning + "Nếu lần gửi trước mất kết nối, giao dịch có thể đã được lưu trên máy chủ. Thao tác này chỉ dừng bản nháp, không xóa giao dịch đã lưu. Hãy tải lại dữ liệu để kiểm tra.", confirmTitle: "Bỏ bản nháp") {
                     guard let id = discardID else { return }
                     perform(id) { try await queue.discard(id: id); onDiscarded() }
                 }
@@ -78,12 +106,23 @@ struct MPFinancialQueueStatus: View {
            canEdit?(item) ?? true {
             actions.append(MPOverflowAction(title: "Sửa bản nháp") { onEdit(item) })
         }
+        if item.state == .conflict, case .change = item.payload, let onReapply, queue.dependentCount(of: item.id) == 0 {
+            actions.append(MPOverflowAction(title: "Áp lại bản của tôi") {
+                perform(item.id) { if await onReapply(item) == false { throw OutboxStoreError.invalidState } }
+            })
+        }
         if item.state != .sending {
-            actions.append(MPOverflowAction(title: "Bỏ bản nháp") {
+            let discardTitle = item.state == .conflict ? "Giữ bản trên server" : "Bỏ bản nháp"
+            actions.append(MPOverflowAction(title: discardTitle) {
                 discardID = item.id; confirmDiscard = true
             })
         }
         return actions
+    }
+
+    private var discardWarning: String {
+        let count = discardID.map { queue.dependentCount(of: $0) } ?? 0
+        return count > 0 ? "\(count) thay đổi làm sau trên cùng dòng này cũng bị bỏ. " : ""
     }
 
     private func perform(_ id: UUID, action: @escaping @MainActor () async throws -> Void) {
@@ -100,13 +139,30 @@ struct MPFinancialQueueStatus: View {
         switch payload {
         case .transaction(let input): return input.type == "income" ? "Thu nhập" : "Chi tiêu"
         case .transfer: return "Chuyển ví"
+        case .change(let change):
+            switch change.kind {
+            case .update: return "Sửa giao dịch"
+            case .delete: return "Xóa giao dịch"
+            case .travel: return "Gắn chuyến đi"
+            case .transferUpdate: return "Sửa chuyển ví"
+            case .transferDelete: return "Xóa chuyển ví"
+            case .adjustment: return "Điều chỉnh số dư"
+            }
         }
     }
     private func amount(_ payload: OutboxPayload) -> Int64 {
-        switch payload { case .transaction(let input): input.amount; case .transfer(let input): input.amount }
+        switch payload {
+        case .transaction(let input): input.amount
+        case .transfer(let input): input.amount
+        case .change(let change): change.update?.amount ?? change.transfer?.amount ?? change.adjustment?.amount ?? change.rows.first?.amount ?? 0
+        }
     }
     private func note(_ payload: OutboxPayload) -> String? {
-        switch payload { case .transaction(let input): input.note; case .transfer(let input): input.note }
+        switch payload {
+        case .transaction(let input): input.note
+        case .transfer(let input): input.note
+        case .change(let change): change.update?.note ?? change.transfer?.note ?? change.adjustment?.note ?? change.rows.first?.note
+        }
     }
     private func label(_ state: OutboxState) -> String {
         switch state {

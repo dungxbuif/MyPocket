@@ -3,7 +3,7 @@ artifact_type: integration_contract
 id: MCP-API-PARITY
 status: active
 owner: shared
-updated: 2026-10-20
+updated: 2026-12-02
 ---
 
 # Connect a personal agent through MCP
@@ -11,7 +11,9 @@ updated: 2026-10-20
 The local candidate exposes `/api/v1/mcp` using the official Go SDK
 `github.com/modelcontextprotocol/go-sdk/mcp` v1.8.0. A validated owner JWT and an
 `mpk_` API key have the same user authority through REST and MCP. There are no
-MCP scopes, read-only keys, or extra MCP confirmation steps. Give a key only to
+MCP scopes, read-only keys, or extra MCP confirmation steps. Input schemas are
+stricter than REST for a few writes (see versioned writes below); authority is the
+same. Give a key only to
 an integration you trust to change your account, create/revoke keys and log out.
 This document describes checked-in code; deployment and owner-authenticated
 staging/provider/device acceptance remain separate gates.
@@ -34,9 +36,18 @@ origin; non-browser clients without Origin are accepted.
 
 The machine-readable catalog is the authenticated `tools/list` result, not a
 second static list of schemas in Swagger. Each entry publishes its stable
-domain-qualified `name`, a description containing its canonical `METHOD /path`,
-and an `inputSchema` with a closed object (`additionalProperties: false`). Path
+domain-qualified `name`, a `title`, an English description (purpose, retry rule,
+destructive warning, and a last line `REST: METHOD /path`), annotations,
+`_meta` keys `mypocket/route` and `mypocket/replay`, and an `inputSchema` with a
+closed object (`additionalProperties: false`) whose fields are described. Path
 parameters are required fields; handler business validation still applies.
+Descriptions, enums and annotations are guidance for agents and hosts. The
+adapter does not enforce enums or formats, and annotations never authorize.
+
+The server also publishes `instructions` at initialize and four static
+resources, `mypocket://guide/{overview,money-and-time,writes,errors}`. They hold
+no owner data and need the same authentication as tools. There are no prompts.
+The server implementation version is `2.0.0`.
 The current tested inventory is 130 named tools covering every authenticated
 owner operation, with 21 excluded credential-establishment, public, or
 security-sensitive operations. Device notification authority issuance and
@@ -134,27 +145,66 @@ Authorization: Bearer <JWT-or-mpk-secret>
 Content-Type: application/json
 Accept: application/json, text/event-stream
 
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wallets.create","arguments":{"name":"Example wallet","type":"basic","opening_balance":0},"_meta":{"idempotency_key":"example-wallet-create-1"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wallets.create","arguments":{"name":"Example wallet","type":"basic","opening_balance":0,"idempotency_key":"example-wallet-create-1"}}}
 ```
 
-`params._meta.idempotency_key` maps to `Idempotency-Key`; it is not a business
-argument. Application metadata accepts only that key (1–128 printable ASCII
-characters); SDK protocol metadata remains SDK-owned. An `idempotency_key` or
-`_meta` business field is rejected. The adapter never generates keys, coalesces
-requests or automatically retries writes. Keep the same key and payload on a
-retry only where the canonical operation supports receipts. Supplying a key
-does not add receipt support to an operation that lacks it.
+### Idempotency keys
 
-Required-key operations currently include transfer update/delete, budget-series
-create/update/stop, portfolio correction commit and advisor reset. Optional
-receipt support exists for wallet/category/budget/jar/transaction/transfer
-creates. Unkeyed legacy writes retain their canonical behavior and are unsafe
-to automatically retry. Domain validation and required-key rejection remain
-the REST handler's responsibility. See [offline receipts](../guides/offline-sync-api.md).
-Updates preserve `expected_version` and existing compare-and-swap rules; a stale
-snapshot returns `409` without a write. Do not invent a version after conflict:
-fetch current state and explicitly prepare a new change. Transfer pairs remain
-atomic and portfolio corrections retain their append-only revision contract.
+A tool that supports a key declares an `idempotency_key` argument (1–128
+printable ASCII characters). The adapter moves it to the `Idempotency-Key`
+header, so it is never part of the REST body or the stored request hash. The
+older form, `params._meta.idempotency_key`, still works; if both are present and
+differ, the call is rejected. A tool without key support rejects the argument. No
+other application metadata is accepted, and SDK protocol metadata remains
+SDK-owned. The adapter never generates keys, coalesces requests or retries
+writes.
+
+| Policy | Tools |
+| --- | --- |
+| Required, with `expected_version` | `transactions.update`, `transactions.delete`, `transactions.travel.update`, `transactions.transfer.update`, `transactions.transfer.delete` |
+| Required | `transactions.adjustment`, `budget_series.create`/`update`/`stop`, `portfolio.trade.correct`, `advisor.reset`, `notification_import.submit`/`approve` |
+| Optional; without it a repeat writes again | `wallets`, `categories`, `budgets`, `jars`, `transactions`, `transactions.transfer`, `obligations` `.create`; `credit.entry.create`, `credit.payment.create`, `portfolio.asset.create`, `portfolio.trade.create` |
+| Recovered by the caller's request identifier | `ai_entry.process`, `advisor.messages`, `advisor.messages_async`, `advisor.entry.create`, `reports.analysis.create` |
+| None | every other write; its description says `NOT replay-safe` |
+
+Domain validation remains the REST handler's responsibility. See
+[offline receipts](../guides/offline-sync-api.md).
+
+### Versioned writes
+
+For the five versioned tools and `transactions.adjustment` the adapter sends
+`Mutation-Contract: 2`. A success returns `200` with `meta.mutation`; a replay
+with the same key and arguments also returns `200`, with
+`meta.mutation.replayed: true`. The same key with different arguments returns
+`409`. The receipt belongs to the contract: **retrying such a write through REST
+without the `Mutation-Contract: 2` header does not find it and applies the change
+again.**
+
+`transactions.update` replaces the row, so its schema requires `wallet_id`,
+`category_id`, `type`, `amount`, `occurred_at`, `note`, `jar_id` and
+`expected_version`; `note` and `jar_id` accept `null` to clear. Transfer updates
+require `amount`, `occurred_at`, `note` and `expected_version` (the higher of the
+two legs' versions). REST clients keep their previous, looser contract.
+
+A stale `expected_version` returns `409` without a write. Do not invent a
+version after a conflict: fetch current state and prepare a new change. Transfer
+pairs remain atomic and portfolio corrections retain their append-only revision
+contract.
+
+### Transaction details
+
+`transactions.create` and `transactions.update` accept `with`, `location_label`
+and `remind_at`. They are optional even in the replacing update: omit them to
+keep the stored values, send `null` to clear. They are the owner's private data.
+
+### Listing transactions
+
+`transactions.list` accepts `jar_id`, `from` (inclusive) and `to` (exclusive,
+both RFC3339), `wallet_id`, `category_id`, `type`, `limit` (1–500) and `cursor`.
+Over MCP `limit` defaults to 100. Rows are newest first. When more rows exist the
+body has `meta.next_cursor`; send it back with the same filters. A cursor used
+with other filters returns `400`. The server still loads the owner's ledger and
+filters it in memory: paging bounds the response, not the query.
 
 Borrowing and lending use `obligations.list`, `obligations.create`,
 `obligations.update`, `obligations.archive`, and
@@ -165,8 +215,19 @@ not rewrite its amount, category, jar, wallet, or report inclusion.
 
 The native REST create route accepts an optional `Idempotency-Key`; MCP marks
 `obligations.create` as optional-idempotent and forwards a caller-supplied
-`_meta.idempotency_key` without synthesizing one. Same-key retries replay the
+key without synthesizing one. Same-key retries replay the
 original obligation; changed payloads return a conflict.
+
+### Release state of these rules
+
+Everything in this section is in the working tree and tested against a
+disposable database; it is not committed or deployed.
+`Mutation-Contract: 2` comes from the local-first phase 0–1 work, which is not
+committed either. In the last commit, balance adjustment has no replay protection
+even over REST, and MCP publishes no instructions, resources or paging.
+Production was not probed. Until a release is verified, treat a connected server
+as the old one: read the balance and ledger before repeating any adjustment,
+edit or delete.
 
 ## Results, errors and limits
 

@@ -39,13 +39,94 @@ actor OutboxStore {
                 guard try existing[index].payload.canonicalData() == payload.canonicalData() else { throw OutboxStoreError.intentConflict }
                 return existing[index]
             }
-            let mutation = OutboxMutation(id: UUID(), accountID: accountID, idempotencyKey: key.uuidString, payload: payload, createdAt: now, state: .pending)
+            var queued = payload
+            if case .change(var change) = payload {
+                var items = existing
+                if let merged = Self.coalesce(&change, into: &items) {
+                    for index in items.indices where items[index].id == merged {
+                        let data = try JSONEncoder().encode(items[index])
+                        let box = try AES.GCM.seal(data, using: secret, authenticating: associatedData(namespace: namespace, id: rows[index].id))
+                        guard let sealed = box.combined else { throw OutboxStoreError.storageUnavailable }
+                        try database.update(id: rows[index].id, namespace: namespace, sealed: sealed)
+                        return items[index]
+                    }
+                }
+                for index in items.indices where items[index].state != existing[index].state {
+                    let box = try AES.GCM.seal(JSONEncoder().encode(items[index]), using: secret, authenticating: associatedData(namespace: namespace, id: rows[index].id))
+                    guard let sealed = box.combined else { throw OutboxStoreError.storageUnavailable }
+                    try database.update(id: rows[index].id, namespace: namespace, sealed: sealed)
+                }
+                queued = .change(change)
+            }
+            let mutation = OutboxMutation(id: UUID(), accountID: accountID, idempotencyKey: key.uuidString, payload: queued, createdAt: now, state: .pending)
             let plaintext = try JSONEncoder().encode(mutation)
             let box = try AES.GCM.seal(plaintext, using: secret, authenticating: associatedData(namespace: namespace, id: mutation.id.uuidString))
             guard let sealed = box.combined else { throw OutboxStoreError.storageUnavailable }
             try database.insert(id: mutation.id.uuidString, namespace: namespace, intentHash: intentHash, sealed: sealed)
             return mutation
         }
+    }
+
+    /// Merges a change into intents that were never sent. Returns the id of the intent that now
+    /// carries it, or nil when the (possibly adjusted) change must be appended. An intent that
+    /// has been attempted is frozen: the server may already hold it.
+    private static func coalesce(_ change: inout LedgerChange, into items: inout [OutboxMutation]) -> UUID? {
+        func unsent(_ item: OutboxMutation) -> Bool { item.attemptCount == 0 && [.pending, .blockedAuth].contains(item.state) }
+        func cancel(_ index: Int) { items[index].state = .cancelled }
+        let latest = items.lastIndex { $0.state != .cancelled && $0.payload.writes.contains(change.targetID) }
+        guard let index = latest else { return nil }
+        let earlier = items[index]
+        if unsent(earlier) {
+            switch earlier.payload {
+            case .transaction(var input) where input.id == change.targetID:
+                switch change.kind {
+                case .update:
+                    guard var next = change.update else { return nil }
+                    next.id = input.id; next.autoLinkTravel = false; next.expectedVersion = nil
+                    next.travelEventID = input.travelEventID
+                    items[index].payload = .transaction(next)
+                    return earlier.id
+                case .travel:
+                    input.travelEventID = change.travelEventID
+                    items[index].payload = .transaction(input)
+                    return earlier.id
+                case .delete:
+                    cancel(index)
+                    return earlier.id
+                default: return nil
+                }
+            case .transfer(var input) where input.transferID == change.targetID:
+                if change.kind == .transferUpdate, let next = change.transfer {
+                    input.amount = next.amount; input.occurredAt = next.occurredAt; input.note = next.note
+                    items[index].payload = .transfer(input)
+                    return earlier.id
+                }
+                if change.kind == .transferDelete { cancel(index); return earlier.id }
+                return nil
+            case .change(var queued) where queued.targetID == change.targetID:
+                if queued.kind == change.kind, change.kind == .update || change.kind == .transferUpdate || change.kind == .travel {
+                    queued.update = change.update; queued.transfer = change.transfer; queued.travelEventID = change.travelEventID
+                    items[index].payload = .change(queued)
+                    return earlier.id
+                }
+                if change.kind.removesRows, queued.kind != .adjustment, !queued.kind.removesRows {
+                    // The delete replaces the unsent edit and starts from the same version.
+                    cancel(index)
+                    change.expectedVersion = queued.expectedVersion
+                    change.rows = queued.rows
+                    return nil
+                }
+            default: break
+            }
+        }
+        if earlier.state == .applied {
+            // The screen may not have reloaded yet: never send an older version than the receipt.
+            let known = change.rows.map(\.id).compactMap { earlier.serverVersions?[$0] }.max()
+            if let known, known > (change.expectedVersion ?? 0) { change.expectedVersion = known }
+        } else {
+            change.expectedVersion = nil
+        }
+        return nil
     }
 
     func items(accountID: String) throws -> [OutboxMutation] {
@@ -71,10 +152,13 @@ actor OutboxStore {
         try mutate(accountID: accountID) { items in
             guard let index = items.firstIndex(where: { $0.id == id }),
                   [.pending, .retryWait, .conflict, .rejected, .blockedAuth, .cancelled].contains(items[index].state) else { throw OutboxStoreError.invalidState }
-            items[index].state = .cancelled
-            items[index].nextAttemptAt = nil
-            items[index].leaseID = nil
-            items[index].leaseExpiresAt = nil
+            let dependents = OutboxRules.dependents(of: id, in: items)
+            for position in items.indices where position == index || dependents.contains(items[position].id) {
+                items[position].state = .cancelled
+                items[position].nextAttemptAt = nil
+                items[position].leaseID = nil
+                items[position].leaseExpiresAt = nil
+            }
         }
     }
     func replaceRejected(accountID: String, id: UUID, payload: OutboxPayload, key: UUID, now: Date = Date()) throws -> OutboxMutation {
@@ -104,6 +188,8 @@ actor OutboxStore {
             items[parent].leaseExpiresAt = nil
             var child = OutboxMutation(id: UUID(), accountID: accountID, idempotencyKey: key.uuidString, payload: payload, createdAt: now, state: .pending)
             child.supersedesID = id
+            // Anything that built on the replaced intent is superseded by the new one.
+            let dependents = OutboxRules.dependents(of: id, in: items)
             func seal(_ mutation: OutboxMutation) throws -> Data {
                 let box = try AES.GCM.seal(JSONEncoder().encode(mutation), using: secret,
                     authenticating: associatedData(namespace: namespace, id: mutation.id.uuidString))
@@ -111,6 +197,13 @@ actor OutboxStore {
                 return sealed
             }
             try database.update(id: rows[parent].id, namespace: namespace, sealed: seal(items[parent]))
+            for index in items.indices where dependents.contains(items[index].id) {
+                items[index].state = .cancelled
+                items[index].nextAttemptAt = nil
+                items[index].leaseID = nil
+                items[index].leaseExpiresAt = nil
+                try database.update(id: rows[index].id, namespace: namespace, sealed: seal(items[index]))
+            }
             try database.insert(id: child.id.uuidString, namespace: namespace, intentHash: intentHash, sealed: seal(child))
             return child
         }
@@ -119,7 +212,7 @@ actor OutboxStore {
     func leaseNext(accountID: String, now: Date = Date(), leaseDuration: TimeInterval = 60) throws -> OutboxMutation? {
         guard leaseDuration.isFinite, leaseDuration > 0, now.timeIntervalSince1970.isFinite else { throw OutboxStoreError.invalidPayload }
         return try mutate(accountID: accountID) { items in
-            guard let index = items.firstIndex(where: { [.pending, .sending, .retryWait, .blockedAuth].contains($0.state) }) else { return nil }
+            guard let index = OutboxRules.nextEligible(items) else { return nil }
             if items[index].state == .blockedAuth { return nil }
             if items[index].state == .sending {
                 guard let expires = items[index].leaseExpiresAt else { throw OutboxStoreError.corruptStore }
@@ -130,6 +223,15 @@ actor OutboxStore {
                 if retryAt > now { return nil }
             }
             guard items[index].attemptCount < Int.max else { throw OutboxStoreError.corruptStore }
+            if case .change(var change) = items[index].payload, change.expectedVersion == nil, change.kind != .adjustment {
+                guard items[index].attemptCount == 0 else { throw OutboxStoreError.corruptStore }
+                let rowIDs = Set(change.rows.map(\.id))
+                let parent = items[..<index].last { $0.state == .applied && !$0.payload.writes.isDisjoint(with: items[index].payload.writes) }
+                // A create receipt carries no version: a new row is version 1.
+                change.expectedVersion = parent.map { parent in rowIDs.compactMap { parent.serverVersions?[$0] }.max() ?? 1 }
+                    ?? LedgerChange.version(of: change.rows)
+                items[index].payload = .change(change)
+            }
             items[index].state = .sending
             items[index].attemptCount += 1
             items[index].leaseID = UUID()
@@ -139,7 +241,7 @@ actor OutboxStore {
         }
     }
 
-    func markOutcome(accountID: String, id: UUID, leaseID: UUID, outcome: OutboxOutcome) throws {
+    func markOutcome(accountID: String, id: UUID, leaseID: UUID, outcome: OutboxOutcome, versions: [String: Int64] = [:]) throws {
         try mutate(accountID: accountID) { items in
             guard let index = items.firstIndex(where: { $0.id == id }), items[index].state == .sending,
                   items[index].leaseID == leaseID else { throw OutboxStoreError.leaseLost }
@@ -148,6 +250,7 @@ actor OutboxStore {
                 guard !ids.isEmpty, ids.allSatisfy({ !$0.isEmpty && $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) }) else { throw OutboxStoreError.invalidPayload }
                 items[index].state = .applied
                 items[index].serverResourceIDs = ids
+                items[index].serverVersions = versions.isEmpty ? nil : versions
                 items[index].lastErrorCode = nil
             case .retry(let at, let code):
                 guard at.timeIntervalSince1970.isFinite else { throw OutboxStoreError.invalidPayload }

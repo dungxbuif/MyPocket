@@ -37,7 +37,7 @@ struct TransactionEditorFields: View {
     var body: some View {
         MPAmountField(title: "Số tiền", text: $amount)
         MPOptionSelector(title: "Loại giao dịch", options: [MPSelectionOption(id: "income", label: "Thu nhập"), MPSelectionOption(id: "expense", label: "Chi tiêu")], selectionID: $type, emptyLabel: "Chưa xác định — chọn loại")
-        MPOptionSelector(title: "Ví", options: TransactionsViewModel.ordinaryTransactionWallets(wallets).map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: $walletID)
+        MPWalletField(title: "Ví", wallets: TransactionsViewModel.ordinaryTransactionWallets(wallets), selectionID: $walletID)
         MPOptionSelector(title: "Danh mục", options: categoryOptions, selectionID: $categoryID)
         if canUseJar {
             MPOptionSelector(
@@ -48,7 +48,7 @@ struct TransactionEditorFields: View {
             )
             if let jarLoadError { MPStatusMessage(text: jarLoadError, tone: .danger) }
         }
-        MPBooleanSelector(title: "Tính vào báo cáo", value: $includedInReports, trueLabel: "Có", falseLabel: "Không")
+        MPCheckboxRow(title: "Không tính vào báo cáo", isSelected: !includedInReports, accessibilityIdentifier: "transaction-exclude-reports-checkbox") { includedInReports.toggle() }
         MPDateTimeField(title: "Ngày và giờ", date: $date, timeZone: timeZone.identifier)
         MPTextEditor(title: "Ghi chú", text: $note)
     }

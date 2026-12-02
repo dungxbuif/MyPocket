@@ -272,6 +272,17 @@ struct MPScreenHeader<Leading: View, Trailing: View>: View {
     }
 }
 
+/// A full-width row of controls: the flexible control first, icon actions at the trailing edge.
+struct MPToolbarRow<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(spacing: 4) { content() }
+            .frame(maxWidth: .infinity, minHeight: MPMetrics.hitTarget)
+            .accessibilityElement(children: .contain)
+    }
+}
+
 /// Centered wallet-selection header with balanced capsule actions from the
 /// Stitch reference. Navigation/edit behavior remains owned by the caller.
 struct MPSelectionScreenHeader: View {
@@ -501,16 +512,20 @@ struct MPFormBottomSheet<Fields: View, Footer: View>: ViewModifier {
                     accessibilityIdentifier: accessibilityIdentifier,
                     onClose: onClose
                 )
+                .padding(.horizontal, MPMetrics.pagePadding)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12, content: fields)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        // Inside the scroll view, so an input's outline and focus ring are not clipped.
+                        .padding(.horizontal, MPMetrics.pagePadding)
+                        .padding(.vertical, 4)
                 }
                 .scrollDismissesKeyboard(.interactively)
             }
-            .padding(.horizontal, MPMetrics.pagePadding)
             .padding(.top, MPMetrics.pagePadding)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                footer()
+                VStack(spacing: 8, content: footer)
+                    .padding(.horizontal, MPMetrics.pagePadding)
                     .padding(.top, 12)
                     .padding(.bottom, 8)
                     .background(MPColor.canvas)
@@ -577,7 +592,7 @@ enum MPShellNavigation {
     static let primaryItems: [(id: String, title: String, systemName: String)] = [
         ("overview", "Tổng quan", MPIconCatalog.assetName(for: .home)),
         ("transactions", "Giao dịch", MPIconCatalog.assetName(for: .ledger)),
-        ("reports", "Báo cáo", MPIconCatalog.assetName(for: .report)),
+        ("budgets", "Ngân sách", MPIconCatalog.assetName(for: .savings)),
         ("account", "Tài khoản", MPIconCatalog.assetName(for: .account))
     ]
 
@@ -595,14 +610,14 @@ struct MPBalanceHeader: View {
     let totalBalance: String
     let masked: Bool
     let onToggleMask: () -> Void
-    let onSearch: () -> Void
+    let onSearch: (() -> Void)?
     let onNotifications: () -> Void
 
     init(
         totalBalance: String,
         masked: Bool,
         onToggleMask: @escaping () -> Void,
-        onSearch: @escaping () -> Void = {},
+        onSearch: (() -> Void)? = nil,
         onNotifications: @escaping () -> Void = {}
     ) {
         self.totalBalance = totalBalance
@@ -613,36 +628,34 @@ struct MPBalanceHeader: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    MPText(masked ? "••••••••" : totalBalance, style: .emphasis)
-                        .font(MPFont.balance)
-                        .accessibilityLabel(masked ? "Đã ẩn tổng số dư" : "Tổng số dư: \(totalBalance)")
-                    MPIconButton(
-                        systemName: masked ? "eye.slash" : "eye",
-                        label: masked ? "Hiện số dư" : "Ẩn số dư",
-                        action: onToggleMask
-                    )
-                    .accessibilityIdentifier("icon-\(masked ? "Hiện số dư" : "Ẩn số dư")")
-                }
-                HStack(spacing: 4) {
-                    MPText("Tổng số dư", style: .body)
-                    Image(systemName: "questionmark.circle.fill")
-                        .font(MPFont.labelSmall)
-                        .foregroundStyle(MPColor.muted)
-                        .accessibilityLabel("Thông tin tổng số dư")
-                }
-            }
-            Spacer()
+        // Two full-width rows: the caption with its actions, then the amount on its own line.
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                MPIconButton(systemName: MPIconCatalog.assetName(for: .search), label: "Tìm kiếm", action: onSearch)
+                MPText("Tổng số dư", style: .secondary)
+                Spacer(minLength: 8)
+                MPIconButton(
+                    systemName: masked ? "eye.slash" : "eye",
+                    label: masked ? "Hiện số dư" : "Ẩn số dư",
+                    action: onToggleMask
+                )
+                .accessibilityIdentifier("icon-\(masked ? "Hiện số dư" : "Ẩn số dư")")
+                if let onSearch {
+                    MPIconButton(systemName: MPIconCatalog.assetName(for: .search), label: "Tìm kiếm", action: onSearch)
+                }
                 MPIconButton(systemName: MPIconCatalog.assetName(for: .bell), label: "Thông báo", action: onNotifications)
             }
+            Text(masked ? "••••••••" : totalBalance)
+                .font(MPFont.balance)
+                .foregroundStyle(MPColor.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .contentTransition(.numericText())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(masked ? "Đã ẩn tổng số dư" : "Tổng số dư: \(totalBalance)")
         }
         .padding(.horizontal, MPMetrics.pagePadding)
-        .padding(.top, 18)
-        .padding(.bottom, 18)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
         .background(MPColor.canvas.opacity(0.96))
     }
 }
@@ -909,6 +922,43 @@ struct MPSegmentedControl: View {
 
     static func transitionDuration(reduceMotion: Bool) -> Double {
         reduceMotion ? 0 : 0.18
+    }
+}
+
+/// Horizontal rail of periods with the selected one underlined, newest at the trailing edge.
+struct MPPeriodRail: View {
+    let items: [(offset: Int, label: String)]
+    @Binding var selection: Int
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 0) {
+                    ForEach(items, id: \.offset) { item in
+                        MPButton(style: .plain, fullWidth: false, action: { selection = item.offset }) {
+                            VStack(spacing: 6) {
+                                Text(item.label)
+                                    .font(item.offset == selection ? MPFont.bodyEmphasis : MPFont.body)
+                                    .foregroundStyle(item.offset == selection ? MPColor.ink : MPColor.secondary)
+                                Capsule()
+                                    .fill(item.offset == selection ? MPColor.action : .clear)
+                                    .frame(height: 3)
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: MPMetrics.hitTarget)
+                            .fixedSize()
+                        }
+                        .accessibilityAddTraits(item.offset == selection ? .isSelected : [])
+                        .accessibilityIdentifier("period-rail-\(item.offset)")
+                        .id(item.offset)
+                    }
+                }
+            }
+            .accessibilityIdentifier("period-rail")
+            .onAppear { proxy.scrollTo(selection, anchor: .center) }
+            .onChange(of: selection) { _, value in withAnimation { proxy.scrollTo(value, anchor: .center) } }
+            .onChange(of: items.map(\.label)) { _, _ in proxy.scrollTo(selection, anchor: .center) }
+        }
     }
 }
 

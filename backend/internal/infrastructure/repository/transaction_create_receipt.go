@@ -16,7 +16,15 @@ var _ transactionrepo.TransactionCreateMutationRepository = (*TransactionPostgre
 // Peek a committed receipt before mutable wallet/category validation. A miss
 // does not reserve a key; the atomic writer still resolves concurrent callers.
 func (r *TransactionPostgresRepository) ReplayCreateReceipt(owner, operation, key, requestHash string) (json.RawMessage, bool, error) {
-	if !validCreateReceipt(owner, key, requestHash) || (operation != "transaction.create" && operation != "transfer.create") {
+	if operation != "transaction.create" && operation != "transfer.create" {
+		return nil, false, transactionrepo.ErrMutationInvalid
+	}
+	return r.ReplayReceipt(owner, operation, key, requestHash)
+}
+
+// ReplayReceipt returns the stored result of a committed mutation, if any.
+func (r *TransactionPostgresRepository) ReplayReceipt(owner, operation, key, requestHash string) (json.RawMessage, bool, error) {
+	if !validCreateReceipt(owner, key, requestHash) || operation == "" {
 		return nil, false, transactionrepo.ErrMutationInvalid
 	}
 	var receipt entity.TransactionMutation
@@ -111,6 +119,19 @@ func (r *TransactionPostgresRepository) CreateTransferIdempotent(owner string, s
 			return nil
 		}
 		from, to := *source, *destination
+		// transfer_id has no unique index; serialise and reject a reused client value.
+		if from.TransferID != nil {
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", *from.TransferID).Error; err != nil {
+				return err
+			}
+			var taken int64
+			if err := tx.Model(&entity.Transaction{}).Where("transfer_id = ?", *from.TransferID).Count(&taken).Error; err != nil {
+				return err
+			}
+			if taken > 0 {
+				return transactionrepo.ErrClientIDConflict
+			}
+		}
 		if err := (&TransactionPostgresRepository{db: tx}).CreateTransfer(owner, &from, &to); err != nil {
 			return err
 		}

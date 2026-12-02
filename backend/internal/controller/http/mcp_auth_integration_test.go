@@ -188,8 +188,15 @@ func TestMCPAuthAdvisorAsyncRevocationStopsProviderToolAndPersistence(t *testing
 			}
 			result, response = mcpParityCall(t, f.session(t, f.jwt), "advisor.run.get", map[string]any{"id": handle.RunID}, "")
 			requireMCPParityStatus(t, result, response, 200)
-			if run := mcpParityData[entity.AdvisorRun](t, response); run.Status != "failed" || run.CredentialKind != "user_api_key" {
+			if run := mcpParityData[entity.AdvisorRun](t, response); run.Status != "failed" || run.ID != handle.RunID {
 				t.Fatalf("owner readback run=%+v", run)
+			}
+			// The credential is recorded for revalidation but never returned by the API.
+			if finished.CredentialKind != "user_api_key" || finished.CredentialID != f.key.Key.ID {
+				t.Fatalf("run lost its credential binding: %s", finished.CredentialKind)
+			}
+			if readback := mcpParityData[map[string]any](t, response); readback["credential_kind"] != nil || readback["credential_id"] != nil {
+				t.Fatal("run readback exposed credential metadata")
 			}
 		})
 	}
@@ -323,7 +330,7 @@ func TestMCPOwnerForeignResourcePathsRemainNotFound(t *testing.T) {
 	}{
 		{"wallets.update", "PATCH", "/api/v1/wallets/" + f.foreign.wallet, map[string]any{"id": f.foreign.wallet, "name": "Stolen", "type": "basic"}},
 		{"categories.update", "PATCH", "/api/v1/categories/" + f.foreign.category, map[string]any{"id": f.foreign.category, "name": "Stolen", "kind": "expense", "icon_key": "tag", "expected_version": 1}},
-		{"transactions.update", "PATCH", "/api/v1/transactions/" + transaction.ID, map[string]any{"id": transaction.ID, "wallet_id": f.wallet, "category_id": f.category, "type": "expense", "amount": 200, "expected_version": 1}},
+		{"transactions.update", "PATCH", "/api/v1/transactions/" + transaction.ID, map[string]any{"id": transaction.ID, "wallet_id": f.wallet, "category_id": f.category, "type": "expense", "amount": 200, "expected_version": 1, "occurred_at": "2026-10-20T03:00:00Z", "note": nil, "jar_id": nil, "idempotency_key": "foreign-update"}},
 		{"budgets.update", "PATCH", "/api/v1/budgets/" + budget.ID, map[string]any{"id": budget.ID, "name": "Stolen", "limit_amount": 200, "start_date": "2026-10-01", "end_date": "2026-10-31"}},
 		{"feedback.get", "GET", "/api/v1/feedback/" + feedback.ID, map[string]any{"id": feedback.ID}},
 	} {
@@ -374,7 +381,7 @@ func TestMCPOwnerRejectsBodyQueryAndPathInjectionBeforeWrite(t *testing.T) {
 		{"query owner", "wallets.list", map[string]any{"owner_id": f.foreign.owner}},
 		{"nested query owner", "transactions.list", map[string]any{"query": map[string]any{"owner_id": f.foreign.owner}}},
 		{"path traversal", "wallets.update", map[string]any{"id": f.wallet + "/../../wallets/" + f.foreign.wallet, "name": "Injected", "type": "basic"}},
-		{"body retry key", "wallets.create", map[string]any{"name": "Injected", "type": "basic", "idempotency_key": "hidden-body-key"}},
+		{"body retry key", "wallets.update", map[string]any{"id": f.wallet, "name": "Injected", "type": "basic", "idempotency_key": "hidden-body-key"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dispatches := f.canonicalDispatches.Load()

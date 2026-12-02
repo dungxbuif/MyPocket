@@ -62,7 +62,7 @@ func newMCPParityFixture(t *testing.T) *mcpParityFixture {
 	// Cleanup runs before the underlying offline fixtures remove wallets/users.
 	t.Cleanup(func() {
 		owners := []string{f.owner, f.foreign.owner}
-		for _, model := range []any{&entity.Transaction{}, &entity.TransactionMutation{}, &entity.Budget{}, &entity.JarMonthConfig{}, &entity.JarMonth{}, &entity.Jar{}, &entity.RecurringSchedule{}, &entity.PortfolioTrade{}, &entity.PortfolioAsset{}, &entity.UserAPIKey{}} {
+		for _, model := range []any{&entity.Transaction{}, &entity.TransactionMutation{}, &entity.Obligation{}, &entity.Budget{}, &entity.JarMonthConfig{}, &entity.JarMonth{}, &entity.Jar{}, &entity.RecurringSchedule{}, &entity.PortfolioTrade{}, &entity.PortfolioAsset{}, &entity.UserAPIKey{}} {
 			if err := f.db.Where("owner_id IN ?", owners).Delete(model).Error; err != nil {
 				t.Error(err)
 			}
@@ -137,6 +137,7 @@ func newMCPParityFixture(t *testing.T) *mcpParityFixture {
 	f.router.RegisterJarRoutes(&JarHandler{Jars: postgresrepo.NewJarPostgresRepository(f.db), Users: users})
 	f.router.RegisterRecurringRoutes(&RecurringHandler{Schedules: postgresrepo.NewRecurringPostgresRepository(f.db), Wallets: wallets, Categories: categories, Users: users})
 	f.router.RegisterTravelRoutes(&TravelHandler{Events: postgresrepo.NewTravelPostgresRepository(f.db)})
+	f.router.RegisterObligationRoutes(&ObligationHandler{Obligations: postgresrepo.NewObligationPostgresRepository(f.db)})
 	f.router.RegisterPortfolioRoutes(&PortfolioHandler{Portfolio: postgresrepo.NewPortfolioPostgresRepository(f.db)})
 	f.router.RegisterCreditRoutes(&CreditHandler{Credits: transactions.(repository.CreditRepository), Wallets: wallets, Categories: categories})
 	feedback := &FeedbackHandler{Service: usecase.NewFeedbackService(postgresrepo.NewFeedbackPostgresRepository(f.db), nil, nil)}
@@ -353,6 +354,11 @@ func mcpParityData[T any](t *testing.T, response mcpParityResponse) T {
 
 func (f *mcpParityFixture) rest(t *testing.T, method, path string, body any, token, key string) *httptest.ResponseRecorder {
 	t.Helper()
+	return f.restWithHeaders(t, method, path, body, token, key, nil)
+}
+
+func (f *mcpParityFixture) restWithHeaders(t *testing.T, method, path string, body any, token, key string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
 	raw, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)
@@ -364,6 +370,9 @@ func (f *mcpParityFixture) rest(t *testing.T, method, path string, body any, tok
 	}
 	if key != "" {
 		request.Header.Set("Idempotency-Key", key)
+	}
+	for name, value := range headers {
+		request.Header.Set(name, value)
 	}
 	response := httptest.NewRecorder()
 	f.router.Engine.ServeHTTP(response, request)

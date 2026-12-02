@@ -39,7 +39,7 @@ func TestBudgetSeriesRealHTTPJWTAPIKeyIsolationAndConcurrentList(t *testing.T) {
 	users := postgresrepo.NewUserPostgresRepository(f.db)
 	handler := &BudgetSeriesHandler{Series: series, Users: users, Now: func() time.Time { return time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC) }}
 	router.RegisterBudgetSeriesRoutes(handler)
-	router.RegisterBudgetRoutes(&BudgetHandler{Series: series, Users: users, Budgets: postgresrepo.NewBudgetPostgresRepository(f.db), Wallets: postgresrepo.NewWalletPostgresRepository(f.db), Categories: postgresrepo.NewCategoryPostgresRepository(f.db), Transactions: postgresrepo.NewTransactionPostgresRepository(f.db)})
+	router.RegisterBudgetRoutes(&BudgetHandler{Now: func() time.Time { return handler.Now() }, Series: series, Users: users, Budgets: postgresrepo.NewBudgetPostgresRepository(f.db), Wallets: postgresrepo.NewWalletPostgresRepository(f.db), Categories: postgresrepo.NewCategoryPostgresRepository(f.db), Transactions: postgresrepo.NewTransactionPostgresRepository(f.db)})
 	call := func(method, path, body, token, intent string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")

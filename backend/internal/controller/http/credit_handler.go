@@ -49,7 +49,10 @@ func (r *Router) RegisterCreditRoutes(h *CreditHandler) {
 // @Security BearerAuth
 // @Param wallet_id path string true "Credit wallet ID"
 // @Param entry body creditEntryInput true "Credit entry"
+// @Param Idempotency-Key header string false "Reuse the same key and body to retry safely; a replay answers 200"
 // @Success 201 {object} entity.Transaction
+// @Success 200 {object} entity.Transaction
+// @Failure 409 {object} Problem
 // @Failure 400 {object} Problem
 // @Failure 401 {object} Problem
 // @Failure 404 {object} Problem
@@ -67,6 +70,11 @@ func (h *CreditHandler) CreateEntry(c *gin.Context) {
 	var input creditEntryInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		transactionBadRequest(c, problemDetailInvalidJSON)
+		return
+	}
+	// Hash what the client sent, and answer a repeat before looking at rows that may have changed.
+	mutation, proceed := h.beginCreditReceipt(c, owner, operationCreditEntry, input)
+	if !proceed {
 		return
 	}
 	input.Kind = strings.TrimSpace(input.Kind)
@@ -97,7 +105,18 @@ func (h *CreditHandler) CreateEntry(c *gin.Context) {
 		transactionBadRequest(c, transactionDateMessage)
 		return
 	}
-	entry, err := h.Credits.CreateCreditEntry(owner, transactionrepo.CreditEntryInput{WalletID: wallet.ID, Kind: input.Kind, CategoryID: input.CategoryID, Amount: input.Amount, OccurredAt: occurredAt, Note: normalizeOptional(input.Note)})
+	write := transactionrepo.CreditEntryInput{WalletID: wallet.ID, Kind: input.Kind, CategoryID: input.CategoryID, Amount: input.Amount, OccurredAt: occurredAt, Note: normalizeOptional(input.Note)}
+	if mutation != nil {
+		mutation.apply(c, func(writer transactionrepo.VersionedWriter) (mutationOutcome, error) {
+			entry, err := writer.CreateCreditEntry(owner, write)
+			if err != nil {
+				return mutationOutcome{}, err
+			}
+			return transactionOutcome(entry, *entry), nil
+		})
+		return
+	}
+	entry, err := h.Credits.CreateCreditEntry(owner, write)
 	if err != nil {
 		creditMapError(c, err)
 		return
@@ -113,7 +132,10 @@ func (h *CreditHandler) CreateEntry(c *gin.Context) {
 // @Security BearerAuth
 // @Param wallet_id path string true "Credit wallet ID"
 // @Param payment body creditPaymentInput true "Credit payment"
+// @Param Idempotency-Key header string false "Reuse the same key and body to retry safely; a replay answers 200"
 // @Success 201 {array} entity.Transaction
+// @Success 200 {array} entity.Transaction
+// @Failure 409 {object} Problem
 // @Failure 400 {object} Problem
 // @Failure 401 {object} Problem
 // @Failure 404 {object} Problem
@@ -133,6 +155,10 @@ func (h *CreditHandler) CreatePayment(c *gin.Context) {
 		transactionBadRequest(c, problemDetailInvalidJSON)
 		return
 	}
+	mutation, proceed := h.beginCreditReceipt(c, owner, operationCreditPayment, input)
+	if !proceed {
+		return
+	}
 	input.SourceWalletID = strings.TrimSpace(input.SourceWalletID)
 	if input.SourceWalletID == "" || input.Amount <= 0 {
 		transactionBadRequest(c, "Ví nguồn và số tiền thanh toán là bắt buộc.")
@@ -146,6 +172,16 @@ func (h *CreditHandler) CreatePayment(c *gin.Context) {
 	occurredAt, valid := parseCreditDate(input.OccurredAt)
 	if !valid {
 		transactionBadRequest(c, transactionDateMessage)
+		return
+	}
+	if mutation != nil {
+		mutation.apply(c, func(writer transactionrepo.VersionedWriter) (mutationOutcome, error) {
+			rows, err := writer.CreateCreditPayment(owner, wallet.ID, input.SourceWalletID, input.Amount, occurredAt, normalizeOptional(input.Note))
+			if err != nil {
+				return mutationOutcome{}, err
+			}
+			return transactionOutcome(rows, rows...), nil
+		})
 		return
 	}
 	rows, err := h.Credits.CreateCreditPayment(owner, wallet.ID, input.SourceWalletID, input.Amount, occurredAt, normalizeOptional(input.Note))
@@ -261,6 +297,26 @@ func parseCreditRange(fromRaw, toRaw string) (*time.Time, *time.Time, bool) {
 		return nil, nil, false
 	}
 	return from, to, true
+}
+
+const (
+	operationCreditEntry   = "credit.entry.create"
+	operationCreditPayment = "credit.payment.create"
+)
+
+// beginCreditReceipt returns (nil, true) for a request without a key, which keeps the
+// legacy behaviour, and (nil, false) when a response has already been written.
+func (h *CreditHandler) beginCreditReceipt(c *gin.Context, owner, operation string, input any) (*versionedMutation, bool) {
+	if len(c.Request.Header.Values("Idempotency-Key")) == 0 {
+		return nil, true
+	}
+	return beginReceipt(c, h.Credits, owner, operation, strings.TrimSpace(c.Param("wallet_id")), input, http.StatusCreated, creditReceiptFailure)
+}
+
+func creditReceiptFailure(c *gin.Context, err error) {
+	if !createReceiptFailure(c, err) {
+		creditMapError(c, err)
+	}
 }
 
 func creditMapError(c *gin.Context, err error) {

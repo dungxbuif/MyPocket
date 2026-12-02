@@ -6,10 +6,10 @@ final class MoreFeedbackReferenceTests: XCTestCase {
     func testMoreReferenceSectionsKeepAccountGroupsAndDestinationOrder() {
         XCTAssertEqual(
             MoreReferencePresentation.sections.map(\.title),
-            ["Phản hồi", "Tài sản", "Kế hoạch", "Giao dịch", "Trợ lý"]
+            ["Ví", "Ghi giao dịch thông minh", "Định kì", "Tiện ích", "Riêng của MyPocket", "Hỗ trợ"]
         )
-        XCTAssertEqual(MoreReferencePresentation.sections[1].items, [.wallets, .credit, .portfolio])
-        XCTAssertEqual(MoreReferencePresentation.sections[2].items, [.budgets, .jars, .months])
+        XCTAssertEqual(MoreReferencePresentation.sections[0].items, [.wallets, .categories])
+        XCTAssertEqual(MoreReferencePresentation.sections[4].items, [.jars, .months, .portfolio, .credit, .assistant])
     }
 
     func testMoreReferenceSectionsUseNamedGroupedSurfaceAndCompactRowRhythm() {
@@ -22,6 +22,9 @@ final class MoreFeedbackReferenceTests: XCTestCase {
 
         XCTAssertEqual(visibleItems.filter { $0 == .assistant }.count, 1)
         XCTAssertFalse(visibleItems.contains(.notifications))
+        // Reports open from the overview and the ledger; budgets have their own tab.
+        XCTAssertFalse(visibleItems.contains(.budgets))
+        XCTAssertFalse(visibleItems.contains(.reports))
         XCTAssertEqual(visibleItems.filter { $0 == .aiEntry }.count, 1)
     }
 

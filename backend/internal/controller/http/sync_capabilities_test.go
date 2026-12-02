@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -75,7 +76,8 @@ func TestSyncCapabilitiesAdvertisesOnlyConfiguredDurableCreateContract(t *testin
 				if cap.CreateContext != "explicit_travel_v1" {
 					t.Fatal("durable writer cannot freeze entry-time travel context")
 				}
-				if len(cap.Operations) != 2 || cap.Operations[0] != "transaction.create" || cap.Operations[1] != "transfer.create" {
+				want := append([]string{"transaction.create", "transfer.create"}, versionedOperations...)
+				if !slices.Equal(cap.Operations, want) {
 					t.Fatal("unexpected offline operations")
 				}
 			} else if len(cap.Operations) != 0 {
@@ -90,5 +92,24 @@ func TestSyncCapabilitiesAdvertisesOnlyConfiguredDurableCreateContract(t *testin
 				t.Fatal("capability bypassed session authentication")
 			}
 		})
+	}
+}
+
+func TestSyncCapabilitiesAdvertisesTransactionDetails(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.GET("/sync/capabilities", (&TransactionHandler{}).SyncCapabilities)
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/sync/capabilities", nil))
+	var envelope struct {
+		Data struct {
+			Features []string `json:"features"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(envelope.Data.Features, "transaction_details_v1") {
+		t.Fatalf("features=%v", envelope.Data.Features)
 	}
 }

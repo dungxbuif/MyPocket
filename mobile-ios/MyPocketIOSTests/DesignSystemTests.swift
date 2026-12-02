@@ -448,11 +448,11 @@ final class DesignSystemTests: XCTestCase {
     func testPrimaryNavigationMatchesNativeShellAndExposesGlobalAddAction() {
         XCTAssertEqual(
             MPShellNavigation.primaryItems.map(\.id),
-            ["overview", "transactions", "reports", "account"]
+            ["overview", "transactions", "budgets", "account"]
         )
         XCTAssertEqual(
             MPShellNavigation.primaryItems.map(\.title),
-            ["Tổng quan", "Giao dịch", "Báo cáo", "Tài khoản"]
+            ["Tổng quan", "Giao dịch", "Ngân sách", "Tài khoản"]
         )
         XCTAssertEqual(MPShellNavigation.addActionAccessibilityID, "add-transaction-button")
     }
@@ -507,7 +507,7 @@ final class DesignSystemTests: XCTestCase {
     }
 
     func testOverviewWalletActionMatchesWebCopy() {
-        XCTAssertEqual(OverviewReferenceCopy.walletAction, "Quản lý")
+        XCTAssertEqual(OverviewReferenceCopy.walletAction, "Xem tất cả")
     }
 
     func testCreditLedgerEmptyStateMatchesWebCopy() {
