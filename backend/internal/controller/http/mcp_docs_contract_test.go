@@ -92,7 +92,7 @@ func TestMCPAgentDocsCatalogLocatorAndExclusions(t *testing.T) {
 	if contract.Endpoint != "/api/v1/mcp" || contract.CatalogMethod != "tools/list" {
 		t.Fatal("agent catalog locator does not resolve to SDK discovery")
 	}
-	if contract.ToolCount != 130 || len(mcpInventorySet()) != contract.ToolCount {
+	if contract.ToolCount != 135 || len(mcpInventorySet()) != contract.ToolCount {
 		t.Fatalf("published tool count=%d; authenticated inventory=%d", contract.ToolCount, len(mcpInventorySet()))
 	}
 	if len(contract.ExcludedOperations) != 21 || len(mcpExcludedRouteInventory) != 21 {
@@ -123,8 +123,8 @@ func TestMCPMachineCatalogDocsPublishEveryRouteAndSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := mcpInventorySet()
-	if len(listed.Tools) != 130 || len(listed.Tools) != len(want) {
-		t.Fatalf("SDK tools/list publishes %d tools; want 130 authenticated operations", len(listed.Tools))
+	if len(listed.Tools) != 135 || len(listed.Tools) != len(want) {
+		t.Fatalf("SDK tools/list publishes %d tools; want 135 authenticated operations", len(listed.Tools))
 	}
 	names, routes := map[string]bool{}, map[string]bool{}
 	for _, tool := range listed.Tools {

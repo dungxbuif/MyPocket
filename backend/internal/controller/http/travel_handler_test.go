@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/mypocket/backend/internal/entity"
@@ -90,6 +91,27 @@ func (s *travelRepositoryStub) SetActive(_ string, id string, active bool) (*ent
 	} else {
 		s.activeID = ""
 	}
+	return &row, nil
+}
+func (s *travelRepositoryStub) Ledger(_ string, id string) (*repository.TravelLedger, error) {
+	row, ok := s.events[id]
+	if !ok {
+		return nil, repository.ErrTravelNotFound
+	}
+	return &repository.TravelLedger{Event: row, Transactions: []entity.Transaction{}}, nil
+}
+func (s *travelRepositoryStub) SetCompleted(_ string, id string, completed bool) (*entity.TravelEvent, error) {
+	row, ok := s.events[id]
+	if !ok {
+		return nil, repository.ErrTravelNotFound
+	}
+	if completed {
+		now := time.Now()
+		row.CompletedAt, row.Active = &now, false
+	} else {
+		row.CompletedAt = nil
+	}
+	s.events[id] = row
 	return &row, nil
 }
 func (s *travelRepositoryStub) LinkTransaction(_ string, _ string, eventID *string) (*entity.Transaction, error) {
@@ -258,4 +280,48 @@ func TestUpdateTransactionTravelClearsOrdinaryLink(t *testing.T) {
 	if response.Code != http.StatusOK || travel.linked != nil {
 		t.Fatalf("expected cleared travel link: status=%d body=%s linked=%v", response.Code, response.Body.String(), travel.linked)
 	}
+}
+
+func postTravelCreate(router *gin.Engine, body string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodPost, "/travel/events", bytes.NewBufferString(body))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	return response
+}
+
+func TestTravelCreateHonoursClientIDAndReplaysIdempotently(t *testing.T) {
+	repo := &travelRepositoryStub{events: map[string]entity.TravelEvent{}}
+	router := travelTestRouter(&TravelHandler{Events: repo})
+	const id = "7b0f3c3e-3f1d-4c1e-9a53-0a1d6c1f2b10"
+	body := `{"id":"` + id + `","name":"Phú Quốc","starts_on":"2026-12-01","icon_key":"beach"}`
+	if response := postTravelCreate(router, body); response.Code != http.StatusCreated || repo.events[id].Name != "Phú Quốc" {
+		t.Fatalf("create with client id: status=%d body=%s", response.Code, response.Body.String())
+	}
+	if response := postTravelCreate(router, body); response.Code != http.StatusOK || len(repo.events) != 1 {
+		t.Fatalf("replay must return the stored event without a second row: status=%d events=%d", response.Code, len(repo.events))
+	}
+	if response := postTravelCreate(router, `{"id":"`+id+`","name":"Khác"}`); response.Code != http.StatusConflict {
+		t.Fatalf("same id with a different body must conflict, got %d", response.Code)
+	}
+	if response := postTravelCreate(router, `{"id":"not-a-uuid","name":"x"}`); response.Code != http.StatusBadRequest {
+		t.Fatalf("malformed id must be rejected, got %d", response.Code)
+	}
+}
+
+func TestTravelActivateCompletedEventIsAConflict(t *testing.T) {
+	repo := &travelRepositoryStub{events: map[string]entity.TravelEvent{"done": {ID: "done", OwnerID: "owner-1", Name: "Xong"}}}
+	handler := &TravelHandler{Events: &completedGuardStub{repo}}
+	request := httptest.NewRequest(http.MethodPost, "/travel/events/done/activate", nil)
+	response := httptest.NewRecorder()
+	travelTestRouter(handler).ServeHTTP(response, request)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("activating a completed event must be 409, got %d", response.Code)
+	}
+}
+
+type completedGuardStub struct{ *travelRepositoryStub }
+
+func (s *completedGuardStub) SetActive(string, string, bool) (*entity.TravelEvent, error) {
+	return nil, repository.ErrTravelCompleted
 }

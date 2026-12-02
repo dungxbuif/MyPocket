@@ -10,6 +10,48 @@ shared_fields: [status]
 
 # Changelog
 
+## App + Server: offline trips (parity S2) — 2026-12-02 (not released)
+
+- Added (app): create, edit, delete, switch on/off and complete/reopen a trip with no connection. Each write is saved on the device in the encrypted outbox (new kinds `travel.create|update|delete|activate|deactivate|complete|reopen`) and sent in order when the network returns. The trip list, trip detail and the transaction form show the trip at once ("Chờ đồng bộ" badge); deleting a trip also unlinks its rows on screen. "+ Thêm sự kiện" in the transaction form works offline, and a queued transaction that uses a trip created offline is sent after that trip.
+- Added (server): `POST /travel/events` accepts an optional `id` (UUID). Repeating the same create returns 200 with the stored trip (no second row); the same id with different fields, or an id owned by someone else, returns 409. `GET /sync/capabilities` lists the seven `travel.*` operations and the feature `travel_offline_v1`; the app queues trip writes only when it sees that feature, so older servers keep the online path.
+- Changed (server): activating a completed trip now returns 409 `travel_event_completed` (was 400), so the app can tell it from a bad request.
+- Conflicts: a trip deleted on another device turns a queued edit/switch into a conflict (code `TRAVEL_GONE`) with a plain message, and later writes to that trip wait; a delete of an already-deleted trip counts as done. A trip completed elsewhere turns a queued "bật" into a conflict (409) with a message to reopen it first. If a trip's create fails, queued transactions that use it wait instead of being sent to a missing trip; a failed trip edit does not hold them. Trip edits are last-writer-wins (trips have no row version).
+- Checked: full backend suite on disposable PostgreSQL passes, including new tests for client ids (replay, 409, another owner, completed/reopen, delete twice) and the capability flag; 19 new native tests (projection, ordering/holds, sync order and conflicts, request shapes) pass. In the full native run 545 of 551 pass; the 6 failures are Keychain tests that fail with status -34018 because the run was unsigned (`CODE_SIGNING_ALLOWED=NO`), not caused by this change. Not checked: the screens on the simulator or a device in airplane mode; Swagger docs were not regenerated for the new `id` field.
+
+## Server + App: audit fixes A08 (part), A11 (part), A12, A14 — 2026-12-02 (not released)
+
+- Added (A12): ledger search matches category, note, "Với", place, wallet, jar and amount, ignores accents (including "đ"), and can be narrowed by type and category; a filter alone lists matching rows.
+- Changed (A14): a balance adjustment can now be deleted (`DELETE /transactions/{id}`, also in the versioned/offline path and the detail screen); the balance returns to what it was because it is derived from the ledger. Editing stays refused. Adjustments still never count as report income or expense (canonical report rule), so there is no report switch. Bulk delete still skips adjustments.
+- Added (A08, part): `DELETE /credit/wallets/{wallet_id}/entries/{transaction_id}` deletes a credit entry, or a card payment with both legs; MCP `credit.entry.delete` (135 tools). The credit book has "Xóa bút toán" (long-press, confirmed). Entries are not edited in place: delete and record again. Credit cards in recurring, bank import and transfers are not done.
+- Added (A11, part): "Cài đặt" under Hỗ trợ with a daily spending reminder (local notification at a chosen time, generic text, cancelled at sign-out) and CSV export of the whole ledger (share sheet). Number/date format, week and month start, and PIN are not done.
+
+## Server + App: audit fixes A04, A13, A15, A16, A17 — 2026-12-02 (not released)
+
+- Added (A04, server): `GET /obligations?archived=true` lists archived debts with their repayment history; `DELETE /obligations/{id}/repayments/{transaction_id}` unlinks a repayment (the transaction stays in the ledger). MCP: `obligations.repayment.unlink`, `archived` on `obligations.list` (134 tools).
+- Added (A04, app): "Ghi trả nợ"/"Ghi khoản được trả" records the money movement and links it in one step (two calls; if linking fails the message says the transaction exists and can be linked from "Gắn trả gốc"); repayment history on each debt with "Gỡ" (unlink, confirmed); "Xem khoản đã lưu trữ" shows archived debts and their history.
+- Added (A13, part): long-press a ledger row, "Sao chép" opens a new transaction prefilled from it (dated now). Attachments on ledger rows are not done.
+- Fixed (A15, part): a report analysis that failed or fell back to the built-in rules says why (no data, not enough evidence, AI service did not return a usable result). Tapping a push notification opens the notifications screen. Provider and worker outages are still not distinguished from other failures.
+- Fixed (A16): "Xem báo cáo" from the ledger and from a wallet opens the report with that wallet (and the custom range's month).
+- Fixed (A17, part): the asset detail shows how the price is obtained with a visible "Dùng giá tự động"/"Đổi nguồn giá" button, and the price status is in plain words. Non-gold assets remain manual (server limit); unit and source are still saved in two calls.
+
+## App: audit fixes A02, A05, A06, A18 — 2026-12-02 (not released)
+
+- Fixed (A02): assistant proposals to create, edit, delete or re-categorise a transaction, to transfer between wallets and to create or edit a category now show a confirmation card with the changes and a button; nothing is written before the owner presses it. Deleting is styled as destructive. Wallet and category names show as "đã chọn" because the proposal carries only ids.
+- Fixed (A05): the savings report is reachable from the monthly report ("Báo cáo tiết kiệm").
+- Fixed (A06): opening the app offline (or during a server outage) with an expired access token no longer signs the owner out; only a rejected refresh does.
+- Fixed (A18): revoking an API key asks for confirmation first.
+- Skipped on request: A07 (Google sign-in in the app).
+
+## Server + App: wallet delete guard and trip detail — 2026-12-02 (not released)
+
+- Fixed (data loss): deleting a wallet no longer erases its transactions. Migration 000060 changes the `transactions.wallet_id` foreign key to NO ACTION; `DELETE /wallets/{id}` returns 409 `WALLET_NOT_EMPTY` (with the count) while rows remain. The app shows that message and the confirm text says only empty wallets can be removed.
+- Added (parity, travel): migration 000061 adds `travel_events.icon_key` and `completed_at`. `GET /travel/events` returns `spent_total` and `transaction_count`; new `GET /travel/events/{id}/transactions` (totals plus linked rows), `POST .../complete` and `.../reopen`. A completed trip is deactivated, cannot be activated and no longer auto-links new transactions. MCP catalog is 133 tools.
+- Added (app): trip rows show spent total and count and open a trip detail with totals, day-grouped ledger, "Đánh dấu hoàn tất"/"Mở lại", edit and delete; completed trips have their own group. Older servers still work (new fields optional).
+- Added: icon picker for trips (8 symbols, `icon_key`), `travel_event_id` filter on `GET /transactions` and `transactions.list`, completed trips hidden from the transaction form picker.
+- Added: "+ Thêm sự kiện" in the transaction form trip picker (creates a trip and selects it; needs network); "Bật chế độ du lịch" switch on the travel screen: off deactivates every active trip, on activates the only open trip (asks to pick when there are several). The switch is client-side over the existing active flag; there is no server-side preference.
+- Offline trip writes: see "Offline trips" below.
+- Checked: full backend suite on disposable PostgreSQL and Redis passes; new PostgreSQL tests for the wallet guard and the trip ledger.
+
 ## App: "Với", place and reminder; release checks — 2026-12-02 (not released)
 
 - Added (parity P06, part): under "Thêm chi tiết" the transaction form has "Với" (comma-separated names), "Địa điểm" (text) and "Nhắc nhở" (suggested 08:00 in seven days). The detail screen lists them. The rows appear only when the server advertises `transaction_details_v1`. Untouched values are not sent; cleared ones are sent as empty.

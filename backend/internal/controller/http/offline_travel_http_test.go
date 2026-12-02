@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/mypocket/backend/internal/entity"
 	postgresrepo "github.com/mypocket/backend/internal/infrastructure/repository"
@@ -161,5 +162,56 @@ func TestOfflineCreateTravelAdditionPreservesPreexistingReceiptHash(t *testing.T
 		if response.Code != 200 || !decodeOfflineHTTP(t, response).Meta.Mutation.Replayed {
 			t.Fatalf("legacy receipt hash changed:%d", response.Code)
 		}
+	}
+}
+
+func TestTravelPostgresClientIDIsIdempotentAndOwnerScoped(t *testing.T) {
+	f := newOfflineHTTPFixture(t)
+	repo := postgresrepo.NewTravelPostgresRepository(f.db)
+	handler := &TravelHandler{Events: repo}
+	router := gin.New()
+	router.Use(func(c *gin.Context) { c.Set(contextUserIDKey, f.owner); c.Next() })
+	router.POST("/travel/events", handler.Create)
+	id := uuid.NewString()
+	body := fmt.Sprintf(`{"id":%q,"name":"Offline trip","starts_on":"2026-12-01","ends_on":"2026-12-03","icon_key":"car"}`, id)
+	post := func() int {
+		response := postTravelCreate(router, body)
+		return response.Code
+	}
+	if code := post(); code != 201 {
+		t.Fatalf("first create=%d", code)
+	}
+	if code := post(); code != 200 {
+		t.Fatalf("replay must be 200, got %d", code)
+	}
+	var count int64
+	f.db.Model(&entity.TravelEvent{}).Where("id = ?", id).Count(&count)
+	if count != 1 {
+		t.Fatalf("replay created %d rows", count)
+	}
+	// Another owner can never take, read or overwrite the id.
+	intruder := &entity.TravelEvent{ID: id, OwnerID: uuid.NewString(), Name: "Hijack"}
+	if err := repo.Create(intruder.OwnerID, intruder); !errors.Is(err, transactionrepo.ErrTravelConflict) {
+		t.Fatalf("cross-owner id reuse must conflict, got %v", err)
+	}
+	// Completed events cannot be switched on; reopening makes that possible again.
+	if _, err := repo.SetCompleted(f.owner, id, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.SetActive(f.owner, id, true); !errors.Is(err, transactionrepo.ErrTravelCompleted) {
+		t.Fatalf("activate completed: %v", err)
+	}
+	if _, err := repo.SetCompleted(f.owner, id, false); err != nil {
+		t.Fatal(err)
+	}
+	if event, err := repo.SetActive(f.owner, id, true); err != nil || !event.Active {
+		t.Fatalf("activate reopened: %v", err)
+	}
+	// A deleted event answers 404 so the app can tell "gone elsewhere" from a failure.
+	if err := repo.Delete(f.owner, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Delete(f.owner, id); !errors.Is(err, transactionrepo.ErrTravelNotFound) {
+		t.Fatalf("second delete: %v", err)
 	}
 }

@@ -194,6 +194,20 @@ Xoá sự kiện: FK đặt `NULL` trên giao dịch (như hiện nay); client p
 
 Hoàn tất sự kiện đang là mặc định → cùng transaction DB: xoá `travel_default_event_id`, tắt chế độ.
 
+### 4.4 Đối chiếu khảo sát 2026-12-02 (chưa sửa thiết kế)
+
+Khảo sát có thao tác ([ML-D32…D39](../../design/reference-survey/2026-12-01-money-lover-iphone-8.96.md)) cho thấy
+thiết kế S2 đã đủ icon, hoàn tất, tổng chi và sổ riêng. Cần bổ sung khi làm S2:
+
+- Sổ sự kiện có dòng tóm tắt `transaction_count` và **tổng chi**; `GET /travel/events/{id}/transactions` nên trả
+  cả hai để app khỏi tự cộng.
+- "Đánh dấu hoàn tất" là thao tác một chạm, có thể đảo (nhãn đổi thành "chưa hoàn tất"): dùng `PATCH` với
+  `completed_at` và `expected_version`, không cần xác nhận nhưng phải đảo được.
+- Ngày kết thúc **không bắt buộc**; `icon_key` và tên bắt buộc.
+- Nhóm "đang áp dụng" theo cờ hoàn tất; nhãn "Đã kết thúc" có lẽ theo ngày kết thúc (cần xác nhận).
+- Danh sách chọn sự kiện trong form giao dịch liệt kê cả sự kiện đã hoàn tất.
+- Chế độ du lịch khi bật phải có sự kiện mặc định và giao dịch mới có sẵn sự kiện đó, khớp luật 4.2.
+
 ## 5. S3 — Vay/nợ là giao dịch trong sổ
 
 > Giai đoạn rủi ro nhất: **đổi số dư ví**. Cần duyệt riêng ADR-031.

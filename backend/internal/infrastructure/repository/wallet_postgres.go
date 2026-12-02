@@ -2,7 +2,6 @@ package repository
 
 import (
 	"encoding/json"
-	"errors"
 
 	"github.com/google/uuid"
 	"github.com/mypocket/backend/internal/entity"
@@ -166,12 +165,20 @@ func (r *WalletPostgresRepository) Delete(ownerID, id string) error {
 		if err := lockTravelOwner(tx, ownerID); err != nil {
 			return err
 		}
+		// Money rows are never deleted as a side effect of deleting their wallet.
+		var count int64
+		if err := tx.Model(&entity.Transaction{}).Where("owner_id = ? AND wallet_id = ?", ownerID, id).Count(&count).Error; err != nil {
+			return err
+		}
+		if count > 0 {
+			return walletrepo.WalletNotEmptyError{Transactions: count}
+		}
 		result := tx.Where("id = ? AND owner_id = ?", id, ownerID).Delete(&entity.Wallet{})
 		if result.Error != nil {
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
-			return errors.New("wallet not found")
+			return gorm.ErrRecordNotFound
 		}
 		return nil
 	})

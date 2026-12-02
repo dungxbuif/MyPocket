@@ -20,6 +20,7 @@ var mcpFieldDocs = map[string]string{
 	"account_identifier":         "Bank account label exactly as the notification shows it.",
 	"action_id":                  "Identifier of an assistant action proposal.",
 	"active":                     "Whether the record is active.",
+	"archived":                   "true lists archived (settled) records with their history instead of the active ones.",
 	"after_seq":                  "Return events after this sequence number.",
 	"allocation_amount":          "Jar allocation as a fixed amount. " + moneyField,
 	"allocation_mode":            "How the jar allocation is expressed; use the matching allocation field.",

@@ -39,6 +39,7 @@ func (r *Router) RegisterCreditRoutes(h *CreditHandler) {
 	g.POST("/wallets/:wallet_id/entries", h.CreateEntry)
 	g.POST("/wallets/:wallet_id/payments", h.CreatePayment)
 	g.GET("/wallets/:wallet_id/statement", h.Statement)
+	g.DELETE("/wallets/:wallet_id/entries/:transaction_id", h.DeleteEntry)
 }
 
 // CreateCreditEntry godoc
@@ -226,6 +227,38 @@ func (h *CreditHandler) Statement(c *gin.Context) {
 		return
 	}
 	OK(c, statement)
+}
+
+// DeleteCreditEntry godoc
+// @Summary Delete a credit entry; a payment is deleted with both of its legs
+// @Description Credit entries are not edited in place: delete the entry and record it again.
+// @Tags Credit
+// @Produce json
+// @Security BearerAuth
+// @Param wallet_id path string true "Credit wallet ID"
+// @Param transaction_id path string true "Credit entry or payment transaction ID"
+// @Success 204
+// @Failure 404 {object} Problem
+// @Router /api/v1/credit/wallets/{wallet_id}/entries/{transaction_id} [delete]
+func (h *CreditHandler) DeleteEntry(c *gin.Context) {
+	owner, ok := walletOwner(c)
+	if !ok {
+		transactionUnauthorized(c)
+		return
+	}
+	if h.Credits == nil {
+		creditUnavailable(c)
+		return
+	}
+	if _, err := h.Credits.DeleteCreditEntry(owner, strings.TrimSpace(c.Param("wallet_id")), strings.TrimSpace(c.Param("transaction_id"))); err != nil {
+		if errors.Is(err, transactionrepo.ErrCreditEntryNotFound) {
+			Fail(c, http.StatusNotFound, Problem{Code: problemCodeTransactionNotFound, Title: problemTitleNotFound, Detail: "Không tìm thấy bút toán tín dụng."})
+			return
+		}
+		creditMapError(c, err)
+		return
+	}
+	NoContent(c)
 }
 
 func validCreditEntryKind(kind string) bool {

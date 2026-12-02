@@ -4,7 +4,7 @@ enum MoreDestination: String, CaseIterable, Identifiable, Hashable {
     // Keep account near the top of the menu. The shell owns a persistent
     // bottom tab bar, so placing it last makes its hit target overlap that
     // bar on compact phones.
-    case wallets, budgets, reports, categories, jars, months, recurring, travel, obligations, portfolio, credit, aiEntry, account, feedback, notifications, bankImports, assistant
+    case wallets, budgets, reports, categories, jars, months, recurring, travel, obligations, portfolio, credit, aiEntry, account, feedback, notifications, bankImports, assistant, settings
 
     var id: String { rawValue }
     var title: String {
@@ -26,6 +26,7 @@ enum MoreDestination: String, CaseIterable, Identifiable, Hashable {
         case .aiEntry: return "Nhập giao dịch bằng AI"
         case .feedback: return "Phản hồi & nhật ký thay đổi"
         case .account: return "Tài khoản"
+        case .settings: return "Cài đặt"
         }
     }
 
@@ -48,6 +49,7 @@ enum MoreDestination: String, CaseIterable, Identifiable, Hashable {
         case .aiEntry: return MPIconCatalog.assetName(for: .ledger)
         case .feedback: return MPReferenceIcon.feedback
         case .account: return MPReferenceIcon.account
+        case .settings: return MPReferenceIcon.account
         }
     }
 }
@@ -69,7 +71,7 @@ enum MoreReferencePresentation {
         Section(title: "Định kì", items: [.recurring]),
         Section(title: "Tiện ích", items: [.obligations, .travel]),
         Section(title: "Riêng của MyPocket", items: [.jars, .months, .portfolio, .credit, .assistant]),
-        Section(title: "Hỗ trợ", items: [.feedback])
+        Section(title: "Hỗ trợ", items: [.settings, .feedback])
     ]
 
     static let surfaceStyle: MPSurfaceCardStyle = .grouped
@@ -260,6 +262,7 @@ struct SecondaryScreen: View {
             case .portfolio: PortfolioView(api: api, onBack: onBack)
             case .credit: CreditView(api: api, onBack: onBack)
             case .notifications: NotificationsView(api: api, onBack: onBack, timeZone: accountTimeZone)
+            case .settings: SettingsView(api: api, onBack: onBack)
             case .bankImports: BankNotificationImportsView(api: api, auth: auth, onBack: onBack, ownerID: assistantOwnerID)
             case .assistant: AssistantView(api: api, onBack: onBack, ownerID: assistantOwnerID, masked: masked)
             case .aiEntry: AIEntryView(api: api, onBack: onBack)

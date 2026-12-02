@@ -65,6 +65,15 @@ func (s *obligationRepositoryStub) Archive(_ string, id string, _ int64) error {
 	s.archivedID = id
 	return nil
 }
+func (s *obligationRepositoryStub) ListArchived(string) ([]entity.Obligation, error) {
+	return []entity.Obligation{}, s.err
+}
+func (s *obligationRepositoryStub) UnlinkRepayment(_ string, _ string, _ string) (*entity.Obligation, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &entity.Obligation{ID: "obligation-1", PrincipalAmount: 1000, RemainingAmount: 1000}, nil
+}
 func (s *obligationRepositoryStub) LinkRepayment(_ string, _ string, transactionID string) (*entity.Obligation, error) {
 	if s.err != nil {
 		return nil, s.err

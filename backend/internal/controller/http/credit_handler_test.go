@@ -77,6 +77,9 @@ func (s *creditRepositoryStub) CreateCreditPayment(_ string, _, _ string, _ int6
 	}
 	return s.rows, nil
 }
+func (s *creditRepositoryStub) DeleteCreditEntry(string, string, string) ([]string, error) {
+	return nil, nil
+}
 func (s *creditRepositoryStub) ListCreditStatement(_ string, _ string, _, _ *time.Time) (entity.CreditStatement, error) {
 	return s.status, nil
 }

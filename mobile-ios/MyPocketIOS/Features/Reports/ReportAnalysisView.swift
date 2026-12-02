@@ -4,7 +4,21 @@ private struct ReportAssistantHandoffKey: EnvironmentKey {
     static var defaultValue: ((ReportAssistantHandoff) -> Void)? { nil }
 }
 
+/// Wallet and month the owner was looking at when they opened the report.
+struct ReportScopeRequest: Equatable {
+    var month: String?
+    var walletID: String?
+}
+
+private struct ReportScopeSetterKey: EnvironmentKey {
+    static var defaultValue: ((ReportScopeRequest) -> Void)? { nil }
+}
+
 extension EnvironmentValues {
+    var reportScopeSetter: ((ReportScopeRequest) -> Void)? {
+        get { self[ReportScopeSetterKey.self] }
+        set { self[ReportScopeSetterKey.self] = newValue }
+    }
     var reportAssistantHandoff: ((ReportAssistantHandoff) -> Void)? {
         get { self[ReportAssistantHandoffKey.self] }
         set { self[ReportAssistantHandoffKey.self] = newValue }
@@ -162,7 +176,7 @@ struct ReportAnalysisView: View {
                 switch result.status.lowercased() {
                 case "completed": await finish(result, token: token); return
                 case "failed":
-                    active = nil; actionError = "Máy chủ chưa tạo được bản phân tích mới. Bài cũ vẫn được giữ."; return
+                    active = nil; actionError = ReportAnalysisNotice.message(for: result.error, failed: true); return
                 case "cancelled": active = nil; return
                 default: active = result
                 }
@@ -176,7 +190,7 @@ struct ReportAnalysisView: View {
 
     private func finish(_ result: ReportAnalysisModel, token: UUID) async {
         guard isCurrent(token) else { return }
-        completed = result; active = nil; actionError = nil; freshness = "unverified"
+        completed = result; active = nil; actionError = ReportAnalysisNotice.message(for: result.error, failed: false); freshness = "unverified"
         // Freshness is a server decision: an active job can have saved older
         // evidence while the report has already changed.
         if let snapshotID = report.snapshotID,
@@ -204,6 +218,26 @@ struct ReportAnalysisView: View {
         } catch {
             guard isCurrent(token) else { return }
             actionError = "Không thể hủy phân tích đang chạy."
+        }
+    }
+}
+
+
+/// Plain-language reasons for an analysis that failed or used the built-in rules instead of the model.
+enum ReportAnalysisNotice {
+    static func message(for code: String?, failed: Bool) -> String? {
+        switch code {
+        case "no_data": return "Tháng này chưa có giao dịch nên chưa có gì để phân tích."
+        case "insufficient_evidence": return "Chưa đủ dữ liệu để nhận xét. Hãy thêm giao dịch rồi cập nhật phân tích."
+        case "provider_empty", "provider_output_invalid":
+            return "Dịch vụ AI không trả kết quả dùng được, nên phần nhận xét dưới đây do quy tắc có sẵn tạo ra. Thử cập nhật phân tích lại sau."
+        case "provider_unavailable", "provider_not_configured":
+            return "Dịch vụ AI chưa được cấu hình hoặc đang không khả dụng trên máy chủ."
+        case "worker_unavailable":
+            return "Bộ xử lý phân tích trên máy chủ chưa chạy. Hãy thử lại sau."
+        case .some where failed: return "Máy chủ chưa tạo được bản phân tích mới. Bài cũ vẫn được giữ."
+        case nil where failed: return "Máy chủ chưa tạo được bản phân tích mới. Bài cũ vẫn được giữ."
+        default: return nil
         }
     }
 }

@@ -96,16 +96,21 @@ type Transaction struct {
 }
 
 type TravelEvent struct {
-	ID        string        `json:"id" gorm:"primaryKey"`
-	OwnerID   string        `json:"owner_id" gorm:"index;not null"`
-	WalletID  *string       `json:"wallet_id,omitempty" gorm:"column:wallet_id;index"`
-	Name      string        `json:"name" gorm:"not null"`
-	Context   *string       `json:"context,omitempty"`
-	StartsOn  *CalendarDate `json:"starts_on,omitempty" gorm:"column:starts_on;type:date"`
-	EndsOn    *CalendarDate `json:"ends_on,omitempty" gorm:"column:ends_on;type:date"`
-	Active    bool          `json:"active" gorm:"not null;default:false"`
-	CreatedAt time.Time     `json:"created_at"`
-	UpdatedAt time.Time     `json:"updated_at"`
+	ID          string        `json:"id" gorm:"primaryKey"`
+	OwnerID     string        `json:"owner_id" gorm:"index;not null"`
+	WalletID    *string       `json:"wallet_id,omitempty" gorm:"column:wallet_id;index"`
+	Name        string        `json:"name" gorm:"not null"`
+	Context     *string       `json:"context,omitempty"`
+	StartsOn    *CalendarDate `json:"starts_on,omitempty" gorm:"column:starts_on;type:date"`
+	EndsOn      *CalendarDate `json:"ends_on,omitempty" gorm:"column:ends_on;type:date"`
+	Active      bool          `json:"active" gorm:"not null;default:false"`
+	IconKey     *string       `json:"icon_key,omitempty" gorm:"column:icon_key"`
+	CompletedAt *time.Time    `json:"completed_at,omitempty" gorm:"column:completed_at"`
+	// Aggregates are filled by the list/find queries; they are not columns.
+	SpentTotal       int64     `json:"spent_total" gorm:"-"`
+	TransactionCount int64     `json:"transaction_count" gorm:"-"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 // CreditStatement is the read model for a credit wallet's debt ledger.

@@ -3,6 +3,7 @@ package repository
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/mypocket/backend/internal/entity"
@@ -19,8 +20,13 @@ func NewTravelPostgresRepository(db *gorm.DB) travelrepo.TravelRepository {
 
 func (r *TravelPostgresRepository) List(ownerID string) ([]entity.TravelEvent, error) {
 	rows := []entity.TravelEvent{}
-	if err := r.db.Where("owner_id = ?", ownerID).Order("active DESC, starts_on NULLS LAST, created_at DESC").Find(&rows).Error; err != nil {
+	if err := r.db.Where("owner_id = ?", ownerID).Order("active DESC, completed_at NULLS FIRST, starts_on NULLS LAST, created_at DESC").Find(&rows).Error; err != nil {
 		return nil, err
+	}
+	for i := range rows {
+		if err := fillTravelTotals(r.db, ownerID, &rows[i]); err != nil {
+			return nil, err
+		}
 	}
 	return rows, nil
 }
@@ -30,7 +36,77 @@ func (r *TravelPostgresRepository) Find(ownerID, id string) (*entity.TravelEvent
 	if err := r.db.Where("owner_id = ? AND id = ?", ownerID, id).First(&row).Error; err != nil {
 		return nil, err
 	}
+	if err := fillTravelTotals(r.db, ownerID, &row); err != nil {
+		return nil, err
+	}
 	return &row, nil
+}
+
+// fillTravelTotals sums ordinary spending linked to the event. Transfers, credit rows and
+// adjustments never carry a link, so type = expense is enough.
+func fillTravelTotals(db *gorm.DB, ownerID string, event *entity.TravelEvent) error {
+	var totals struct {
+		Spent int64
+		Count int64
+	}
+	if err := db.Model(&entity.Transaction{}).
+		Select("COALESCE(SUM(CASE WHEN type = ? THEN amount ELSE 0 END), 0) AS spent, COUNT(*) AS count", entity.TransactionTypeExpense).
+		Where("owner_id = ? AND travel_event_id = ?", ownerID, event.ID).Scan(&totals).Error; err != nil {
+		return err
+	}
+	event.SpentTotal, event.TransactionCount = totals.Spent, totals.Count
+	return nil
+}
+
+func (r *TravelPostgresRepository) Ledger(ownerID, id string) (*travelrepo.TravelLedger, error) {
+	event, err := r.Find(ownerID, id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, travelrepo.ErrTravelNotFound
+		}
+		return nil, err
+	}
+	rows := []entity.Transaction{}
+	if err := r.db.Where("owner_id = ? AND travel_event_id = ?", ownerID, id).Order("occurred_at DESC, id DESC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	ledger := &travelrepo.TravelLedger{Event: *event, Transactions: rows}
+	for _, row := range rows {
+		switch row.Type {
+		case entity.TransactionTypeExpense:
+			ledger.ExpenseTotal += row.Amount
+		case entity.TransactionTypeIncome:
+			ledger.IncomeTotal += row.Amount
+		}
+	}
+	return ledger, nil
+}
+
+func (r *TravelPostgresRepository) SetCompleted(ownerID, id string, completed bool) (*entity.TravelEvent, error) {
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockTravelOwner(tx, ownerID); err != nil {
+			return err
+		}
+		var event entity.TravelEvent
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("owner_id = ? AND id = ?", ownerID, id).First(&event).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return travelrepo.ErrTravelNotFound
+			}
+			return err
+		}
+		changes := map[string]any{"completed_at": nil}
+		if completed {
+			changes = map[string]any{"completed_at": time.Now().UTC(), "active": false}
+		}
+		return tx.Model(&event).Updates(changes).Error
+	})
+	if err != nil {
+		if errors.Is(err, travelrepo.ErrTravelNotFound) {
+			return nil, err
+		}
+		return nil, err
+	}
+	return r.Find(ownerID, id)
 }
 
 func (r *TravelPostgresRepository) Active(ownerID string) (*entity.TravelEvent, error) {
@@ -46,7 +122,7 @@ func (r *TravelPostgresRepository) Active(ownerID string) (*entity.TravelEvent, 
 
 func (r *TravelPostgresRepository) EligibleActive(ownerID, walletID string) ([]entity.TravelEvent, error) {
 	rows := []entity.TravelEvent{}
-	query := r.db.Where("owner_id = ? AND active = true", ownerID)
+	query := r.db.Where("owner_id = ? AND active = true AND completed_at IS NULL", ownerID)
 	if strings.TrimSpace(walletID) != "" {
 		query = query.Where("wallet_id IS NULL OR wallet_id = ?", walletID)
 	} else {
@@ -66,6 +142,13 @@ func (r *TravelPostgresRepository) Create(ownerID string, event *entity.TravelEv
 		event.ID = uuid.NewString()
 	}
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		var taken int64
+		if err := tx.Model(&entity.TravelEvent{}).Where("id = ?", event.ID).Count(&taken).Error; err != nil {
+			return err
+		}
+		if taken > 0 {
+			return travelrepo.ErrTravelConflict
+		}
 		if err := lockTravelOwner(tx, ownerID); err != nil {
 			return err
 		}
@@ -100,6 +183,9 @@ func (r *TravelPostgresRepository) Update(ownerID, id string, updates travelrepo
 		changes := map[string]any{"name": strings.TrimSpace(updates.Name), "context": updates.Context, "starts_on": updates.StartsOn, "ends_on": updates.EndsOn}
 		if updates.WalletIDSet {
 			changes["wallet_id"] = updates.WalletID
+		}
+		if updates.IconKeySet {
+			changes["icon_key"] = updates.IconKey
 		}
 		if err := tx.Model(&current).Updates(changes).Error; err != nil {
 			return err
@@ -162,6 +248,9 @@ func (r *TravelPostgresRepository) SetActive(ownerID, id string, active bool) (*
 				return travelrepo.ErrTravelNotFound
 			}
 			return err
+		}
+		if active && event.CompletedAt != nil {
+			return travelrepo.ErrTravelCompleted
 		}
 		if err := tx.Model(&event).Update("active", active).Error; err != nil {
 			return err

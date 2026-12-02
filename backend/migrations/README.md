@@ -80,6 +80,7 @@ Stage v1 starts with one baseline migration pair and uses additive forward migra
 - `000051_ai_entry_proposal_lifecycle.up.sql` extends legacy AI entry proposals with the unified server-owned lifecycle statuses while retaining compatibility with existing `approved` rows.
 - `000052_ai_entry_proposal_receipt_check.up.sql` keeps the ledger-receipt invariant valid for both legacy `approved` and canonical `applied` proposal rows.
 - `000059_transaction_details.up.sql` adds `with_people` (JSON array, at most 10 names), `location_label` (text label, no coordinates) and `remind_at` to ledger rows. Existing rows get an empty list and nulls.
+- `000060_wallet_delete_keeps_transactions.up.sql` changes the `transactions.wallet_id` foreign key from `ON DELETE CASCADE` to `NO ACTION`, so a wallet that still has transactions cannot be deleted.
 
 The previous incremental migration files were squashed for the stage reset. Existing databases whose migration table is at version 19 must be recreated or explicitly reset to version 1 in a disposable environment before running this baseline. Do not force or drop a production database.
 
@@ -92,3 +93,4 @@ DATABASE_URL='postgres://dev:password@127.0.0.1:5432/mypocket_stage_v1?sslmode=d
 ```
 
 The application and tests continue to use `MIGRATIONS_PATH` when a non-default migration directory is needed.
+- `000061_travel_event_icon_completion.up.sql` adds `travel_events.icon_key` and `completed_at`; completed events stop auto-linking new transactions.

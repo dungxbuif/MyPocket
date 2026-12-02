@@ -41,8 +41,16 @@ final class PortraitOnlyApplicationDelegate: NSObject, UIApplicationDelegate {
 }
 
 @MainActor
-final class PushNotificationCoordinator: NSObject, UNUserNotificationCenterDelegate {
+final class PushNotificationCoordinator: NSObject, UNUserNotificationCenterDelegate, ObservableObject {
     static let shared = PushNotificationCoordinator()
+    /// Set when the owner taps a push; AppRootView turns it into a navigation.
+    @Published var tappedRoute: AppRoute?
+
+    /// Only the fixed routes the server sends are accepted; anything else is ignored.
+    nonisolated static func route(from userInfo: [AnyHashable: Any]) -> AppRoute? {
+        guard let body = userInfo["mypocket"] as? [String: Any], let route = body["route"] as? String else { return nil }
+        return route == "notifications" ? .notifications : nil
+    }
 
     private let registrationIDKey = "mypocket.push.registration.id"
     private let installationIDKey = "mypocket.push.installation.id"
@@ -120,6 +128,11 @@ final class PushNotificationCoordinator: NSObject, UNUserNotificationCenterDeleg
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .sound, .badge]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard let route = Self.route(from: response.notification.request.content.userInfo) else { return }
+        await MainActor.run { PushNotificationCoordinator.shared.tappedRoute = route }
     }
 }
 

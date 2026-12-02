@@ -150,7 +150,21 @@ final class AuthViewModel: ObservableObject {
         do {
             apply(try await financeAPI.client.refreshSessionForRestore())
         } catch {
-            expireSession()
+            // No network or a server outage says nothing about the credentials: keep the session so
+            // the owner can read and queue changes offline. The next request refreshes the token.
+            if Self.keepsSessionAfterRestoreFailure(error) {
+                apply(session)
+            } else {
+                expireSession()
+            }
+        }
+    }
+
+    nonisolated static func keepsSessionAfterRestoreFailure(_ error: Error) -> Bool {
+        switch error as? APIError {
+        case .transport: return true
+        case .http(let status): return status >= 500
+        default: return false
         }
     }
 
@@ -223,6 +237,8 @@ final class AuthViewModel: ObservableObject {
             catch APIError.unauthorized { /* Session has already been revoked. */ }
         }
         await TransactionReminderScheduler.cancelAll()
+        DailyReminder.cancel()
+        UserDefaults.standard.set(false, forKey: DailyReminder.enabledKey)
         store.clear()
         bankImportAuthorityStore.clear()
         phase = .unauthenticated

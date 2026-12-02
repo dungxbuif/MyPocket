@@ -16,18 +16,18 @@ import (
 
 const transactionPageMaxLimit = 500
 
-var transactionPageParameters = []string{"from", "to", "wallet_id", "category_id", "type", "limit", "cursor"}
+var transactionPageParameters = []string{"from", "to", "wallet_id", "category_id", "travel_event_id", "type", "limit", "cursor"}
 
 var errTransactionPage = errors.New("invalid transaction filter")
 
 // transactionPage holds the optional filters of GET /transactions. Without any of
 // these parameters the route keeps returning the whole ledger.
 type transactionPage struct {
-	from, to                   *time.Time
-	walletID, categoryID, kind string
-	limit                      int
-	afterTime                  time.Time
-	afterID, fingerprint       string
+	from, to                                  *time.Time
+	walletID, categoryID, travelEventID, kind string
+	limit                                     int
+	afterTime                                 time.Time
+	afterID, fingerprint                      string
 }
 
 type transactionPageMeta struct {
@@ -44,9 +44,10 @@ func parseTransactionPage(query url.Values, jarFilter string) (*transactionPage,
 		return nil, nil
 	}
 	page := &transactionPage{
-		walletID:   strings.TrimSpace(query.Get("wallet_id")),
-		categoryID: strings.TrimSpace(query.Get("category_id")),
-		kind:       strings.TrimSpace(query.Get("type")),
+		walletID:      strings.TrimSpace(query.Get("wallet_id")),
+		categoryID:    strings.TrimSpace(query.Get("category_id")),
+		travelEventID: strings.TrimSpace(query.Get("travel_event_id")),
+		kind:          strings.TrimSpace(query.Get("type")),
 	}
 	switch page.kind {
 	case "", entity.TransactionTypeIncome, entity.TransactionTypeExpense, entity.TransactionTypeAdjustment:
@@ -73,7 +74,7 @@ func parseTransactionPage(query url.Values, jarFilter string) (*transactionPage,
 		page.limit = limit
 	}
 	// A cursor is only valid with the filters that produced it.
-	fields := []string{jarFilter, page.walletID, page.categoryID, page.kind, query.Get("from"), query.Get("to")}
+	fields := []string{jarFilter, page.walletID, page.categoryID, page.travelEventID, page.kind, query.Get("from"), query.Get("to")}
 	sum := sha256.Sum256([]byte(strings.Join(fields, "\x00")))
 	page.fingerprint = hex.EncodeToString(sum[:8])
 	if raw := strings.TrimSpace(query.Get("cursor")); raw != "" {
@@ -108,6 +109,7 @@ func (page *transactionPage) apply(rows []entity.Transaction) ([]entity.Transact
 		switch {
 		case page.walletID != "" && row.WalletID != page.walletID,
 			page.categoryID != "" && (row.CategoryID == nil || *row.CategoryID != page.categoryID),
+			page.travelEventID != "" && (row.TravelEventID == nil || *row.TravelEventID != page.travelEventID),
 			page.kind != "" && row.Type != page.kind,
 			page.from != nil && row.OccurredAt.Before(*page.from),
 			page.to != nil && !row.OccurredAt.Before(*page.to),

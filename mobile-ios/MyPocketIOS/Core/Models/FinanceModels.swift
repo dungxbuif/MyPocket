@@ -18,10 +18,15 @@ struct OfflineSyncCapabilitiesModel: Codable, Equatable, Sendable {
 
     static let createOperations: Set<String> = ["transaction.create", "transfer.create"]
 
+    /// Trip create/edit/delete/switch can be queued (client-chosen trip ids, absolute-state writes).
+    var supportsTravelOffline: Bool { features?.contains("travel_offline_v1") == true && clientIDs == true }
+
     func supports(operation: String) -> Bool {
         guard enabled, contractVersion == 1, idempotencyKeyRequiredForOffline,
               receiptMetadata == "/meta/mutation",
-              Self.createOperations.contains(operation) || (versionedWrites == true && LedgerChange.Kind(rawValue: operation) != nil) else { return false }
+              Self.createOperations.contains(operation)
+                || (versionedWrites == true && LedgerChange.Kind(rawValue: operation) != nil)
+                || (supportsTravelOffline && TravelChange.Kind(rawValue: operation) != nil) else { return false }
         return operations.contains(operation) && (operation != "transaction.create" || transactionCreateContext == "explicit_travel_v1")
     }
 }
@@ -762,6 +767,33 @@ struct TravelEventModel: Codable, Identifiable, Sendable {
     var active: Bool
     var createdAt: String
     var updatedAt: String
+    // Added by the server in migration 000061; absent from older servers and caches.
+    var iconKey: String? = nil
+    var completedAt: String? = nil
+    var spentTotal: Int64? = nil
+    var transactionCount: Int64? = nil
+
+    var isCompleted: Bool { completedAt != nil }
+    var glyph: String { TravelIcon.symbol(for: iconKey, fallback: active ? "airplane" : "mappin.and.ellipse") }
+}
+
+enum TravelIcon {
+    static let options: [(key: String, symbol: String, label: String)] = [
+        ("airplane", "airplane", "Máy bay"), ("car", "car.fill", "Xe"), ("beach", "beach.umbrella.fill", "Biển"),
+        ("mountain", "mountain.2.fill", "Núi"), ("camping", "tent.fill", "Cắm trại"), ("hotel", "bed.double.fill", "Khách sạn"),
+        ("food", "fork.knife", "Ăn uống"), ("ferry", "ferry.fill", "Tàu")
+    ]
+    static func symbol(for key: String?, fallback: String) -> String {
+        options.first { $0.key == key }?.symbol ?? fallback
+    }
+}
+
+/// Trip detail from GET /travel/events/{id}/transactions.
+struct TravelLedgerModel: Codable, Sendable {
+    var event: TravelEventModel
+    var incomeTotal: Int64
+    var expenseTotal: Int64
+    var transactions: [TransactionModel]
 }
 
 actor TravelEventContextCache {
@@ -779,11 +811,15 @@ actor TravelEventContextCache {
 
 enum TravelEventSelectionPolicy {
     static func active(_ events: [TravelEventModel]) -> [TravelEventModel] {
-        events.filter(\.active)
+        events.filter { $0.active && !$0.isCompleted }
     }
 
     static func ended(_ events: [TravelEventModel]) -> [TravelEventModel] {
-        events.filter { !$0.active }
+        events.filter { !$0.active && !$0.isCompleted }
+    }
+
+    static func completed(_ events: [TravelEventModel]) -> [TravelEventModel] {
+        events.filter(\.isCompleted)
     }
 
     static func applies(_ event: TravelEventModel, walletID: String) -> Bool {

@@ -17,13 +17,17 @@ type TravelHandler struct {
 }
 
 type travelEventInput struct {
+	// ID lets an offline client choose the event id so later queued writes can refer to it.
+	ID          *string `json:"id"`
 	Name        string  `json:"name"`
 	Context     *string `json:"context"`
 	StartsOn    *string `json:"starts_on"`
 	EndsOn      *string `json:"ends_on"`
 	WalletID    *string `json:"wallet_id" extensions:"x-nullable"`
 	Active      *bool   `json:"active"`
+	IconKey     *string `json:"icon_key" extensions:"x-nullable"`
 	walletIDSet bool
+	iconKeySet  bool
 }
 
 func (input *travelEventInput) UnmarshalJSON(data []byte) error {
@@ -38,6 +42,7 @@ func (input *travelEventInput) UnmarshalJSON(data []byte) error {
 	}
 	*input = travelEventInput(decoded)
 	_, input.walletIDSet = fields["wallet_id"]
+	_, input.iconKeySet = fields["icon_key"]
 	return nil
 }
 
@@ -48,6 +53,9 @@ func (r *Router) RegisterTravelRoutes(h *TravelHandler) {
 	g.POST("", h.Create)
 	g.PATCH("/:id", h.Update)
 	g.DELETE("/:id", h.Delete)
+	g.GET("/:id/transactions", h.Ledger)
+	g.POST("/:id/complete", h.Complete)
+	g.POST("/:id/reopen", h.Reopen)
 	g.POST("/:id/activate", h.Activate)
 	g.POST("/:id/deactivate", h.Deactivate)
 }
@@ -84,8 +92,11 @@ func (h *TravelHandler) List(c *gin.Context) {
 // @Produce json
 // @Security BearerAuth
 // @Param event body travelEventInput true "Travel event"
+// @Description An optional "id" (UUID) lets an offline client choose the event id; repeating the same create returns 200 with the stored event, a different body for the same id returns 409.
 // @Success 201 {object} entity.TravelEvent
+// @Success 200 {object} entity.TravelEvent
 // @Failure 400 {object} Problem
+// @Failure 409 {object} Problem
 // @Router /api/v1/travel/events [post]
 func (h *TravelHandler) Create(c *gin.Context) {
 	owner, ok := transactionOwner(c)
@@ -105,7 +116,24 @@ func (h *TravelHandler) Create(c *gin.Context) {
 	if input.Active != nil {
 		active = *input.Active
 	}
-	event := &entity.TravelEvent{ID: uuid.NewString(), OwnerID: owner, WalletID: normalizeOptional(input.WalletID), Name: input.Name, Context: normalizeOptional(input.Context), StartsOn: startsOn, EndsOn: endsOn, Active: active}
+	id := uuid.NewString()
+	if input.ID != nil {
+		parsed, err := uuid.Parse(strings.TrimSpace(*input.ID))
+		if err != nil {
+			transactionBadRequest(c, "Mã chuyến không hợp lệ.")
+			return
+		}
+		id = parsed.String()
+		if existing, err := h.Events.Find(owner, id); err == nil && existing != nil {
+			if sameTravelCreate(existing, input, startsOn, endsOn) {
+				OK(c, existing) // replay of a create that already landed
+				return
+			}
+			travelConflict(c)
+			return
+		}
+	}
+	event := &entity.TravelEvent{ID: id, OwnerID: owner, WalletID: normalizeOptional(input.WalletID), Name: input.Name, Context: normalizeOptional(input.Context), StartsOn: startsOn, EndsOn: endsOn, Active: active, IconKey: normalizeOptional(input.IconKey)}
 	if err := h.Events.Create(owner, event); err != nil {
 		travelMapError(c, err)
 		return
@@ -144,7 +172,7 @@ func (h *TravelHandler) Update(c *gin.Context) {
 	if !valid {
 		return
 	}
-	updated, err := h.Events.Update(owner, current.ID, travelrepo.TravelUpdate{Name: input.Name, Context: normalizeOptional(input.Context), StartsOn: startsOn, EndsOn: endsOn, WalletID: normalizeOptional(input.WalletID), WalletIDSet: input.walletIDSet})
+	updated, err := h.Events.Update(owner, current.ID, travelrepo.TravelUpdate{Name: input.Name, Context: normalizeOptional(input.Context), StartsOn: startsOn, EndsOn: endsOn, WalletID: normalizeOptional(input.WalletID), WalletIDSet: input.walletIDSet, IconKey: normalizeOptional(input.IconKey), IconKeySet: input.iconKeySet})
 	if err != nil {
 		travelMapError(c, err)
 		return
@@ -198,6 +226,73 @@ func (h *TravelHandler) Activate(c *gin.Context) { h.setActive(c, true) }
 // @Failure 404 {object} Problem
 // @Router /api/v1/travel/events/{id}/deactivate [post]
 func (h *TravelHandler) Deactivate(c *gin.Context) { h.setActive(c, false) }
+
+// TravelEventLedger godoc
+// @Summary Trip detail: totals and the transactions linked to one event
+// @Tags Travel
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Travel event ID"
+// @Success 200 {object} travelrepo.TravelLedger
+// @Failure 404 {object} Problem
+// @Router /api/v1/travel/events/{id}/transactions [get]
+func (h *TravelHandler) Ledger(c *gin.Context) {
+	owner, ok := transactionOwner(c)
+	if !ok {
+		transactionUnauthorized(c)
+		return
+	}
+	if h.Events == nil {
+		travelUnavailable(c)
+		return
+	}
+	ledger, err := h.Events.Ledger(owner, strings.TrimSpace(c.Param("id")))
+	if err != nil {
+		travelMapError(c, err)
+		return
+	}
+	OK(c, ledger)
+}
+
+// CompleteTravelEvent godoc
+// @Summary Mark a travel event completed (stops auto-linking, deactivates it)
+// @Tags Travel
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Travel event ID"
+// @Success 200 {object} entity.TravelEvent
+// @Failure 404 {object} Problem
+// @Router /api/v1/travel/events/{id}/complete [post]
+func (h *TravelHandler) Complete(c *gin.Context) { h.setCompleted(c, true) }
+
+// ReopenTravelEvent godoc
+// @Summary Reopen a completed travel event
+// @Tags Travel
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Travel event ID"
+// @Success 200 {object} entity.TravelEvent
+// @Failure 404 {object} Problem
+// @Router /api/v1/travel/events/{id}/reopen [post]
+func (h *TravelHandler) Reopen(c *gin.Context) { h.setCompleted(c, false) }
+
+func (h *TravelHandler) setCompleted(c *gin.Context, completed bool) {
+	owner, ok := transactionOwner(c)
+	if !ok {
+		transactionUnauthorized(c)
+		return
+	}
+	if h.Events == nil {
+		travelUnavailable(c)
+		return
+	}
+	row, err := h.Events.SetCompleted(owner, strings.TrimSpace(c.Param("id")), completed)
+	if err != nil {
+		travelMapError(c, err)
+		return
+	}
+	OK(c, row)
+}
 
 func (h *TravelHandler) setActive(c *gin.Context, active bool) {
 	owner, ok := transactionOwner(c)
@@ -280,6 +375,10 @@ func travelMapError(c *gin.Context, err error) {
 		travelNotFound(c)
 	case errors.Is(err, travelrepo.ErrTravelInvalid):
 		transactionBadRequest(c, "Thông tin chuyến chưa hợp lệ.")
+	case errors.Is(err, travelrepo.ErrTravelConflict):
+		travelConflict(c)
+	case errors.Is(err, travelrepo.ErrTravelCompleted):
+		Fail(c, http.StatusConflict, Problem{Code: "travel_event_completed", Title: problemTitleBadRequest, Detail: "Chuyến đã hoàn tất; hãy mở lại trước khi bật."})
 	case errors.Is(err, travelrepo.ErrTravelTransaction):
 		transactionBadRequest(c, "Giao dịch không hỗ trợ liên kết chuyến.")
 	default:
@@ -297,4 +396,31 @@ func travelFailure(c *gin.Context) {
 
 func travelUnavailable(c *gin.Context) {
 	Fail(c, http.StatusNotImplemented, Problem{Code: problemCodeTransactionSaveFailed, Title: problemTitleInternalServer, Detail: "Travel Mode chưa được cấu hình."})
+}
+
+func travelConflict(c *gin.Context) {
+	Fail(c, http.StatusConflict, Problem{Code: "travel_event_conflict", Title: problemTitleBadRequest, Detail: "Mã chuyến đã được dùng cho một chuyến khác."})
+}
+
+// sameTravelCreate reports whether a repeated create carries the same fields as the stored event.
+func sameTravelCreate(stored *entity.TravelEvent, input travelEventInput, startsOn, endsOn *entity.CalendarDate) bool {
+	text := func(a, b *string) bool {
+		x, y := "", ""
+		if a != nil {
+			x = *a
+		}
+		if b != nil {
+			y = *b
+		}
+		return x == y
+	}
+	date := func(a, b *entity.CalendarDate) bool {
+		if a == nil || a.IsZero() {
+			return b == nil || b.IsZero()
+		}
+		return b != nil && !b.IsZero() && a.String() == b.String()
+	}
+	return stored.Name == input.Name && text(stored.Context, normalizeOptional(input.Context)) &&
+		text(stored.WalletID, normalizeOptional(input.WalletID)) && text(stored.IconKey, normalizeOptional(input.IconKey)) &&
+		date(stored.StartsOn, startsOn) && date(stored.EndsOn, endsOn)
 }

@@ -86,6 +86,9 @@ final class FinancialMutationQueue: ObservableObject {
         ownerID != nil && capabilities?.supports(operation: kind.rawValue) == true && capabilities?.clientIDs == true
     }
 
+    /// Trip writes are queued only when the server advertised `travel_offline_v1`.
+    var canQueueTravel: Bool { ownerID != nil && capabilities?.supportsTravelOffline == true && capabilities?.supports(operation: TravelChange.Kind.create.rawValue) == true }
+
     /// Unconfirmed intents plus those confirmed after the displayed read, oldest first.
     func overlay(since sequence: Int) -> [OutboxMutation] {
         let confirmed = acknowledgedIntents.filter { $0.sequence > sequence }.map(\.intent)
@@ -121,7 +124,7 @@ final class FinancialMutationQueue: ObservableObject {
             input.sourceID = input.sourceID ?? Self.derivedID(key, "source")
             input.destinationID = input.destinationID ?? Self.derivedID(key, "destination")
             return .transfer(input)
-        case .change:
+        case .change, .travel:
             return payload
         }
     }

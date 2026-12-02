@@ -164,6 +164,10 @@ func TestOfflineCreateHTTPReplaysBeforeCategoryAndWalletRevalidation(t *testing.
 	if changed.Code != 409 || !strings.Contains(changed.Body.String(), "IDEMPOTENCY_KEY_REUSED") {
 		t.Fatalf("changed body status%d body%s", changed.Code, changed.Body.String())
 	}
+	// The wallet may only go once its rows are gone (the API now refuses otherwise).
+	if err := f.db.Where("wallet_id = ? AND owner_id = ?", f.wallet, f.owner).Delete(&entity.Transaction{}).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := f.db.Where("id = ? AND owner_id = ?", f.wallet, f.owner).Delete(&entity.Wallet{}).Error; err != nil {
 		t.Fatal(err)
 	}

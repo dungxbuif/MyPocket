@@ -1,13 +1,17 @@
 package httpapi
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/mypocket/backend/internal/entity"
 	walletrepo "github.com/mypocket/backend/internal/repository"
+	"gorm.io/gorm"
 )
 
 const (
@@ -209,13 +213,15 @@ func (h *WalletHandler) UpdateWallet(c *gin.Context) {
 }
 
 // DeleteWallet godoc
-// @Summary Permanently delete a wallet
+// @Summary Permanently delete an empty wallet
+// @Description Refused with 409 WALLET_NOT_EMPTY while the wallet still has transactions.
 // @Tags Wallets
 // @Security BearerAuth
 // @Param id path string true "Wallet ID"
 // @Success 204
 // @Failure 401 {object} Problem
 // @Failure 404 {object} Problem
+// @Failure 409 {object} Problem
 // @Router /api/v1/wallets/{id} [delete]
 func (h *WalletHandler) DeleteWallet(c *gin.Context) {
 	owner, ok := walletOwner(c)
@@ -224,7 +230,18 @@ func (h *WalletHandler) DeleteWallet(c *gin.Context) {
 		return
 	}
 	if err := h.Wallets.Delete(owner, c.Param("id")); err != nil {
-		Fail(c, http.StatusNotFound, Problem{Code: problemCodeWalletNotFound, Title: problemTitleNotFound, Detail: walletNotFoundMessage})
+		var notEmpty walletrepo.WalletNotEmptyError
+		switch {
+		case errors.As(err, &notEmpty):
+			Fail(c, http.StatusConflict, Problem{Code: "WALLET_NOT_EMPTY", Title: problemTitleBadRequest,
+				Detail: fmt.Sprintf("Ví còn %d giao dịch. Hãy xóa hoặc chuyển các giao dịch đó trước khi xóa ví.", notEmpty.Transactions)})
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			Fail(c, http.StatusNotFound, Problem{Code: problemCodeWalletNotFound, Title: problemTitleNotFound, Detail: walletNotFoundMessage})
+		case isForeignKeyViolation(err):
+			Fail(c, http.StatusConflict, Problem{Code: "WALLET_IN_USE", Title: problemTitleBadRequest, Detail: "Ví đang được dùng bởi dữ liệu khác nên chưa thể xóa."})
+		default:
+			Fail(c, http.StatusInternalServerError, Problem{Code: problemCodeTransactionSaveFailed, Title: problemTitleInternalServer, Detail: "Không thể xóa ví."})
+		}
 		return
 	}
 	NoContent(c)
@@ -294,4 +311,10 @@ func bindWalletInput(c *gin.Context, existingType ...string) (walletInput, bool)
 		}
 	}
 	return input, true
+}
+
+// isForeignKeyViolation reports PostgreSQL SQLSTATE 23503: another table still points at the row.
+func isForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }

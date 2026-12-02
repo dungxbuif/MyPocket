@@ -199,11 +199,11 @@
 		7E9339875B93D16AB2BA5DCF /* AdvisorRunObserverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvisorRunObserverTests.swift; sourceTree = "<group>"; };
 		80112FF79FDF4111B8533AFE /* AssistantViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantViews.swift; sourceTree = "<group>"; };
 		8151A5A54B86D552F293BFAD /* MPIconCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MPIconCatalog.swift; sourceTree = "<group>"; };
-		8208510DDD2862B20EE3F111 /* MyPocketIOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MyPocketIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8208510DDD2862B20EE3F111 /* MyPocketIOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MyPocketIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		83C5D72DC4F43C1C2B504A02 /* AuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthView.swift; sourceTree = "<group>"; };
 		85F1BE2615BFD5D438CAF0EE /* AssistantEntryBatchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantEntryBatchView.swift; sourceTree = "<group>"; };
 		86181FC7F1539738541F39CC /* OverviewReferenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewReferenceTests.swift; sourceTree = "<group>"; };
-		863A1D951CDA51F951E3E8A1 /* MyPocketIOSUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MyPocketIOSUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		863A1D951CDA51F951E3E8A1 /* MyPocketIOSUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MyPocketIOSUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		88D769DADC37190893BC1354 /* FinanceModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinanceModelTests.swift; sourceTree = "<group>"; };
 		8A26F5CC9D00EA189B8952BD /* AssistantChatState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantChatState.swift; sourceTree = "<group>"; };
 		8D4E8B6137B229C2E0066A0D /* AssistantJarAssignmentCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantJarAssignmentCard.swift; sourceTree = "<group>"; };
@@ -221,8 +221,8 @@
 		A8E233A3D00E41CA024BBED7 /* OutboxModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutboxModels.swift; sourceTree = "<group>"; };
 		AA6D338F4519C62E4D2AA562 /* BudgetReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetReportView.swift; sourceTree = "<group>"; };
 		AD82E7D14B537014300E61F9 /* InMemorySessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InMemorySessionStore.swift; sourceTree = "<group>"; };
-		B1B1D7C7F4F247A6A2A6D4E0 /* AppShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShortcuts.swift; sourceTree = "<group>"; };
 		B38B7196EEF914C165BF76DE /* AuthViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthViewModel.swift; sourceTree = "<group>"; };
+		B1B1D7C7F4F247A6A2A6D4E0 /* AppShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShortcuts.swift; sourceTree = "<group>"; };
 		B7D28F77035681F30BD5C157 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
 		BBE43CE7A4EFC6D8ECDC3C6C /* SavingsReportsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsReportsView.swift; sourceTree = "<group>"; };
 		C96CE6FEB55AEFDCA0AAEF8F /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
@@ -241,7 +241,7 @@
 		EB520CDEDE9521362E6396EB /* FinanceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinanceModels.swift; sourceTree = "<group>"; };
 		EC8780B4CF08C2F37C1799E3 /* ReportModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportModels.swift; sourceTree = "<group>"; };
 		EF06226981996882999FEF3F /* MPAsyncStates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MPAsyncStates.swift; sourceTree = "<group>"; };
-		F0935E16680170CD0D016257 /* MyPocketIOSTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MyPocketIOSTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		F0935E16680170CD0D016257 /* MyPocketIOSTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MyPocketIOSTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F16A402CDCC8CC0958C9E728 /* AppRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRootView.swift; sourceTree = "<group>"; };
 		F1C3F44815F0ACA384DE7FA1 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
 		F3BC41A8EAE91C2D8E5BA4F6 /* FinancialMutationQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinancialMutationQueue.swift; sourceTree = "<group>"; };
@@ -678,7 +678,6 @@
 						DevelopmentTeam = "";
 					};
 					D9EF145B5CB9D05E94A560C9 = {
-						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -734,10 +733,10 @@
 				294A3E2B0E3D97ACDA8AA605 /* AIModels.swift in Sources */,
 				3F3FC783AE1D164951E62668 /* APIClient.swift in Sources */,
 				8CBC1A84306C26FC416CDD78 /* APIError.swift in Sources */,
-				B1B1D7C7F4F247A6A2A6D4E1 /* AppShortcuts.swift in Sources */,
 				4570B75EFACCAE932BFC0A7D /* AdvisorEntryObserver.swift in Sources */,
 				5266CE12460C77697FFB3D32 /* AdvisorRunObserver.swift in Sources */,
 				5212CC79793A3FDBD52F9B4B /* AppRootView.swift in Sources */,
+				B1B1D7C7F4F247A6A2A6D4E1 /* AppShortcuts.swift in Sources */,
 				EE313D25F02A0268A0497524 /* AppRoute.swift in Sources */,
 				9F9599550AC40228B99D9E38 /* AppRouteCoordinator.swift in Sources */,
 				255F3A83100B1690880494F5 /* AssistantActionCard.swift in Sources */,
@@ -882,6 +881,7 @@
 				CODE_SIGN_ENTITLEMENTS = MyPocketIOS/MyPocketIOS.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = AU442S3MN3;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MyPocketIOS/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -983,6 +983,7 @@
 				CODE_SIGN_ENTITLEMENTS = MyPocketIOS/MyPocketIOS.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = AU442S3MN3;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MyPocketIOS/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

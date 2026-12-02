@@ -273,7 +273,7 @@ func TestCreateAdjustmentRejectsCreditWallet(t *testing.T) {
 	}
 }
 
-func TestAdjustmentCannotBeEditedOrDeletedThroughOrdinaryRoutes(t *testing.T) {
+func TestAdjustmentCannotBeEditedButCanBeDeletedThroughOrdinaryRoutes(t *testing.T) {
 	direction := entity.AdjustmentDirectionIncrease
 	existing := &entity.Transaction{ID: "adjustment-1", OwnerID: "owner-1", WalletID: "wallet-1", Type: entity.TransactionTypeAdjustment, Amount: 5000, AdjustmentDirection: &direction}
 	transactions := &transactionRepositoryStub{existing: existing}
@@ -291,8 +291,8 @@ func TestAdjustmentCannotBeEditedOrDeletedThroughOrdinaryRoutes(t *testing.T) {
 	delete := httptest.NewRequest(http.MethodDelete, "/transactions/adjustment-1", nil)
 	deleteResponse := httptest.NewRecorder()
 	router.ServeHTTP(deleteResponse, delete)
-	if deleteResponse.Code != http.StatusBadRequest {
-		t.Fatalf("adjustment delete should be rejected: status=%d body=%s", deleteResponse.Code, deleteResponse.Body.String())
+	if deleteResponse.Code == http.StatusBadRequest {
+		t.Fatalf("adjustment delete must be allowed: status=%d body=%s", deleteResponse.Code, deleteResponse.Body.String())
 	}
 }
 

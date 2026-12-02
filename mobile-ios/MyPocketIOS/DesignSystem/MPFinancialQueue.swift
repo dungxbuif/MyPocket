@@ -59,11 +59,13 @@ struct MPFinancialQueueStatus: View {
                                 HStack {
                                     MPText(title(item.payload))
                                     Spacer()
-                                    MPText(MPFormat.money(amount(item.payload), masked: masked))
+                                    if case .travel = item.payload {} else { MPText(MPFormat.money(amount(item.payload), masked: masked)) }
                                 }
                                 if let note = note(item.payload), !note.isEmpty { MPText(note, style: .secondary) }
                                 MPStatusBadge(text: OutboxRules.heldIDs(queue.items).contains(item.id) ? "Chờ thay đổi trước được xử lý" : label(item.state), tone: item.state == .conflict || item.state == .rejected ? .danger : .muted)
-                                if item.state == .conflict, let summary = serverSummary?(item) {
+                                if let message = travelConflictMessage(item) {
+                                    MPText(message, style: .secondary)
+                                } else if item.state == .conflict, let summary = serverSummary?(item) {
                                     MPText("Dữ liệu đã đổi ở nơi khác. \(masked ? "" : summary)", style: .secondary)
                                 }
                             }
@@ -139,6 +141,16 @@ struct MPFinancialQueueStatus: View {
         switch payload {
         case .transaction(let input): return input.type == "income" ? "Thu nhập" : "Chi tiêu"
         case .transfer: return "Chuyển ví"
+        case .travel(let change):
+            switch change.kind {
+            case .create: return "Tạo chuyến đi"
+            case .update: return "Sửa chuyến đi"
+            case .delete: return "Xóa chuyến đi"
+            case .activate: return "Bật chuyến đi"
+            case .deactivate: return "Tắt chuyến đi"
+            case .complete: return "Hoàn tất chuyến đi"
+            case .reopen: return "Mở lại chuyến đi"
+            }
         case .change(let change):
             switch change.kind {
             case .update: return "Sửa giao dịch"
@@ -154,6 +166,7 @@ struct MPFinancialQueueStatus: View {
         switch payload {
         case .transaction(let input): input.amount
         case .transfer(let input): input.amount
+        case .travel: 0
         case .change(let change): change.update?.amount ?? change.transfer?.amount ?? change.adjustment?.amount ?? change.rows.first?.amount ?? 0
         }
     }
@@ -161,9 +174,21 @@ struct MPFinancialQueueStatus: View {
         switch payload {
         case .transaction(let input): input.note
         case .transfer(let input): input.note
+        case .travel(let change): change.input?.name
         case .change(let change): change.update?.note ?? change.transfer?.note ?? change.adjustment?.note ?? change.rows.first?.note
         }
     }
+    /// Why a trip write could not be applied, in the owner's words.
+    private func travelConflictMessage(_ item: OutboxMutation) -> String? {
+        guard case .travel(let change) = item.payload, item.state == .conflict || item.state == .rejected else { return nil }
+        switch item.lastErrorCode {
+        case "TRAVEL_GONE", "HTTP_404": return "Chuyến này đã bị xóa ở thiết bị khác. Hãy bỏ bản nháp, hoặc tạo lại chuyến."
+        case "HTTP_409" where change.kind == .activate: return "Chuyến đã được hoàn tất ở thiết bị khác nên không bật được. Hãy mở lại chuyến trước."
+        case "HTTP_409": return "Mã chuyến đã được dùng cho một chuyến khác. Hãy bỏ bản nháp và tạo lại."
+        default: return nil
+        }
+    }
+
     private func label(_ state: OutboxState) -> String {
         switch state {
         case .pending: "Đang chờ gửi"

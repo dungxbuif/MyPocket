@@ -182,7 +182,7 @@ final class WalletsViewModel: ObservableObject {
             return true
         } catch {
             wallets = previous
-            errorMessage = "Không thể xóa ví. Ví có thể còn giao dịch liên kết."
+            errorMessage = WalletDeleteFailure.message(for: error)
             return false
         }
     }
@@ -261,7 +261,7 @@ struct WalletsView: View {
         }
         .refreshable { await model.load() }
         .environment(\.timeZone, TimeZone(identifier: model.accountTimezone) ?? .current)
-        .mpConfirmDialog(isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }), title: "Xóa ví?", message: "Các giao dịch liên quan có thể ngăn việc xóa ví.", confirmTitle: "Xóa") {
+        .mpConfirmDialog(isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }), title: "Xóa ví?", message: WalletDeleteFailure.confirmMessage, confirmTitle: "Xóa") {
             if let target = deleteTarget {
                 Task {
                     _ = await model.delete(target)
@@ -357,7 +357,7 @@ enum WalletQueueEditPolicy {
             return true
         case .transaction:
             return detailsReady
-        case .change:
+        case .change, .travel:
             // A queued change is resolved by keeping the server copy or applying it again.
             return false
         }
@@ -387,6 +387,7 @@ struct WalletDetailView: View {
     let onBack: () -> Void
     let onAIEntry: (() -> Void)?
     let onOpenReports: (() -> Void)?
+    @Environment(\.reportScopeSetter) private var reportScopeSetter
     let onSelectWallet: ((String?) -> Void)?
     let embedded: Bool
     let ownerID: String?
@@ -678,7 +679,10 @@ struct WalletDetailView: View {
                 .accessibilityIdentifier("wallet-detail-goal-progress")
                 goalSavingsAdvice
                 if let onOpenReports {
-                    MPTextLinkButton("Xem báo cáo cho giai đoạn này", action: onOpenReports)
+                    MPTextLinkButton("Xem báo cáo cho giai đoạn này") {
+                        reportScopeSetter?(ReportScopeRequest(month: nil, walletID: wallet.id))
+                        onOpenReports()
+                    }
                         .accessibilityIdentifier("wallet-detail-goal-report")
                 }
                 goalLedgerGroups
@@ -1163,3 +1167,18 @@ struct WalletEditorView: View {
         onCancel()
     }
 }
+
+/// A wallet that still holds transactions cannot be deleted; say so instead of failing vaguely.
+enum WalletDeleteFailure {
+    static let confirmMessage = "Chỉ xóa được ví không còn giao dịch. Ngân sách, lịch định kỳ và phạm vi nhóm của ví sẽ bị xóa cùng."
+
+    static func message(for error: Error) -> String {
+        if case APIError.problem(let problem) = error {
+            if problem.code == "WALLET_NOT_EMPTY", let detail = problem.detail, !detail.isEmpty { return detail }
+            if problem.code == "WALLET_IN_USE", let detail = problem.detail, !detail.isEmpty { return detail }
+        }
+        if case APIError.transport = error { return "Không có kết nối nên chưa xóa được ví." }
+        return "Không thể xóa ví. Hãy thử lại."
+    }
+}
+

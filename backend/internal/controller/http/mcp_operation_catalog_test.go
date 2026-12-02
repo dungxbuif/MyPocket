@@ -70,6 +70,7 @@ DELETE /api/v1/categories/{id}
 POST /api/v1/credit/wallets/{wallet_id}/entries
 POST /api/v1/credit/wallets/{wallet_id}/payments
 GET /api/v1/credit/wallets/{wallet_id}/statement
+DELETE /api/v1/credit/wallets/{wallet_id}/entries/{transaction_id}
 GET /api/v1/feedback
 POST /api/v1/feedback
 GET /api/v1/feedback/{id}
@@ -99,6 +100,7 @@ POST /api/v1/obligations
 PATCH /api/v1/obligations/{id}
 POST /api/v1/obligations/{id}/archive
 POST /api/v1/obligations/{id}/repayments/{transaction_id}
+DELETE /api/v1/obligations/{id}/repayments/{transaction_id}
 GET /api/v1/portfolio/summary
 GET /api/v1/portfolio/catalog
 GET /api/v1/portfolio/catalog-config
@@ -145,6 +147,9 @@ PATCH /api/v1/travel/events/{id}
 DELETE /api/v1/travel/events/{id}
 POST /api/v1/travel/events/{id}/activate
 POST /api/v1/travel/events/{id}/deactivate
+GET /api/v1/travel/events/{id}/transactions
+POST /api/v1/travel/events/{id}/complete
+POST /api/v1/travel/events/{id}/reopen
 GET /api/v1/wallets
 POST /api/v1/wallets
 PATCH /api/v1/wallets/{id}

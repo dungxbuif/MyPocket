@@ -204,25 +204,27 @@ func requireExpectedVersion(c *gin.Context, version *int64) bool {
 }
 
 // ordinaryMutationGuard explains why a row cannot be changed through the ordinary routes.
-func ordinaryMutationGuard(row *entity.Transaction) string {
+func ordinaryMutationGuard(row *entity.Transaction, deleting bool) string {
 	switch {
 	case row.TransferID != nil:
 		return "Giao dịch chuyển ví phải được thay đổi theo cặp."
 	case row.CreditKind != nil:
 		return transactionCreditWalletMessage
-	case row.Type == entity.TransactionTypeAdjustment:
-		return "Điều chỉnh số dư là bất biến; hãy tạo một điều chỉnh mới để bù trừ."
+	case row.Type == entity.TransactionTypeAdjustment && !deleting:
+		// An adjustment cannot be edited (record a new one instead) but it can be deleted: the balance
+		// is derived from the ledger, so deleting it restores the balance it had before.
+		return "Điều chỉnh số dư không sửa được; hãy xóa nó hoặc tạo một điều chỉnh mới để bù trừ."
 	}
 	return ""
 }
 
-func (h *TransactionHandler) findOrdinary(c *gin.Context, owner, id string) (*entity.Transaction, bool) {
+func (h *TransactionHandler) findOrdinary(c *gin.Context, owner, id string, deleting bool) (*entity.Transaction, bool) {
 	existing, err := h.Transactions.Find(owner, id)
 	if err != nil {
 		versionedFailure(c, gorm.ErrRecordNotFound)
 		return nil, false
 	}
-	if reason := ordinaryMutationGuard(existing); reason != "" {
+	if reason := ordinaryMutationGuard(existing, deleting); reason != "" {
 		transactionBadRequest(c, reason)
 		return nil, false
 	}
@@ -243,7 +245,7 @@ func (h *TransactionHandler) updateVersioned(c *gin.Context, owner string) {
 	if !proceed {
 		return
 	}
-	existing, ok := h.findOrdinary(c, owner, id)
+	existing, ok := h.findOrdinary(c, owner, id, false)
 	if !ok {
 		return
 	}
@@ -290,7 +292,7 @@ func (h *TransactionHandler) deleteVersioned(c *gin.Context, owner string) {
 	if !proceed {
 		return
 	}
-	existing, ok := h.findOrdinary(c, owner, id)
+	existing, ok := h.findOrdinary(c, owner, id, true)
 	if !ok {
 		return
 	}

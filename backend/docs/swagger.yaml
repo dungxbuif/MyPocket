@@ -1416,20 +1416,30 @@ definitions:
     properties:
       active:
         type: boolean
+      completed_at:
+        type: string
       context:
         type: string
       created_at:
         type: string
       ends_on:
         $ref: '#/definitions/entity.CalendarDate'
+      icon_key:
+        type: string
       id:
         type: string
       name:
         type: string
       owner_id:
         type: string
+      spent_total:
+        description: Aggregates are filled by the list/find queries; they are not
+          columns.
+        type: integer
       starts_on:
         $ref: '#/definitions/entity.CalendarDate'
+      transaction_count:
+        type: integer
       updated_at:
         type: string
       wallet_id:
@@ -2331,6 +2341,13 @@ definitions:
         type: string
       ends_on:
         type: string
+      icon_key:
+        type: string
+        x-nullable: true
+      id:
+        description: ID lets an offline client choose the event id so later queued
+          writes can refer to it.
+        type: string
       name:
         type: string
       starts_on:
@@ -2385,6 +2402,19 @@ definitions:
         $ref: '#/definitions/entity.PortfolioPosition'
       revision_id:
         type: string
+    type: object
+  repository.TravelLedger:
+    properties:
+      event:
+        $ref: '#/definitions/entity.TravelEvent'
+      expense_total:
+        type: integer
+      income_total:
+        type: integer
+      transactions:
+        items:
+          $ref: '#/definitions/entity.Transaction'
+        type: array
     type: object
   usecase.DeviceCredentialOutput:
     properties:
@@ -4116,6 +4146,35 @@ paths:
       summary: Record a purchase, refund, fee, or interest entry on a credit wallet
       tags:
       - Credit
+  /api/v1/credit/wallets/{wallet_id}/entries/{transaction_id}:
+    delete:
+      description: 'Credit entries are not edited in place: delete the entry and record
+        it again.'
+      parameters:
+      - description: Credit wallet ID
+        in: path
+        name: wallet_id
+        required: true
+        type: string
+      - description: Credit entry or payment transaction ID
+        in: path
+        name: transaction_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Delete a credit entry; a payment is deleted with both of its legs
+      tags:
+      - Credit
   /api/v1/credit/wallets/{wallet_id}/payments:
     post:
       consumes:
@@ -5143,6 +5202,12 @@ paths:
       - Notifications
   /api/v1/obligations:
     get:
+      parameters:
+      - description: true lists archived obligations (settled history) instead of
+          the active ones
+        in: query
+        name: archived
+        type: boolean
       produces:
       - application/json
       responses:
@@ -5154,7 +5219,7 @@ paths:
             type: array
       security:
       - BearerAuth: []
-      summary: List active borrowing and lending obligations
+      summary: List active borrowing and lending obligations, or the archived ones
       tags:
       - Obligations
     post:
@@ -5285,6 +5350,36 @@ paths:
       tags:
       - Obligations
   /api/v1/obligations/{id}/repayments/{transaction_id}:
+    delete:
+      description: The transaction stays in the ledger; only the principal repaid
+        on the obligation changes.
+      parameters:
+      - description: Obligation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Transaction ID
+        in: path
+        name: transaction_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/entity.Obligation'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Remove the link between a repayment transaction and an obligation
+      tags:
+      - Obligations
     post:
       parameters:
       - description: Obligation ID
@@ -6167,6 +6262,10 @@ paths:
         in: query
         name: category_id
         type: string
+      - description: Travel event filter
+        in: query
+        name: travel_event_id
+        type: string
       - description: income, expense or adjustment
         in: query
         name: type
@@ -6612,6 +6711,9 @@ paths:
     post:
       consumes:
       - application/json
+      description: An optional "id" (UUID) lets an offline client choose the event
+        id; repeating the same create returns 200 with the stored event, a different
+        body for the same id returns 409.
       parameters:
       - description: Travel event
         in: body
@@ -6622,12 +6724,20 @@ paths:
       produces:
       - application/json
       responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/entity.TravelEvent'
         "201":
           description: Created
           schema:
             $ref: '#/definitions/entity.TravelEvent'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/httpapi.Problem'
       security:
@@ -6714,6 +6824,30 @@ paths:
       summary: Activate one travel event
       tags:
       - Travel
+  /api/v1/travel/events/{id}/complete:
+    post:
+      parameters:
+      - description: Travel event ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/entity.TravelEvent'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Mark a travel event completed (stops auto-linking, deactivates it)
+      tags:
+      - Travel
   /api/v1/travel/events/{id}/deactivate:
     post:
       parameters:
@@ -6736,6 +6870,54 @@ paths:
       security:
       - BearerAuth: []
       summary: Deactivate a travel event
+      tags:
+      - Travel
+  /api/v1/travel/events/{id}/reopen:
+    post:
+      parameters:
+      - description: Travel event ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/entity.TravelEvent'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Reopen a completed travel event
+      tags:
+      - Travel
+  /api/v1/travel/events/{id}/transactions:
+    get:
+      parameters:
+      - description: Travel event ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/repository.TravelLedger'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: 'Trip detail: totals and the transactions linked to one event'
       tags:
       - Travel
   /api/v1/wallets:
@@ -6803,6 +6985,7 @@ paths:
       - Wallets
   /api/v1/wallets/{id}:
     delete:
+      description: Refused with 409 WALLET_NOT_EMPTY while the wallet still has transactions.
       parameters:
       - description: Wallet ID
         in: path
@@ -6820,9 +7003,13 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/httpapi.Problem'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
       security:
       - BearerAuth: []
-      summary: Permanently delete a wallet
+      summary: Permanently delete an empty wallet
       tags:
       - Wallets
     patch:

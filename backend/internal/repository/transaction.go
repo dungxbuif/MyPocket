@@ -20,6 +20,7 @@ var (
 	ErrBulkDeleteAdjustment          = errors.New("bulk deletion includes immutable adjustment")
 	ErrBulkDeleteCredit              = errors.New("bulk deletion includes credit ledger row")
 	ErrCreditInvalid                 = errors.New("invalid credit operation")
+	ErrCreditEntryNotFound           = errors.New("credit entry not found")
 	ErrCreditWalletInvalid           = errors.New("invalid credit wallet")
 	ErrCreditPaymentInvalid          = errors.New("invalid credit payment")
 	ErrTransactionCategoryRequired   = errors.New("transaction category required")
@@ -65,4 +66,7 @@ type CreditRepository interface {
 	CreateCreditEntry(ownerID string, input CreditEntryInput) (*entity.Transaction, error)
 	CreateCreditPayment(ownerID, creditWalletID, sourceWalletID string, amount int64, occurredAt time.Time, note *string) ([]entity.Transaction, error)
 	ListCreditStatement(ownerID, walletID string, from, to *time.Time) (entity.CreditStatement, error)
+	// DeleteCreditEntry removes one credit entry; a payment is removed with both of its legs.
+	// It returns the ids of the deleted rows.
+	DeleteCreditEntry(ownerID, creditWalletID, transactionID string) ([]string, error)
 }

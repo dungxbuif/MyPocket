@@ -20,6 +20,18 @@ func NewObligationPostgresRepository(db *gorm.DB) obligationrepo.ObligationRepos
 }
 
 func (r *ObligationPostgresRepository) List(ownerID string) ([]entity.Obligation, error) {
+	return r.list(ownerID, false)
+}
+
+func (r *ObligationPostgresRepository) ListArchived(ownerID string) ([]entity.Obligation, error) {
+	return r.list(ownerID, true)
+}
+
+func (r *ObligationPostgresRepository) list(ownerID string, archived bool) ([]entity.Obligation, error) {
+	archivedClause := "o.archived_at IS NULL"
+	if archived {
+		archivedClause = "o.archived_at IS NOT NULL"
+	}
 	type obligationProjection struct {
 		entity.Obligation
 		AggregateRepaid int64 `gorm:"column:aggregate_repaid"`
@@ -29,7 +41,7 @@ func (r *ObligationPostgresRepository) List(ownerID string) ([]entity.Obligation
 		Select("o.*, COALESCE(SUM(t.amount), 0) AS aggregate_repaid").
 		Joins("LEFT JOIN obligation_repayments repayment ON repayment.obligation_id = o.id AND repayment.owner_id = o.owner_id").
 		Joins("LEFT JOIN transactions t ON t.id = repayment.transaction_id AND t.owner_id = o.owner_id").
-		Where("o.owner_id = ? AND o.archived_at IS NULL", strings.TrimSpace(ownerID)).
+		Where("o.owner_id = ? AND "+archivedClause, strings.TrimSpace(ownerID)).
 		Group("o.id").
 		Order("o.due_on ASC, o.created_at DESC").
 		Scan(&projections).Error
@@ -244,6 +256,27 @@ func (r *ObligationPostgresRepository) LinkRepayment(ownerID, obligationID, tran
 		if err := tx.Create(&link).Error; err != nil {
 			return err
 		}
+		result, err = obligationSummary(tx, ownerID, obligationID)
+		return err
+	})
+	return result, err
+}
+
+func (r *ObligationPostgresRepository) UnlinkRepayment(ownerID, obligationID, transactionID string) (*entity.Obligation, error) {
+	ownerID, obligationID, transactionID = strings.TrimSpace(ownerID), strings.TrimSpace(obligationID), strings.TrimSpace(transactionID)
+	if ownerID == "" || obligationID == "" || transactionID == "" {
+		return nil, obligationrepo.ErrObligationRepayment
+	}
+	var result *entity.Obligation
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if _, err := lockObligation(tx, ownerID, obligationID); err != nil {
+			return err
+		}
+		if err := tx.Where("owner_id = ? AND obligation_id = ? AND transaction_id = ?", ownerID, obligationID, transactionID).
+			Delete(&entity.ObligationRepayment{}).Error; err != nil {
+			return err
+		}
+		var err error
 		result, err = obligationSummary(tx, ownerID, obligationID)
 		return err
 	})
