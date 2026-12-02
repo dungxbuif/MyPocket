@@ -2,7 +2,7 @@
 artifact_type: release_note
 version: 0.0.5
 date: 2026-12-02
-status: tagged
+status: verified
 source_tag: prod-0.0.5
 ---
 
@@ -29,4 +29,6 @@ a wallet silently erased its transactions.
 
 ## Production acceptance
 
-Filled in after the pipeline: see the next commit.
+- Source tag `prod-0.0.5` pushed to homelab/mypocket; promotion created the ops receipt tag `mypocket-prod-0.0.5` (digest-pinned) and the deploy completed.
+- Independent checks after the pipeline: public `GET /api/v1/health` returned 200 `status=ok`; the live OpenAPI document lists `/api/v1/travel/events/{id}/complete`, the trip ledger route and `WALLET_NOT_EMPTY`.
+- Not checked: the migration receipt's schema number, authenticated reads on production data, the iPhone app against this server.
