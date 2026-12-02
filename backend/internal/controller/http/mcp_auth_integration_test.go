@@ -188,8 +188,15 @@ func TestMCPAuthAdvisorAsyncRevocationStopsProviderToolAndPersistence(t *testing
 			}
 			result, response = mcpParityCall(t, f.session(t, f.jwt), "advisor.run.get", map[string]any{"id": handle.RunID}, "")
 			requireMCPParityStatus(t, result, response, 200)
-			if run := mcpParityData[entity.AdvisorRun](t, response); run.Status != "failed" || run.CredentialKind != "user_api_key" {
+			if run := mcpParityData[entity.AdvisorRun](t, response); run.Status != "failed" || run.ID != handle.RunID {
 				t.Fatalf("owner readback run=%+v", run)
+			}
+			// The credential is recorded for revalidation but never returned by the API.
+			if finished.CredentialKind != "user_api_key" || finished.CredentialID != f.key.Key.ID {
+				t.Fatalf("run lost its credential binding: %s", finished.CredentialKind)
+			}
+			if readback := mcpParityData[map[string]any](t, response); readback["credential_kind"] != nil || readback["credential_id"] != nil {
+				t.Fatal("run readback exposed credential metadata")
 			}
 		})
 	}

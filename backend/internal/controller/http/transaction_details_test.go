@@ -28,6 +28,10 @@ func TestTransactionDetailsAbsentNullAndValues(t *testing.T) {
 	if !ok || strings.Join(set.with, "|") != "An Nguyễn|Bình" || *set.location != "Quán cà phê" || set.remind.Format("2006-01-02T15:04Z07:00") != "2026-10-20T03:00Z" {
 		t.Fatalf("values not normalised: %+v", set)
 	}
+	blankRemind, ok := detailsFrom(t, `{"remind_at":""}`)
+	if !ok || !blankRemind.setRemind || blankRemind.remind != nil {
+		t.Fatalf("blank reminder clears: %+v", blankRemind)
+	}
 	empty, ok := detailsFrom(t, `{"location_label":"   ","with":[]}`)
 	if !ok || empty.location != nil || empty.with != nil || !empty.setLocation {
 		t.Fatalf("blank label clears: %+v", empty)

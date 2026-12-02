@@ -67,12 +67,15 @@ func parseTransactionDetails(input transactionInput) (transactionDetails, bool) 
 			if json.Unmarshal(input.RemindAt, &raw) != nil {
 				return details, false
 			}
-			parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(raw))
-			if err != nil || !transactionTimeInRange(parsed) {
-				return details, false
+			// An empty string clears, like the place label.
+			if raw = strings.TrimSpace(raw); raw != "" {
+				parsed, err := time.Parse(time.RFC3339, raw)
+				if err != nil || !transactionTimeInRange(parsed) {
+					return details, false
+				}
+				parsed = parsed.UTC()
+				details.remind = &parsed
 			}
-			parsed = parsed.UTC()
-			details.remind = &parsed
 		}
 	}
 	return details, true
