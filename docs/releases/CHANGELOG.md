@@ -10,6 +10,21 @@ shared_fields: [status]
 
 # Changelog
 
+## App: "Với", place and reminder; release checks — 2026-12-02 (not released)
+
+- Added (parity P06, part): under "Thêm chi tiết" the transaction form has "Với" (comma-separated names), "Địa điểm" (text) and "Nhắc nhở" (suggested 08:00 in seven days). The detail screen lists them. The rows appear only when the server advertises `transaction_details_v1`. Untouched values are not sent; cleared ones are sent as empty.
+- Added: reminders are local notifications with generic text, rebuilt when the ledger tab loads and cancelled at sign-out. A reminder created on another device is scheduled only after this app loads the ledger. Delivery on a physical device was not checked.
+- Server: an empty `remind_at` clears the reminder.
+- Fixed: CI and rollout preflight still expected migration 58 after migration 000059 was added.
+- Fixed: `GET /budgets` takes an injectable clock; the budget series test failed only because it used the real date. The advisor revocation test expected the run readback to expose `credential_kind`, which the API keeps private; revocation itself behaved correctly.
+- Checked: full backend suite on disposable PostgreSQL and Redis, no failures (17 tests skipped that need a live provider, external service or private data); 529 native unit tests and the add-transaction form UI test; on the simulator, creating a transaction with names and a reminder, then removing the reminder, with the stored values read back. Place entry, offline save of details and other UI tests were not exercised.
+
+## Finance Assistant: jar proposal without a month — 2026-12-02 (not released)
+
+- Changed: "Tạo hũ … mỗi tháng" or any jar request without a month now prepares a confirmation card for the current account month instead of asking which month. The card shows the month; confirming still writes only that month, and later months start from it. Likely cause of feedback f6950738 (not confirmed on production).
+- Added: `TestLiveAdvisorReliabilityMatrix`, a live run of the 31 synthetic reliability prompts; results in `evals/finance-assistant/README.md`. The jar case went from failing on all four tested models to passing twice on DeepSeek-V4.1-Flash; the 13 older live cases pass.
+- Checked: usecase and HTTP tests (604) pass. Not checked: the app card on a device, production.
+
 ## Transaction details on the server (parity S1) — 2026-12-02 (not released)
 
 - Added: migration `000059`; ordinary transactions accept `with` (up to 10 names), `location_label` (text, up to 200 characters, never coordinates) and `remind_at`. On edit an omitted field is kept and `null` clears it, so the installed app does not erase them. Transfers, adjustments and credit rows do not take them.

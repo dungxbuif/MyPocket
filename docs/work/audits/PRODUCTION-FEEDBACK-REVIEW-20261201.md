@@ -58,6 +58,8 @@ Hôm nay mới sửa **giao diện** tab tạo vay/nợ; không đổi nghiệp 
 
 Cần: tái hiện trên bản đang chạy bằng một yêu cầu chỉ tới bước thẻ xác nhận, rồi đọc log.
 
+Cập nhật 2026-12-02: đánh giá với model thật cho thấy mọi model đều hỏi lại tháng thay vì ra thẻ khi yêu cầu không nêu tháng, do luật trong công cụ. Đã đổi sang mặc định tháng hiện tại (chưa phát hành). Chưa xác nhận đây là nguyên nhân trên production.
+
 ## Thứ tự đề xuất
 
 1. `dbe97abb`: cảnh báo/chặn đơn giá 0 khi phí lớn; giá nhập tay cũ phải là `stale`; chủ tài khoản xác nhận BTMH.

@@ -6397,3 +6397,15 @@ production.
 `000059` applied with the migrate command, then down and up twice by hand. Full
 `go test ./... -p 1`: only the two known failing groups. Not proven: app, staging,
 production.
+
+## S1 app fields and release checks — 2026-12-02
+
+| Claim | Proof |
+| --- | --- |
+| Untouched details are omitted, cleared ones sent empty; old queued payloads decode; UI gated by capability; reminder plan limited to future times | `TransactionDetailsContractTests` (7 tests) |
+| Create with names and reminder stores them (names deduplicated); removing the reminder keeps names and bumps the version | Simulator against the disposable local fixture, values read back over REST |
+| Empty `remind_at` clears | `TestTransactionDetails*` |
+| Edited backend Dockerfile builds and loads IANA zones through `ZONEINFO` | local arm64 image build and container probe; CI amd64 build not run |
+| Full backend suite | `go test ./... -p 1` with disposable PostgreSQL and Redis: no failures, 17 skipped (live or private inputs) |
+
+Not proven: notification delivery on a device, offline save of details, place entry in the UI, production.

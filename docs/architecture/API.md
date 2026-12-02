@@ -496,7 +496,7 @@ response is unchanged. Filtering happens after the owner's rows are loaded.
 `Mutation-Contract: 2`) accept optional `with` (array of 1–80 character names,
 at most 10, duplicates ignored case-insensitively), `location_label` (1–200
 characters of text; blank clears) and `remind_at` (RFC3339, same range as
-`occurred_at`). On PATCH an omitted field keeps its value and `null` clears it.
+`occurred_at`; an empty string clears). On PATCH an omitted field keeps its value and `null` clears it.
 Responses include the fields only when set. The server only stores `remind_at`;
 reminders are the app's job. Advertised as `transaction_details_v1` in
 `GET /api/v1/sync/capabilities` `features`.

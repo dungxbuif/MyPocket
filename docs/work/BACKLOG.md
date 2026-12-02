@@ -20,6 +20,8 @@ updated: 2026-11-17
 
 ## Money Lover parity: server design and MCP M0 — 2026-12-02
 
+S1 server and app fields are implemented locally (`in_review`), not released. Release order: local-first phases 0–1, MCP M0, then S1 (migration 000059).
+
 `PARITY-SERVER-20261202`: [server design](tickets/PARITY-SERVER-20261202-DETAIL_DESIGN.md),
 [ADR-031 accepted](../decisions/ADR-031-debt-as-ledger-transaction.md). Decisions D1–D9 settled 2026-12-02 as recommended (owner delegated). S1 (transaction "Với", place label, reminder time) is implemented on the server, not released; app UI and local reminders open. S2–S6 not started.
 
