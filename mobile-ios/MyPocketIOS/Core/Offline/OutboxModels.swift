@@ -6,12 +6,14 @@ enum OutboxPayload: Codable, Sendable {
     case transaction(TransactionInputModel)
     case transfer(TransferInputModel)
     case change(LedgerChange)
+    case travel(TravelChange)
 
     var operation: String {
         switch self {
         case .transaction: "transaction.create"
         case .transfer: "transfer.create"
         case .change(let change): change.kind.rawValue
+        case .travel(let change): change.kind.rawValue
         }
     }
 
@@ -22,7 +24,24 @@ enum OutboxPayload: Codable, Sendable {
         case .transaction(let input): Set([input.id].compactMap { $0 })
         case .transfer(let input): Set([input.transferID, input.sourceID, input.destinationID].compactMap { $0 })
         case .change(let change): Set([change.targetID] + change.rows.map(\.id))
+        case .travel(let change): [change.eventID]
         }
+    }
+
+    /// Trips this intent needs to exist. If the intent that creates or removes the trip fails,
+    /// this one waits with it instead of being sent against a missing trip.
+    var references: Set<String> {
+        switch self {
+        case .transaction(let input): Set([input.travelEventID].compactMap { $0 })
+        case .change(let change): change.kind == .travel ? Set([change.travelEventID].compactMap { $0 }) : []
+        case .transfer, .travel: []
+        }
+    }
+
+    /// Trips whose existence depends on this intent (see `references`).
+    var shapesReferences: Set<String> {
+        guard case .travel(let change) = self, change.kind == .create || change.kind == .delete else { return [] }
+        return [change.eventID]
     }
 
     var usesClientIDs: Bool {
@@ -30,6 +49,7 @@ enum OutboxPayload: Codable, Sendable {
         case .transaction(let input): input.id != nil
         case .transfer(let input): input.transferID != nil || input.sourceID != nil || input.destinationID != nil
         case .change(let change): change.kind == .adjustment
+        case .travel(let change): change.kind == .create
         }
     }
 
@@ -38,7 +58,7 @@ enum OutboxPayload: Codable, Sendable {
         case .transaction(var value):
             value.autoLinkTravel = false
             return .transaction(value)
-        case .transfer, .change: return self
+        case .transfer, .change, .travel: return self
         }
     }
 
@@ -61,7 +81,7 @@ enum OutboxPayload: Codable, Sendable {
             switch payload {
             case .transaction(var input): input.occurredAt = try instant(input.occurredAt); return .transaction(input)
             case .transfer(var input): input.occurredAt = try instant(input.occurredAt); return .transfer(input)
-            case .change: return payload
+            case .change, .travel: return payload
             }
         }
         return try normalized(self).canonicalData() == normalized(other).canonicalData()
@@ -81,6 +101,10 @@ enum OutboxPayload: Codable, Sendable {
             try change.validate()
             return
         }
+        if case .travel(let change) = self {
+            try change.validate()
+            return
+        }
         let amount: Int64
         let timestamp: String
         switch self {
@@ -96,7 +120,7 @@ enum OutboxPayload: Codable, Sendable {
                   value.sourceWalletID != value.destinationWalletID else { throw OutboxStoreError.invalidPayload }
             amount = value.amount
             timestamp = value.occurredAt
-        case .change:
+        case .change, .travel:
             return
         }
         let formatter = ISO8601DateFormatter()
@@ -154,7 +178,7 @@ enum OutboxAcknowledgement {
         guard !resources.isEmpty, resources.allSatisfy({ !$0.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.ownerID == mutation.accountID }),
               Set(resources.map(\.id)).count == resources.count else { throw OutboxAcknowledgementError.invalidResource }
         switch mutation.payload {
-        case .change:
+        case .change, .travel:
             throw OutboxAcknowledgementError.invalidReceipt
         case .transaction(let input):
             guard input.autoLinkTravel == false, resources.count == 1, let row = resources.first,
@@ -250,6 +274,39 @@ struct LedgerChange: Codable, Sendable {
     }
 }
 
+/// A write to a travel event. Travel rows carry no version: creates use the client's id and every
+/// other write sets an absolute state, so replaying one is harmless.
+struct TravelChange: Codable, Sendable {
+    enum Kind: String, Codable, Sendable, CaseIterable {
+        case create = "travel.create"
+        case update = "travel.update"
+        case delete = "travel.delete"
+        case activate = "travel.activate"
+        case deactivate = "travel.deactivate"
+        case complete = "travel.complete"
+        case reopen = "travel.reopen"
+    }
+
+    var kind: Kind
+    /// For `create` this is chosen by the app, so queued transactions can refer to the new trip.
+    var eventID: String
+    /// The whole form for `create` and `update`.
+    var input: TravelEventInputModel? = nil
+
+    func validate() throws {
+        guard !eventID.isEmpty, eventID == eventID.trimmingCharacters(in: .whitespacesAndNewlines), !eventID.contains("\0") else { throw OutboxStoreError.invalidPayload }
+        switch kind {
+        case .create, .update:
+            guard let input, TravelEventDraftValidator.isValid(name: input.name, startsOn: input.startsOn ?? "", endsOn: input.endsOn ?? "") else { throw OutboxStoreError.invalidPayload }
+        case .delete, .activate, .deactivate, .complete, .reopen:
+            break
+        }
+    }
+}
+
+/// The trip an intent targets no longer exists on the server (deleted on another device).
+enum TravelOutboxError: Error, Equatable { case eventGone }
+
 struct OutboxReceipt: Sendable {
     let resourceIDs: [String]
     var versions: [String: Int64] = [:]
@@ -262,13 +319,17 @@ enum OutboxRules {
     /// Intents that must wait because an earlier intent on the same row failed (or waits on one that did).
     static func heldIDs(_ items: [OutboxMutation]) -> Set<UUID> {
         var blocked: Set<String> = []
+        var blockedTrips: Set<String> = []
         var held: Set<UUID> = []
         for item in items {
             if item.state == .conflict || item.state == .rejected {
                 blocked.formUnion(item.payload.writes)
-            } else if waiting.contains(item.state), !blocked.isDisjoint(with: item.payload.writes) {
+                blockedTrips.formUnion(item.payload.shapesReferences)
+            } else if waiting.contains(item.state),
+                      !blocked.isDisjoint(with: item.payload.writes) || !blockedTrips.isDisjoint(with: item.payload.references) {
                 held.insert(item.id)
                 blocked.formUnion(item.payload.writes)
+                blockedTrips.formUnion(item.payload.shapesReferences)
             }
         }
         return held
@@ -283,11 +344,13 @@ enum OutboxRules {
     static func dependents(of id: UUID, in items: [OutboxMutation]) -> Set<UUID> {
         guard let start = items.firstIndex(where: { $0.id == id }) else { return [] }
         var rows = items[start].payload.writes
+        var trips = items[start].payload.shapesReferences
         var found: Set<UUID> = []
         for item in items[(start + 1)...] where waiting.union([.conflict, .rejected]).contains(item.state) {
-            guard !rows.isDisjoint(with: item.payload.writes) else { continue }
+            guard !rows.isDisjoint(with: item.payload.writes) || !trips.isDisjoint(with: item.payload.references) else { continue }
             found.insert(item.id)
             rows.formUnion(item.payload.writes)
+            trips.formUnion(item.payload.shapesReferences)
         }
         return found
     }
@@ -376,6 +439,10 @@ struct LedgerProjection {
             source.transferID = input.transferID ?? local; destination.transferID = source.transferID
             add(source, confirmedAs: intent.serverResourceIDs, waiting: waiting)
             add(destination, confirmedAs: intent.serverResourceIDs, waiting: waiting)
+        case .travel(let value):
+            // Deleting a trip unlinks its rows; the server does the same.
+            guard value.kind == .delete else { return }
+            change(where: { $0.travelEventID == value.eventID }, waiting: false) { $0.travelEventID = nil }
         case .change(let value):
             switch value.kind {
             case .update:
@@ -403,6 +470,64 @@ struct LedgerProjection {
                 created.adjustmentDirection = input.direction
                 add(created, confirmedAs: intent.serverResourceIDs, waiting: waiting)
             }
+        }
+    }
+}
+
+/// The trip list the screens show: the last server read with unconfirmed trip intents on top.
+/// Pure and idempotent, like `LedgerProjection`.
+struct TravelProjection {
+    private(set) var events: [TravelEventModel]
+    private(set) var pendingIDs: Set<String> = []
+
+    init(base: [TravelEventModel], intents: [OutboxMutation], ownerID: String?, now: Date = Date()) {
+        events = base
+        for intent in intents where intent.accountID == ownerID && ![.conflict, .rejected, .cancelled].contains(intent.state) {
+            guard case .travel(let change) = intent.payload else { continue }
+            apply(change, waiting: intent.state != .applied, at: intent.createdAt)
+        }
+    }
+
+    /// Ids of trips whose creation is still only on this device.
+    static func localOnly(_ intents: [OutboxMutation]) -> Set<String> {
+        Set(intents.compactMap { item -> String? in
+            guard item.state != .applied, item.state != .cancelled, case .travel(let change) = item.payload, change.kind == .create else { return nil }
+            return change.eventID
+        })
+    }
+
+    private mutating func edit(_ id: String, waiting: Bool, _ change: (inout TravelEventModel) -> Void) {
+        guard let index = events.firstIndex(where: { $0.id == id }) else { return }
+        change(&events[index])
+        if waiting { pendingIDs.insert(id) }
+    }
+
+    private mutating func apply(_ change: TravelChange, waiting: Bool, at date: Date) {
+        let stamp = ISO8601DateFormatter().string(from: date)
+        switch change.kind {
+        case .create:
+            guard let input = change.input, !events.contains(where: { $0.id == change.eventID }) else { return }
+            events.append(TravelEventModel(id: change.eventID, name: input.name, context: input.context, startsOn: input.startsOn,
+                                           endsOn: input.endsOn, walletID: input.walletID, active: input.active,
+                                           createdAt: stamp, updatedAt: stamp, iconKey: input.iconKey, completedAt: nil,
+                                           spentTotal: 0, transactionCount: 0))
+            if waiting { pendingIDs.insert(change.eventID) }
+        case .update:
+            guard let input = change.input else { return }
+            edit(change.eventID, waiting: waiting) { event in
+                event.name = input.name; event.context = input.context; event.startsOn = input.startsOn
+                event.endsOn = input.endsOn; event.walletID = input.walletID; event.iconKey = input.iconKey
+            }
+        case .delete:
+            events.removeAll { $0.id == change.eventID }
+        case .activate:
+            edit(change.eventID, waiting: waiting) { if !$0.isCompleted { $0.active = true } }
+        case .deactivate:
+            edit(change.eventID, waiting: waiting) { $0.active = false }
+        case .complete:
+            edit(change.eventID, waiting: waiting) { $0.completedAt = stamp; $0.active = false }
+        case .reopen:
+            edit(change.eventID, waiting: waiting) { $0.completedAt = nil }
         }
     }
 }

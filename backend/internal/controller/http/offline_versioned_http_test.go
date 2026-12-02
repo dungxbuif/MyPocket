@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 
@@ -318,8 +319,10 @@ func TestCapabilitiesAdvertiseVersionedWrites(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"transaction.create", "transfer.create", "transaction.update", "transaction.delete", "transaction.travel", "transfer.update", "transfer.delete", "adjustment.create"}
-	if fmt.Sprint(envelope.Data.Operations) != fmt.Sprint(want) || !envelope.Data.ClientIDs || !envelope.Data.VersionedWrites {
+	want := []string{"transaction.create", "transfer.create", "transaction.update", "transaction.delete", "transaction.travel", "transfer.update", "transfer.delete", "adjustment.create",
+		"travel.create", "travel.update", "travel.delete", "travel.activate", "travel.deactivate", "travel.complete", "travel.reopen"}
+	if fmt.Sprint(envelope.Data.Operations) != fmt.Sprint(want) || !envelope.Data.ClientIDs || !envelope.Data.VersionedWrites ||
+		!slices.Contains(envelope.Data.Features, "travel_offline_v1") {
 		t.Fatalf("capabilities = %+v", envelope.Data)
 	}
 }

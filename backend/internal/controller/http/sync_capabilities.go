@@ -52,5 +52,14 @@ func (h *TransactionHandler) SyncCapabilities(c *gin.Context) {
 			}
 		}
 	}
+	if response.Enabled && h.Travel != nil {
+		// Travel writes are replay-safe without row versions: creates carry the client id and
+		// every other write sets an absolute state.
+		response.Operations = append(response.Operations, travelOperations...)
+		response.Features = append(response.Features, "travel_offline_v1")
+	}
 	OK(c, response)
 }
+
+// travelOperations are the outbox operations for travel events (feature travel_offline_v1).
+var travelOperations = []string{"travel.create", "travel.update", "travel.delete", "travel.activate", "travel.deactivate", "travel.complete", "travel.reopen"}

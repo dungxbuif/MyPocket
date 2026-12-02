@@ -696,7 +696,7 @@ struct AssistantView: View {
                                                     onSkip: { item in Task { await decideTypedEntry(batch: batch, item: item, decision: "reject") } }
                                                 )
                                             } else if let data = part.data {
-                                                AssistantStructuredCard(type: part.type, data: data, masked: masked, onCreateWallet: createWalletFromAssistant, onConfirmWalletAction: confirmWalletAction, onConfirmJarAction: confirmJarAction, onConfirmBudgetAction: confirmBudgetAction, jarAssignmentActions: jarAssignmentActions)
+                                                AssistantStructuredCard(type: part.type, data: data, masked: masked, onCreateWallet: createWalletFromAssistant, onConfirmWalletAction: confirmWalletAction, onConfirmJarAction: confirmJarAction, onConfirmBudgetAction: confirmBudgetAction, onConfirmGenericAction: confirmGenericAction, jarAssignmentActions: jarAssignmentActions)
                                             } else { MPText("Đã nhận thẻ dữ liệu tài chính.", style: .secondary) }
                                         }
                                     }
@@ -879,6 +879,7 @@ struct AssistantView: View {
                     onConfirmWalletAction: confirmWalletAction,
                     onConfirmJarAction: confirmJarAction,
                     onConfirmBudgetAction: confirmBudgetAction,
+                    onConfirmGenericAction: confirmGenericAction,
                     jarAssignmentActions: jarAssignmentActions
                 )
             } else {
@@ -1398,6 +1399,11 @@ struct AssistantView: View {
         )
     }
 
+    private func confirmGenericAction(_ actionID: String, conversationID: String, generation: Int64) async throws {
+        _ = try await api.confirmAdvisorAction(actionID: actionID, conversationID: conversationID, generation: generation)
+        walletActionMessage = "Đã thực hiện sau khi bạn xác nhận."
+    }
+
     private func confirmBudgetAction(_ actionID: String, conversationID: String, generation: Int64) async throws {
         _ = try await api.confirmAdvisorBudgetAction(actionID: actionID, conversationID: conversationID, generation: generation)
         walletActionMessage = "Đã tạo ngân sách sau khi bạn xác nhận."
@@ -1420,6 +1426,9 @@ enum AssistantCardType {
         case "jar_creation_proposal": return "jar_confirmation"
         case "jar_update_proposal": return "jar_confirmation"
         case "budget_creation_proposal", "budget_update_proposal": return "budget_confirmation"
+        case "transaction_creation_proposal", "transaction_update_proposal", "transaction_delete_proposal", "transaction_recategorize_proposal": return "transaction_confirmation"
+        case "wallet_transfer_proposal": return "transfer_confirmation"
+        case "category_creation_proposal", "category_update_proposal": return "category_confirmation"
         default: return type
         }
     }
@@ -1438,6 +1447,9 @@ enum AssistantCardType {
         case "goal_progress": return "Tiến độ mục tiêu"
         case "budget_status": return "Tiến độ ngân sách"
         case "jar_progress": return "Tiến độ hũ chi tiêu"
+        case "transaction_confirmation": return "Đề xuất về giao dịch"
+        case "transfer_confirmation": return "Đề xuất chuyển tiền"
+        case "category_confirmation": return "Đề xuất về danh mục"
         case "wallet_confirmation": return "Đề xuất tạo ví"
         case "jar_confirmation": return "Đề xuất tạo hũ"
         case "product_help": return "Hướng dẫn trong ứng dụng"
@@ -1584,12 +1596,13 @@ struct AssistantStructuredCard: View {
     let onConfirmWalletAction: ((String, String, Int64) async throws -> Void)?
     let onConfirmJarAction: ((String, String, Int64) async throws -> Void)?
     let onConfirmBudgetAction: ((String, String, Int64) async throws -> Void)?
+    let onConfirmGenericAction: ((String, String, Int64) async throws -> Void)?
     let jarAssignmentActions: AssistantJarAssignmentActions?
     @State private var walletConfirmationState: AssistantWalletConfirmationState = .idle
     @State private var walletConfirmationError: String?
     @State private var walletConfirmationRequestKey = UUID().uuidString
 
-    init(type: String, data: JSONValue, masked: Bool = false, onCreateWallet: ((WalletModelInput, String) async throws -> Void)? = nil, onConfirmWalletAction: ((String, String, Int64) async throws -> Void)? = nil, onConfirmJarAction: ((String, String, Int64) async throws -> Void)? = nil, onConfirmBudgetAction: ((String, String, Int64) async throws -> Void)? = nil, jarAssignmentActions: AssistantJarAssignmentActions? = nil) {
+    init(type: String, data: JSONValue, masked: Bool = false, onCreateWallet: ((WalletModelInput, String) async throws -> Void)? = nil, onConfirmWalletAction: ((String, String, Int64) async throws -> Void)? = nil, onConfirmJarAction: ((String, String, Int64) async throws -> Void)? = nil, onConfirmBudgetAction: ((String, String, Int64) async throws -> Void)? = nil, onConfirmGenericAction: ((String, String, Int64) async throws -> Void)? = nil, jarAssignmentActions: AssistantJarAssignmentActions? = nil) {
         self.type = type
         self.data = data
         self.masked = masked
@@ -1597,6 +1610,7 @@ struct AssistantStructuredCard: View {
         self.onConfirmWalletAction = onConfirmWalletAction
         self.onConfirmJarAction = onConfirmJarAction
         self.onConfirmBudgetAction = onConfirmBudgetAction
+        self.onConfirmGenericAction = onConfirmGenericAction
         self.jarAssignmentActions = jarAssignmentActions
     }
 
@@ -1615,6 +1629,7 @@ struct AssistantStructuredCard: View {
                 case "wallet_confirmation": walletConfirmationView(view)
                 case "jar_confirmation": jarConfirmationView(view)
                 case "budget_confirmation": budgetConfirmationView(view)
+                case "transaction_confirmation", "transfer_confirmation", "category_confirmation": actionConfirmationView(view)
                 case "product_help": productHelpView(view)
                 default: MPText(AssistantCardType.fallbackText(data, masked: masked), style: .secondary)
                 }
@@ -1832,6 +1847,46 @@ struct AssistantStructuredCard: View {
             return
         }
         runWalletConfirmation { try await onCreateWallet(input, actionID ?? walletConfirmationRequestKey) }
+    }
+
+    /// One card for the transaction, transfer and category proposals: the owner sees what will change
+    /// and must press the button; nothing is written before that.
+    @ViewBuilder private func actionConfirmationView(_ view: [String: JSONValue]) -> some View {
+        let action = AssistantActionProposal.string(view["action"]) ?? ""
+        let copy = AssistantActionProposal.copy(for: action)
+        let persistedState = AssistantPersistedActionState.decode(view)
+        MPAssistantProposalHeader(title: copy.title, subtitle: copy.subtitle, iconID: copy.destructive ? .report : .savings)
+        ForEach(AssistantActionProposal.rows(view, masked: masked), id: \.label) { row in
+            MPAssistantDetailRow(label: row.label, value: row.value, emphasized: row.emphasized)
+        }
+        if copy.destructive { MPStatusMessage(text: "Giao dịch sẽ bị xóa khỏi sổ và số dư ví thay đổi.", tone: .danger) }
+        if walletConfirmationState == .succeeded || persistedState == .applied {
+            MPStatusMessage(text: "Đã thực hiện sau khi bạn xác nhận.", tone: .success)
+        } else if persistedState == .unavailable {
+            MPStatusMessage(text: "Đề xuất này không còn hiệu lực. Hãy yêu cầu trợ lý tạo đề xuất mới.", tone: .info)
+        } else {
+            if let walletConfirmationError { MPStatusMessage(text: walletConfirmationError, tone: .danger) }
+            MPButton(copy.confirmTitle, style: copy.destructive ? .destructive : .primary, isLoading: walletConfirmationState == .saving || persistedState == .applying, isDisabled: persistedState == .applying) {
+                guard walletConfirmationState.begin(), let actionID = AssistantJarProposal.actionID(view), let context = AssistantJarProposal.actionContext(view), let onConfirmGenericAction else {
+                    walletConfirmationError = "Đề xuất chưa đủ dữ liệu để xác nhận."
+                    return
+                }
+                walletConfirmationError = nil
+                Task {
+                    do {
+                        try await onConfirmGenericAction(actionID, context.conversationID, context.generation)
+                        walletConfirmationState.finish(success: true)
+                    } catch let error as APIError {
+                        walletConfirmationError = error.userMessage
+                        walletConfirmationState.finish(success: false)
+                    } catch {
+                        walletConfirmationError = "Không thực hiện được. Bạn có thể thử lại."
+                        walletConfirmationState.finish(success: false)
+                    }
+                }
+            }
+            .accessibilityIdentifier("assistant-confirm-action")
+        }
     }
 
     @ViewBuilder private func budgetConfirmationView(_ view: [String: JSONValue]) -> some View {
@@ -2677,6 +2732,7 @@ struct AccountView: View {
     @State private var faceIDEnrollmentPresented = false
     @State private var faceIDPassword = ""
     @State private var forgetDeviceConfirmation = false
+    @State private var keyToRevoke: APIKeyModel?
     @State private var error: String?
 
     var body: some View {
@@ -2717,7 +2773,7 @@ struct AccountView: View {
                             HStack {
                                 VStack(alignment: .leading) { MPText(key.name); MPText("Toàn quyền tài khoản", style: .secondary) }
                                 Spacer()
-                                MPButton("Thu hồi", style: .destructive) { Task { await revoke(key) } }
+                                MPButton("Thu hồi", style: .destructive) { keyToRevoke = key }
                                     .accessibilityIdentifier("account-api-key-revoke-\(key.id)")
                             }
                         }
@@ -2804,6 +2860,15 @@ struct AccountView: View {
             }
             .accessibilityIdentifier("face-id-enrollment-confirm")
         }
+        .mpConfirmDialog(
+            isPresented: Binding(get: { keyToRevoke != nil }, set: { if !$0 { keyToRevoke = nil } }),
+            title: "Thu hồi API key?",
+            message: "Ứng dụng đang dùng key này (ví dụ MCP) sẽ mất quyền truy cập ngay và không khôi phục được.",
+            confirmTitle: "Thu hồi"
+        ) {
+            if let key = keyToRevoke { Task { await revoke(key) } }
+            keyToRevoke = nil
+        }
         .mpConfirmDialog(isPresented: $forgetDeviceConfirmation, title: "Gỡ tài khoản khỏi thiết bị?", message: "Face ID sẽ bị tắt và tài khoản được đăng xuất trên iPhone này.", confirmTitle: "Gỡ tài khoản") {
             Task { await auth.forgetDevice() }
         }
@@ -2841,5 +2906,49 @@ struct AccountView: View {
             }
         }
         catch { self.error = "Không thể thu hồi API key." }
+    }
+}
+
+
+/// Wording and rows for the transaction, transfer and category confirmation cards.
+enum AssistantActionProposal {
+    struct Copy { let title: String; let subtitle: String; let confirmTitle: String; var destructive = false }
+    struct Row { let label: String; let value: String; var emphasized = false }
+
+    static func string(_ value: JSONValue?) -> String? {
+        if case .string(let text)? = value, !text.isEmpty { return text }
+        return nil
+    }
+
+    static func copy(for action: String) -> Copy {
+        switch action {
+        case "create_transaction": return Copy(title: "Giao dịch mới", subtitle: "Thêm vào sổ", confirmTitle: "Xác nhận thêm giao dịch")
+        case "update_transaction": return Copy(title: "Sửa giao dịch", subtitle: "Thay thế nội dung giao dịch", confirmTitle: "Xác nhận sửa giao dịch")
+        case "delete_transaction": return Copy(title: "Xóa giao dịch", subtitle: "Không thể hoàn tác", confirmTitle: "Xác nhận xóa giao dịch", destructive: true)
+        case "recategorize_transaction": return Copy(title: "Đổi danh mục", subtitle: "Giao dịch hiện có", confirmTitle: "Xác nhận đổi danh mục")
+        case "transfer_wallet": return Copy(title: "Chuyển tiền giữa ví", subtitle: "Hai ví đổi số dư", confirmTitle: "Xác nhận chuyển tiền")
+        case "create_category": return Copy(title: "Danh mục mới", subtitle: "Thêm danh mục", confirmTitle: "Xác nhận tạo danh mục")
+        case "update_category": return Copy(title: "Sửa danh mục", subtitle: "Cập nhật danh mục", confirmTitle: "Xác nhận sửa danh mục")
+        default: return Copy(title: "Đề xuất", subtitle: "Cần bạn xác nhận", confirmTitle: "Xác nhận")
+        }
+    }
+
+    static func rows(_ view: [String: JSONValue], masked: Bool) -> [Row] {
+        var rows: [Row] = []
+        if let name = string(view["name"]) { rows.append(Row(label: "Tên", value: name, emphasized: true)) }
+        if let kind = string(view["type"]) ?? string(view["kind"]) {
+            rows.append(Row(label: "Loại", value: kind == "income" ? "Thu" : (kind == "expense" ? "Chi" : kind)))
+        }
+        if case .number(let amount)? = view["amount"] {
+            rows.append(Row(label: "Số tiền", value: MPFormat.money(Int64(amount), masked: masked), emphasized: true))
+        }
+        if let when = string(view["occurred_at"]) { rows.append(Row(label: "Thời điểm", value: when)) }
+        if string(view["source_wallet_id"]) != nil { rows.append(Row(label: "Từ ví", value: "Ví nguồn đã chọn")) }
+        if string(view["destination_wallet_id"]) != nil { rows.append(Row(label: "Đến ví", value: "Ví đích đã chọn")) }
+        if string(view["wallet_id"]) != nil { rows.append(Row(label: "Ví", value: "Ví đã chọn")) }
+        if string(view["category_id"]) != nil { rows.append(Row(label: "Danh mục", value: "Danh mục đã chọn")) }
+        if let note = string(view["note"]) { rows.append(Row(label: "Ghi chú", value: note)) }
+        if string(view["transaction_id"]) != nil, rows.isEmpty { rows.append(Row(label: "Giao dịch", value: "Giao dịch đã chọn")) }
+        return rows
     }
 }

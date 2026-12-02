@@ -74,6 +74,27 @@ Bảng đầy đủ: [đối chiếu 1-1](2026-12-01-money-lover-parity-matrix.m
   trang xem giao dịch, tổng chi của một chuyến.
 - **Cặp chuyển tiền:** liên kết hai vế ngay trong chi tiết là điểm nên đối chiếu với màn chi tiết của MyPocket.
 
+## Phần khảo sát có thao tác — 2026-12-02 (Money Lover 8.96.0, iPhone thật)
+
+Chủ tài khoản cho phép thao tác. Đã tạo một sự kiện thử và một khoản chi 1.000 ₫ gắn vào đó, xem sổ, bật rồi
+tắt chế độ du lịch, **rồi xoá hết** (sự kiện, giao dịch; chế độ du lịch về tắt; danh sách sự kiện như cũ). Chỉ mở
+form "Đã trả lại" của một khoản nợ để xem rồi đóng, không lưu. Hai lần mở nhầm (Sổ nợ, Giao dịch định kì) chỉ để
+xem. Hộp hỏi mức hài lòng đã đóng bằng "Để sau". Không ghi số liệu thật hay ảnh chụp vào tài liệu.
+
+| # | Màn | Quan sát |
+| --- | --- | --- |
+| ML-D32 | Tài khoản → Sự kiện | Hai nhóm "Đang áp dụng" và "Đã kết thúc". Header: nút lọc ví (hiện "Tổng cộng") và nút thêm. Mỗi dòng: icon có huy hiệu ví, tên, nhãn "Đã kết thúc" (nếu có), "Đã chi" và tổng chi. Một sự kiện nằm ở nhóm đang áp dụng vẫn mang nhãn "Đã kết thúc": nhóm theo cờ hoàn tất, nhãn có lẽ theo ngày kết thúc (chưa kiểm). Tổng "Đã chi" quay về 0 sau khi xoá giao dịch |
+| ML-D33 | Sự kiện → thêm | Sheet "Thêm Sự Kiện": chọn icon (lưới biểu tượng, hai tab "Cơ bản" và "Đã tải xuống"), tên, ngày kết thúc (**không bắt buộc**), tiền tệ (mặc định VND), phạm vi ví (mặc định tất cả). **Lưu chỉ bật khi có icon và tên** |
+| ML-D34 | Sự kiện → một sự kiện | Icon, tên, phạm vi ví; "Đánh dấu hoàn tất"; "Sổ giao dịch"; "Xóa"; nút sửa ở góc. **"Đánh dấu hoàn tất" chạy ngay, không hỏi**, trở về danh sách, sự kiện sang nhóm đã kết thúc (cuối danh sách, icon xám); nhãn đổi thành "Đánh dấu chưa hoàn tất". "Xóa" hỏi "Bạn có muốn xóa sự kiện này?" |
+| ML-D35 | Sự kiện → Sổ giao dịch | Tiêu đề là tên sự kiện (tự viết hoa từng chữ). Dòng tóm tắt "N kết quả" kèm "Khoản chi" và tổng. Nhóm theo ngày: số ngày lớn, "Hôm nay" hoặc thứ, tháng, tổng ngày. Mỗi dòng: icon nhóm có huy hiệu ví, tên nhóm, số tiền đỏ. Rỗng: hình hộp và "Không có giao dịch". Bấm dòng mở chi tiết giao dịch |
+| ML-D36 | Form thêm giao dịch | Hàng gợi ý số tiền; **bấm một gợi ý điền thẳng vào ô số tiền**. Ví mặc định là ví dùng lần trước. Đóng form có dữ liệu chưa lưu **không hỏi**. "Thêm chi tiết" hiện: Với, Đặt vị trí, Chọn sự kiện, Đặt nhắc nhở, Thêm Hình Ảnh, và "Không tính vào báo cáo" là **công tắc**, không phải ô tick |
+| ML-D37 | Chọn sự kiện / Chọn nhóm | Chọn sự kiện: hai nhóm đang áp dụng và đã kết thúc (cả sự kiện đã kết thúc vẫn chọn được), dòng "Thêm sự kiện" cuối. Chọn nhóm: ba tab Khoản chi, Khoản thu, Vay/Nợ; dòng "Nhóm mới"; nhóm cha kèm nhóm con thụt vào; ô tìm kiếm cố định ở đáy; nút lọc ở góc |
+| ML-D38 | Chi tiết giao dịch | Thẻ trên: icon nhóm, số tiền lớn, ngày, ví. Thẻ riêng "Sự kiện" kèm tên. "Sao chép" và "Xóa giao dịch" (hỏi xác nhận kiểu bong bóng). Nút sửa ở góc |
+| ML-D39 | Chế độ du lịch | Sheet có nút đóng và dấu tick xác nhận. Công tắc "Bật Chế Độ Du Lịch"; khi bật mới hiện mục "Sự kiện" để chọn. Khi bật: dòng menu hiện icon sự kiện, nút "+" ở thanh tab có thêm hình máy bay, và **giao dịch mới có sẵn sự kiện mặc định** trong "Thêm chi tiết". Tắt thì mất hết các dấu hiệu đó |
+| ML-D40 | Sổ nợ | Hai khối: "Chưa được trả / Chưa được nhận" và "Đã trả / Đã nhận", mỗi khối có tổng; nhóm theo người, mỗi dòng ghi số giao dịch và tiền. Bấm người: từng khoản (Đi vay…) với nút "Trả". Form "Đã Trả Lại": người và "Cần thêm", số tiền **điền sẵn đủ số còn nợ**, ghi chú mặc định "Trả cho …", ngày; chỉ ghi khi bấm Lưu |
+| ML-D41 | Giao dịch định kì | Rỗng: câu giải thích (giao dịch sẽ tự thêm trong tương lai) và hình hộp |
+| ML-D42 | Chọn ví | Danh sách đơn giản có dấu tick ở ví đang chọn, không có "Chi tiết" hay "Sửa" như MyPocket |
+
 ## Chưa xem
 
 Xem mục 4 của [đối chiếu 1-1](2026-12-01-money-lover-parity-matrix.md), cùng các mục còn mở trong bảng "Remaining" của tài liệu 2026-10-16.

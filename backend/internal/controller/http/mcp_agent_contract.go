@@ -65,7 +65,7 @@ func mcpOperationClass(name, method string) string {
 	}
 	last := name[strings.LastIndex(name, ".")+1:]
 	switch last {
-	case "delete", "remove", "revoke", "logout", "reset", "bulk_delete", "archive", "reject", "cancel", "stop":
+	case "delete", "remove", "revoke", "logout", "reset", "bulk_delete", "archive", "unlink", "reject", "cancel", "stop":
 		return mcpClassDestroy
 	case "approve", "confirm", "decide", "activate", "deactivate", "read", "replace", "set_resolution":
 		return mcpClassUpdate

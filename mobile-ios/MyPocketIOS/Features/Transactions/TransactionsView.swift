@@ -467,6 +467,18 @@ final class TransactionsViewModel: ObservableObject {
     @Published var walletSelection: String {
         didSet { MPWalletScopePreference.store(walletSelection, ownerID: ownerID, defaults: preferences) }
     }
+    /// The wallet and month to open the report with; periods other than a custom range show this month.
+    func reportScope() -> ReportScopeRequest {
+        var month: String?
+        if periodSelection == "custom" {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: accountTimezone) ?? .current
+            let parts = calendar.dateComponents([.year, .month], from: customStart)
+            if let year = parts.year, let value = parts.month { month = String(format: "%04d-%02d", year, value) }
+        }
+        return ReportScopeRequest(month: month, walletID: walletSelection == "__all__" ? nil : walletSelection)
+    }
+
     @Published var periodSelection = LedgerPeriod.month.rawValue
     @Published var jarSelection = JarLedgerFilter.all
     @Published private(set) var jarSummary: JarMonthSummaryModel?
@@ -586,20 +598,43 @@ final class TransactionsViewModel: ObservableObject {
         }.sorted { $0.occurredAt > $1.occurredAt }
     }
 
+    /// Keyword search over category, note, "Với", place, amount (digits), wallet and jar, narrowed by
+    /// optional type and category filters. A filter alone (no keyword) lists the matching rows.
     static func search(
         _ transactions: [TransactionModel],
         query: String,
-        categories: [CategoryModel]
+        categories: [CategoryModel],
+        wallets: [WalletModel] = [],
+        type: String = "",
+        categoryID: String = ""
     ) -> [TransactionModel] {
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedQuery.isEmpty else { return [] }
+        guard !trimmedQuery.isEmpty || !type.isEmpty || !categoryID.isEmpty else { return [] }
         let categoryNames = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
+        let walletNames = Dictionary(uniqueKeysWithValues: wallets.map { ($0.id, $0.name) })
         let locale = Locale(identifier: "vi_VN")
+        let digits = trimmedQuery.filter(\.isNumber)
+
+        // Vietnamese "đ" is its own letter, not an accented "d", so fold it by hand.
+        func fold(_ text: String) -> String {
+            text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: locale).replacingOccurrences(of: "đ", with: "d")
+        }
+        let needle = fold(trimmedQuery)
+        func contains(_ text: String?) -> Bool {
+            guard let text, !text.isEmpty else { return false }
+            return fold(text).contains(needle)
+        }
 
         return transactions.filter { transaction in
-            let categoryName = transaction.categoryID.flatMap { categoryNames[$0] } ?? ""
-            return categoryName.range(of: trimmedQuery, options: [.caseInsensitive], locale: locale) != nil
-                || (transaction.note ?? "").range(of: trimmedQuery, options: [.caseInsensitive], locale: locale) != nil
+            if !type.isEmpty, transaction.type != type { return false }
+            if !categoryID.isEmpty, transaction.categoryID != categoryID { return false }
+            guard !trimmedQuery.isEmpty else { return true }
+            let categoryName = transaction.categoryID.flatMap { categoryNames[$0] }
+            if contains(categoryName) || contains(transaction.note) || contains(transaction.locationLabel)
+                || contains(walletNames[transaction.walletID]) || contains(transaction.jarName) { return true }
+            if (transaction.with ?? []).contains(where: { contains($0) }) { return true }
+            return !digits.isEmpty && digits.count == trimmedQuery.filter({ !$0.isWhitespace && $0 != "." && $0 != "," }).count
+                && String(transaction.amount).contains(digits)
         }
     }
 
@@ -928,6 +963,7 @@ struct TransactionsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let onAIEntry: (() -> Void)?
     let onOpenReports: (() -> Void)?
+    @Environment(\.reportScopeSetter) private var reportScopeSetter
     let onEditorDismissed: (() -> Void)?
     @State private var editorPresented = false
     @State private var transferPresented = false
@@ -972,9 +1008,12 @@ struct TransactionsView: View {
     @State private var selectionMode = false
     @State private var selectedIDs = Set<String>()
     @State private var periodPickerPresented = false
+    @State private var copyTarget: TransactionModel?
     @State private var bulkDeleteConfirmation = false
     @State private var searchPresented = false
     @State private var searchQuery = ""
+    @State private var searchType = ""
+    @State private var searchCategoryID = ""
 
     init(api: FinanceAPI, initialWalletID: String? = nil, ownerID: String? = nil, snapshotCache: FinancialSnapshotCache? = nil, addRequested: Binding<Bool> = .constant(false), searchRequested: Binding<Bool> = .constant(false), onAIEntry: (() -> Void)? = nil, onOpenReports: (() -> Void)? = nil, onEditorDismissed: (() -> Void)? = nil) {
         _searchRequested = searchRequested
@@ -990,9 +1029,13 @@ struct TransactionsView: View {
         let searchResults = TransactionsViewModel.search(
             model.filteredTransactions,
             query: searchQuery,
-            categories: model.categories
+            categories: model.categories,
+            wallets: model.shownWallets,
+            type: searchType,
+            categoryID: searchCategoryID
         )
-        let searchState = TransactionsPresentation.searchState(query: searchQuery, resultCount: searchResults.count)
+        let hasSearchFilter = !searchType.isEmpty || !searchCategoryID.isEmpty
+        let searchState = TransactionsPresentation.searchState(query: hasSearchFilter ? (searchQuery.isEmpty ? " x" : searchQuery) : searchQuery, resultCount: searchResults.count)
         Group {
             if let selectedWallet, selectedWallet.type == "goal" {
                 // Goal detail owns its own savings-ledger ScrollView and fixed
@@ -1044,13 +1087,15 @@ struct TransactionsView: View {
                             MPTextField(
                                 title: "Từ khóa",
                                 text: $searchQuery,
-                                placeholder: "Tên danh mục hoặc ghi chú",
+                                placeholder: "Danh mục, ghi chú, Với, địa điểm, số tiền, ví",
                                 accessibilityIdentifier: "transactions-search-field"
                             )
                             MPIconButton(systemName: "xmark", label: "Đóng tìm kiếm") {
                                 closeSearch()
                             }
                         }
+                        MPOptionSelector(title: "Loại", options: [MPSelectionOption(id: "", label: "Tất cả"), MPSelectionOption(id: "expense", label: "Chi"), MPSelectionOption(id: "income", label: "Thu"), MPSelectionOption(id: "adjustment", label: "Điều chỉnh")], selectionID: $searchType, emptyLabel: "Tất cả", accessibilityIdentifier: "transactions-search-type")
+                        MPOptionSelector(title: "Danh mục", options: [MPSelectionOption(id: "", label: "Tất cả")] + model.categories.filter { $0.isActive != false }.map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: $searchCategoryID, emptyLabel: "Tất cả", accessibilityIdentifier: "transactions-search-category")
                         MPText("Phạm vi: \(searchScopeLabel(selectedWallet: selectedWallet))", style: .secondary)
                             .accessibilityIdentifier("transactions-search-scope")
                     }
@@ -1136,7 +1181,10 @@ struct TransactionsView: View {
                         if let onOpenReports {
                             MPDivider()
                             MPGroupedRow {
-                                MPTextLinkButton("Xem báo cáo", action: onOpenReports)
+                                MPTextLinkButton("Xem báo cáo") {
+                                    reportScopeSetter?(model.reportScope())
+                                    onOpenReports()
+                                }
                                     .frame(maxWidth: .infinity)
                                     .accessibilityIdentifier("transactions-open-reports")
                             }
@@ -1249,20 +1297,23 @@ struct TransactionsView: View {
                 case .transfer:
                     TransferEditorView(api: modelAPI, wallets: model.shownWallets, timezone: model.accountTimezone, queuedMutation: queuedEditTarget,
                         onSaved: closeQueuedEditor, onCancel: closeQueuedEditor)
-                case .change:
+                case .change, .travel:
                     EmptyView()
                 }
             } else {
-            TransactionEditorView(api: modelAPI, wallets: model.shownWallets, categories: model.categories, timezone: model.accountTimezone, ownerID: model.accountOwnerID, transaction: editTarget, onSaved: {
+            TransactionEditorView(api: modelAPI, wallets: model.shownWallets, categories: model.categories, timezone: model.accountTimezone, ownerID: model.accountOwnerID, transaction: editTarget, copyOf: copyTarget, onSaved: {
                 editorPresented = false
                 editTarget = nil
+                copyTarget = nil
                 Task { await model.load() }
             }, onCancel: {
                 editorPresented = false
                 editTarget = nil
+                copyTarget = nil
             }, onAIEntry: {
                 editorPresented = false
                 editTarget = nil
+                copyTarget = nil
                 onAIEntry?()
             }, onSubmitUpdate: { id, input in
                 model.submitUpdate(id: id, input: input)
@@ -1325,6 +1376,8 @@ struct TransactionsView: View {
 
     private func closeSearch() {
         searchQuery = ""
+        searchType = ""
+        searchCategoryID = ""
         searchPresented = false
     }
 
@@ -1460,6 +1513,13 @@ struct TransactionsView: View {
                 selectedTransaction = transaction
             } label: { row }
                 .contextMenu {
+                    if transaction.transferID == nil, transaction.creditKind == nil, transaction.adjustmentDirection == nil {
+                        MPButton("Sao chép") {
+                            editTarget = nil
+                            copyTarget = transaction
+                            editorPresented = true
+                        }
+                    }
                     MPButton("Xóa giao dịch", style: .destructive) { deleteTarget = transaction }
                 }
                 .accessibilityIdentifier("transaction-row-\(transaction.id)")
@@ -1510,6 +1570,10 @@ struct TransactionEditorView: View {
     @State private var travelEvents: [TravelEventModel] = []
     @State private var travelEventID = ""
     @State private var travelEventsLoaded = false
+    @State private var addingTrip = false
+    @State private var newTripName = ""
+    @State private var tripError: String?
+    private static let newTripOption = "__new_trip__"
 
     @State private var isSaving = false
     @State private var errorMessage: String?
@@ -1562,7 +1626,7 @@ struct TransactionEditorView: View {
         else { onCancel() }
     }
 
-    init(api: FinanceAPI, wallets: [WalletModel], categories: [CategoryModel], timezone: String = TimeZone.current.identifier, ownerID: String? = nil, transaction: TransactionModel? = nil, queuedMutation: OutboxMutation? = nil, onSaved: @escaping () -> Void, onCancel: @escaping () -> Void, onAIEntry: (() -> Void)? = nil, onSubmitUpdate: ((String, TransactionInputModel) -> Void)? = nil) {
+    init(api: FinanceAPI, wallets: [WalletModel], categories: [CategoryModel], timezone: String = TimeZone.current.identifier, ownerID: String? = nil, transaction: TransactionModel? = nil, copyOf: TransactionModel? = nil, queuedMutation: OutboxMutation? = nil, onSaved: @escaping () -> Void, onCancel: @escaping () -> Void, onAIEntry: (() -> Void)? = nil, onSubmitUpdate: ((String, TransactionInputModel) -> Void)? = nil) {
         self.onSubmitUpdate = onSubmitUpdate
         self.api = api
         self.ownerID = ownerID
@@ -1572,7 +1636,11 @@ struct TransactionEditorView: View {
         self.transaction = transaction
         self.queuedMutation = queuedMutation
         let draft: TransactionInputModel?
-        if let queuedMutation, case .transaction(let input) = queuedMutation.payload { draft = input } else { draft = nil }
+        if let queuedMutation, case .transaction(let input) = queuedMutation.payload { draft = input }
+        else if let copyOf {
+            // "Sao chép": a new row prefilled from an existing one, dated now, with no reminder.
+            draft = TransactionInputModel(walletID: copyOf.walletID, categoryID: copyOf.categoryID, jarID: copyOf.jarID, type: copyOf.type, amount: copyOf.amount, occurredAt: MPFormat.instantString(Date()), note: copyOf.note, includedInReports: copyOf.includedInReports, travelEventID: nil, with: copyOf.with, locationLabel: copyOf.locationLabel)
+        } else { draft = nil }
         self.onSaved = onSaved
         self.onCancel = onCancel
         self.onAIEntry = onAIEntry
@@ -1700,13 +1768,31 @@ struct TransactionEditorView: View {
             await loadJarSummary()
             if queuedMutation != nil {
                 do {
-                    travelEvents = try await api.travelEvents(ownerID: ownerID)
+                    travelEvents = projectedTravelEvents(try await api.travelEvents(ownerID: ownerID))
                     travelEventsLoaded = true
                 } catch {
-                    /* keep the frozen value; retry remains local-first */
+                    // Offline: offer the last known trips plus those created on this device; the frozen
+                    // value stays and retry remains local-first.
+                    if let ownerID { travelEvents = projectedTravelEvents(await TravelEventContextCache.shared.events(ownerID: ownerID)) }
                 }
             }
         }
+        .onChange(of: travelEventID) { old, new in
+            guard new == Self.newTripOption else { return }
+            travelEventID = old
+            newTripName = ""
+            addingTrip = true
+        }
+        .alert("Thêm sự kiện", isPresented: $addingTrip) {
+            TextField("Tên sự kiện", text: $newTripName)
+            Button("Hủy", role: .cancel) {}
+            Button("Tạo") { Task { await createTripFromForm() } }
+        } message: {
+            Text("Sự kiện mới được gắn cho giao dịch này. Bạn có thể thêm ngày và biểu tượng sau trong Chế độ du lịch.")
+        }
+        .alert("Không tạo được sự kiện", isPresented: Binding(get: { tripError != nil }, set: { if !$0 { tripError = nil } })) {
+            Button("Đóng", role: .cancel) {}
+        } message: { Text(tripError ?? "") }
         .onChange(of: type) { _, _ in
             clearInvalidCategory()
             if !canUseJar { jarID = "" }
@@ -2006,13 +2092,42 @@ struct TransactionEditorView: View {
         }
     }
 
+    private func createTripFromForm() async {
+        let name = newTripName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let input = TravelEventInputModel(name: name, context: nil, startsOn: nil, endsOn: nil, walletID: nil, active: false)
+        do {
+            if let financialQueue, financialQueue.canQueueTravel {
+                // Saved on this device first; the transaction that uses it is sent after it.
+                let id = UUID().uuidString.lowercased()
+                _ = try await financialQueue.submit(.travel(TravelChange(kind: .create, eventID: id, input: input)), key: UUID())
+                travelEvents = projectedTravelEvents(travelEvents)
+                travelEventID = id
+            } else {
+                let created = try await api.createTravelEvent(input)
+                travelEvents.append(created)
+                travelEventsLoaded = true
+                travelEventID = created.id
+            }
+        } catch {
+            tripError = financialQueue?.canQueueTravel == true ? "Không lưu được sự kiện trên thiết bị. Hãy thử lại." : "Cần kết nối mạng để tạo sự kiện mới."
+        }
+    }
+
+    /// The server's trips with trip writes still waiting on this device applied on top.
+    private func projectedTravelEvents(_ base: [TravelEventModel]) -> [TravelEventModel] {
+        guard let financialQueue else { return base }
+        return TravelProjection(base: base, intents: financialQueue.overlay(since: 0), ownerID: financialQueue.boundOwnerID).events
+    }
+
     private var travelEventOptions: [MPSelectionOption] {
-        let applicable = travelEvents.filter { TravelEventSelectionPolicy.applies($0, walletID: walletID) }
+        let applicable = travelEvents.filter { TravelEventSelectionPolicy.applies($0, walletID: walletID) && (!$0.isCompleted || $0.id == travelEventID) }
         var options = [MPSelectionOption(id: "", label: "Không gắn chuyến")] + applicable.map { MPSelectionOption(id: $0.id, label: $0.name) }
         if !travelEventID.isEmpty && !options.contains(where: { $0.id == travelEventID }) {
             let label = travelEventsLoaded ? "Chuyến không áp dụng — hãy gỡ hoặc chọn lại" : "Chuyến hiện tại (đang kiểm tra)"
             options.append(MPSelectionOption(id: travelEventID, label: label))
         }
+        options.append(MPSelectionOption(id: Self.newTripOption, label: "+ Thêm sự kiện"))
         return options
     }
     private var selectedCategoryGlyph: String {
@@ -2204,9 +2319,9 @@ struct TransactionDetailView: View {
             }
             if TransactionDetailPolicy.canEditOrdinary(transaction, isCreditWallet: isCreditWallet) {
             } else if transaction.type == "adjustment" {
-                MPStatusMessage(text: "Điều chỉnh số dư không thể sửa hoặc xóa. Hãy ghi một điều chỉnh ngược để bù trừ.", tone: .info)
+                MPStatusMessage(text: "Điều chỉnh số dư không sửa được. Hãy xóa nó (số dư quay về như trước) hoặc ghi một điều chỉnh mới.", tone: .info)
             } else if isCreditWallet {
-                MPStatusMessage(text: "Bút toán tín dụng chỉ được sửa hoặc hoàn tác trong Sổ tín dụng.", tone: .info)
+                MPStatusMessage(text: "Bút toán tín dụng được xóa trong Sổ tín dụng (nhấn giữ dòng, chọn Xóa bút toán). Để sửa, hãy xóa rồi ghi lại.", tone: .info)
             } else {
                 MPStatusMessage(text: "Đây là cặp chuyển ví; sửa/xóa phải áp dụng cho cả hai giao dịch.", tone: .info)
             }
@@ -2216,6 +2331,9 @@ struct TransactionDetailView: View {
                     MPButton("Sửa giao dịch", style: .secondary, action: onEdit)
                     MPButton("Xóa giao dịch", style: .destructive, action: onDelete)
                 }
+            } else if transaction.type == "adjustment" {
+                MPButton("Xóa điều chỉnh", style: .destructive, action: onDelete)
+                    .accessibilityIdentifier("transaction-detail-delete-adjustment")
             } else if transaction.transferID != nil {
                 VStack(spacing: MPMetrics.rowSpacing) {
                     MPButton("Sửa cả cặp chuyển ví", style: .secondary, action: onEditTransfer)
@@ -2228,7 +2346,8 @@ struct TransactionDetailView: View {
         .task {
             guard TransactionDetailPolicy.canLinkTravel(transaction, isCreditWallet: isCreditWallet) else { return }
             do {
-                travelEvents = try await api.travelEvents(ownerID: ownerID)
+                let loaded = try await api.travelEvents(ownerID: ownerID)
+                travelEvents = financialQueue.map { TravelProjection(base: loaded, intents: $0.overlay(since: 0), ownerID: $0.boundOwnerID).events } ?? loaded
                 travelEventID = transaction.travelEventID ?? ""
             } catch { travelError = "Không thể tải chế độ du lịch." }
         }

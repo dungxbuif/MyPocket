@@ -10,14 +10,17 @@ struct MonthlyReportsView: View {
     @Environment(\.reportAssistantHandoff) private var onReportHandoff
     @State private var insiderRequest = UUID()
     @StateObject private var model = MonthlyReportsViewModel()
-    @State private var month = MPFormat.currentMonth
-    @State private var walletSelection = "__all__"
+    @State private var month: String
+    @State private var walletSelection: String
     @State private var selectedPoint: ReportPoint?
     @State private var drilldown: ReportTransactionScope?
+    @State private var showingSavings = false
     @State private var evidenceError: String?
     @State private var accountTimezone = TimeZone.current.identifier
 
-    init(api: FinanceAPI, onBack: @escaping () -> Void, masked: Bool, ownerID: String?, showsBack: Bool = true, onChatHandoff: @escaping (String) -> Void = { _ in }) {
+    init(api: FinanceAPI, onBack: @escaping () -> Void, masked: Bool, ownerID: String?, showsBack: Bool = true, initialScope: ReportScopeRequest? = nil, onChatHandoff: @escaping (String) -> Void = { _ in }) {
+        _month = State(initialValue: initialScope?.month ?? MPFormat.currentMonth)
+        _walletSelection = State(initialValue: initialScope?.walletID ?? "__all__")
         self.api = api; self.onBack = onBack; self.masked = masked; self.ownerID = ownerID
         self.showsBack = showsBack
         // The shell environment carries structured report handoffs for every entry route.
@@ -28,7 +31,9 @@ struct MonthlyReportsView: View {
 
     var body: some View {
         Group {
-            if let drilldown {
+            if showingSavings {
+                SavingsReportsView(api: api, ownerID: ownerID, masked: masked, onBack: { showingSavings = false }, month: month)
+            } else if let drilldown {
                 ReportTransactionsView(api: api, ownerID: ownerID, masked: masked, scope: drilldown, onBack: { self.drilldown = nil })
             } else {
                 ScrollView {
@@ -44,6 +49,8 @@ struct MonthlyReportsView: View {
                         MPSurfaceCard(style: .grouped) {
                             MPReportPeriodPicker(month: $month) { Task { await load() } }
                         }
+                        MPButton("Báo cáo tiết kiệm", style: .secondary) { showingSavings = true }
+                            .accessibilityIdentifier("reports-open-savings")
 
                         if let evidenceError { MPStatusMessage(text: evidenceError, tone: .info) }
                         if let report = model.report, report.month == month, report.walletID == walletID {

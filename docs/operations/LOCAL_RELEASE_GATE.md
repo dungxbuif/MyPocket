@@ -12,7 +12,7 @@ used by local preflight. The production route serves the Go API directly.
 (cd backend && go test ./... -count=1)
 docker build --platform linux/amd64 -f backend/Dockerfile -t mypocket-preflight/api .
 docker build --platform linux/amd64 -f app/Dockerfile -t mypocket-preflight/web .
-sh scripts/mypocket-smoke-images.sh mypocket-preflight/api mypocket-preflight/web 59
+sh scripts/mypocket-smoke-images.sh mypocket-preflight/api mypocket-preflight/web 61
 sh scripts/mypocket-promotion-contract.test.sh
 ```
 

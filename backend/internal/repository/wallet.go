@@ -1,6 +1,18 @@
 package repository
 
-import "github.com/mypocket/backend/internal/entity"
+import (
+	"fmt"
+
+	"github.com/mypocket/backend/internal/entity"
+)
+
+// WalletNotEmptyError is returned when a wallet still holds transactions. Deleting
+// it would erase them, so the owner must move or delete those rows first.
+type WalletNotEmptyError struct{ Transactions int64 }
+
+func (e WalletNotEmptyError) Error() string {
+	return fmt.Sprintf("wallet still has %d transactions", e.Transactions)
+}
 
 type WalletRepository interface {
 	List(ownerID string) ([]entity.Wallet, error)

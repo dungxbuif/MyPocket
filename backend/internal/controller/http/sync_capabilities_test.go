@@ -113,3 +113,27 @@ func TestSyncCapabilitiesAdvertisesTransactionDetails(t *testing.T) {
 		t.Fatalf("features=%v", envelope.Data.Features)
 	}
 }
+
+func TestSyncCapabilitiesAdvertisesTravelOfflineOnlyWithTravelRepository(t *testing.T) {
+	f := newOfflineHTTPFixture(t)
+	for _, withTravel := range []bool{false, true} {
+		handler := NewTransactionHandler(postgresrepo.NewTransactionPostgresRepository(f.db), postgresrepo.NewWalletPostgresRepository(f.db), postgresrepo.NewCategoryPostgresRepository(f.db))
+		if withTravel {
+			handler.Travel = postgresrepo.NewTravelPostgresRepository(f.db)
+		}
+		engine := gin.New()
+		engine.GET("/sync/capabilities", handler.SyncCapabilities)
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/sync/capabilities", nil))
+		var envelope struct {
+			Data SyncCapabilitiesResponse `json:"data"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+			t.Fatal(err)
+		}
+		advertised := slices.Contains(envelope.Data.Features, "travel_offline_v1") && slices.Contains(envelope.Data.Operations, "travel.create")
+		if advertised != withTravel {
+			t.Fatalf("withTravel=%v features=%v operations=%v", withTravel, envelope.Data.Features, envelope.Data.Operations)
+		}
+	}
+}

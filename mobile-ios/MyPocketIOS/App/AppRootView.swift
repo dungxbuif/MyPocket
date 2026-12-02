@@ -36,6 +36,11 @@ struct AppRootView: View {
             routeCoordinator.receive(route)
             activeRoute = routeCoordinator.consumeIfAuthenticated(auth.phase)
         }
+        .onReceive(PushNotificationCoordinator.shared.$tappedRoute.compactMap { $0 }) { route in
+            routeCoordinator.receive(route)
+            activeRoute = routeCoordinator.consumeIfAuthenticated(auth.phase)
+            PushNotificationCoordinator.shared.tappedRoute = nil
+        }
         .onChange(of: auth.phase) { previousPhase, phase in
             switch phase {
             case .authenticated:

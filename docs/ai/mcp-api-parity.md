@@ -68,7 +68,7 @@ are route classifications, not permission scopes:
   "authority": "same_owner_user_operations_no_scopes",
   "catalog_method": "tools/list",
   "schema_field": "inputSchema",
-  "tool_count": 130,
+  "tool_count": 135,
   "excluded_operations": [
     "POST /api/v1/login",
     "POST /api/v1/auth/refresh",

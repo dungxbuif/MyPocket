@@ -205,3 +205,224 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertTrue(published.isEmpty)
     }
 }
+
+// MARK: - Offline travel events
+
+private let travelInstant = Date(timeIntervalSince1970: 1_800_000_000)
+
+private func tripInput(_ name: String = "Đà Lạt", active: Bool = false) -> TravelEventInputModel {
+    TravelEventInputModel(name: name, context: nil, startsOn: "2026-12-01", endsOn: "2026-12-05", walletID: nil, active: active, iconKey: "car")
+}
+
+private func tripIntent(_ kind: TravelChange.Kind, _ id: String = "trip-1", input: TravelEventInputModel? = nil,
+                        state: OutboxState = .pending, at offset: TimeInterval = 0) -> OutboxMutation {
+    OutboxMutation(id: UUID(), accountID: "owner-a", idempotencyKey: UUID().uuidString,
+                   payload: .travel(TravelChange(kind: kind, eventID: id, input: input ?? (kind == .create || kind == .update ? tripInput() : nil))),
+                   createdAt: travelInstant.addingTimeInterval(offset), state: state)
+}
+
+private func serverTrip(_ id: String = "trip-1", active: Bool = false, completed: Bool = false) -> TravelEventModel {
+    TravelEventModel(id: id, name: "Server", context: nil, startsOn: nil, endsOn: nil, walletID: nil, active: active,
+                     createdAt: "2026-11-01T00:00:00Z", updatedAt: "2026-11-01T00:00:00Z", completedAt: completed ? "2026-11-02T00:00:00Z" : nil)
+}
+
+private func tripExpense(travel: String?, state: OutboxState = .pending, at offset: TimeInterval = 10) -> OutboxMutation {
+    OutboxMutation(id: UUID(), accountID: "owner-a", idempotencyKey: UUID().uuidString,
+                   payload: .transaction(TransactionInputModel(walletID: "w", categoryID: "c", jarID: nil, type: "expense", amount: 5000,
+                                                               occurredAt: "2026-12-02T03:00:00Z", note: nil, includedInReports: true, travelEventID: travel)),
+                   createdAt: travelInstant.addingTimeInterval(offset), state: state)
+}
+
+final class TravelOfflineProjectionTests: XCTestCase {
+    func testCreateAppearsImmediatelyAndMarksPending() {
+        let projection = TravelProjection(base: [], intents: [tripIntent(.create)], ownerID: "owner-a")
+        XCTAssertEqual(projection.events.map(\.name), ["Đà Lạt"])
+        XCTAssertEqual(projection.events.first?.iconKey, "car")
+        XCTAssertEqual(projection.pendingIDs, ["trip-1"])
+    }
+
+    func testCreateAlreadyOnServerIsNotDuplicated() {
+        let projection = TravelProjection(base: [serverTrip()], intents: [tripIntent(.create, state: .applied)], ownerID: "owner-a")
+        XCTAssertEqual(projection.events.count, 1)
+        XCTAssertEqual(projection.events.first?.name, "Server")
+        XCTAssertTrue(projection.pendingIDs.isEmpty)
+    }
+
+    func testEditToggleCompleteReopenAndDeleteApplyInOrder() {
+        let intents = [
+            tripIntent(.create, at: 0),
+            tripIntent(.update, input: tripInput("Phú Quốc"), at: 1),
+            tripIntent(.activate, at: 2),
+        ]
+        var projection = TravelProjection(base: [], intents: intents, ownerID: "owner-a")
+        XCTAssertEqual(projection.events.first?.name, "Phú Quốc")
+        XCTAssertEqual(projection.events.first?.active, true)
+        projection = TravelProjection(base: [], intents: intents + [tripIntent(.complete, at: 3)], ownerID: "owner-a")
+        XCTAssertEqual(projection.events.first?.isCompleted, true)
+        XCTAssertEqual(projection.events.first?.active, false, "completing switches the trip off")
+        projection = TravelProjection(base: [], intents: intents + [tripIntent(.complete, at: 3), tripIntent(.reopen, at: 4)], ownerID: "owner-a")
+        XCTAssertEqual(projection.events.first?.isCompleted, false)
+        projection = TravelProjection(base: [], intents: intents + [tripIntent(.delete, at: 3)], ownerID: "owner-a")
+        XCTAssertTrue(projection.events.isEmpty)
+    }
+
+    func testCompletedTripCannotBeSwitchedOnLocally() {
+        let projection = TravelProjection(base: [serverTrip(completed: true)], intents: [tripIntent(.activate)], ownerID: "owner-a")
+        XCTAssertEqual(projection.events.first?.active, false)
+    }
+
+    func testFailedAndOtherOwnersIntentsAreIgnored() {
+        var other = tripIntent(.create)
+        other = OutboxMutation(id: other.id, accountID: "owner-b", idempotencyKey: other.idempotencyKey, payload: other.payload, createdAt: other.createdAt, state: .pending)
+        let projection = TravelProjection(base: [], intents: [tripIntent(.create, state: .rejected), tripIntent(.create, "trip-2", state: .conflict), other], ownerID: "owner-a")
+        XCTAssertTrue(projection.events.isEmpty)
+    }
+
+    func testLocalOnlyListsTripsNotYetCreatedOnServer() {
+        XCTAssertEqual(TravelProjection.localOnly([tripIntent(.create), tripIntent(.create, "t2", state: .applied), tripIntent(.update)]), ["trip-1"])
+    }
+
+    func testDeletingATripUnlinksItsTransactionsInTheLedgerProjection() {
+        var row = TransactionModel(id: "tx", ownerID: "owner-a", walletID: "w", type: "expense", amount: 5000, occurredAt: "2026-12-01T00:00:00Z",
+                                   note: nil, includedInReports: true, createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z", version: 1)
+        row.travelEventID = "trip-1"
+        let projection = LedgerProjection(base: [row], intents: [tripIntent(.delete)], ownerID: "owner-a")
+        XCTAssertNil(projection.rows.first?.travelEventID)
+        XCTAssertEqual(projection.balanceDeltas["w"] ?? 0, 0)
+    }
+}
+
+final class TravelOfflineOrderingTests: XCTestCase {
+    func testTransactionWaitsWhenTheTripCreateFailed() {
+        let create = tripIntent(.create, state: .rejected), expense = tripExpense(travel: "trip-1"), unrelated = tripExpense(travel: nil)
+        let held = OutboxRules.heldIDs([create, expense, unrelated])
+        XCTAssertTrue(held.contains(expense.id))
+        XCTAssertFalse(held.contains(unrelated.id))
+        XCTAssertEqual(OutboxRules.dependents(of: create.id, in: [create, expense, unrelated]), [expense.id])
+    }
+
+    func testTransactionKeepsGoingWhenOnlyAnEditToTheTripFailed() {
+        let edit = tripIntent(.update, state: .conflict), expense = tripExpense(travel: "trip-1")
+        XCTAssertFalse(OutboxRules.heldIDs([edit, expense]).contains(expense.id))
+        XCTAssertTrue(OutboxRules.dependents(of: edit.id, in: [edit, expense]).isEmpty)
+    }
+
+    func testLaterTripWritesWaitBehindAFailedWriteToTheSameTrip() {
+        let create = tripIntent(.create, state: .rejected), activate = tripIntent(.activate)
+        XCTAssertEqual(OutboxRules.heldIDs([create, activate]), [activate.id])
+        XCTAssertEqual(OutboxRules.nextEligible([create, activate]), nil)
+    }
+
+    func testPayloadValidationCodableAndCapabilities() throws {
+        XCTAssertThrowsError(try OutboxPayload.travel(TravelChange(kind: .create, eventID: "t", input: tripInput(" "))).validateNewIntent())
+        XCTAssertThrowsError(try OutboxPayload.travel(TravelChange(kind: .create, eventID: "t", input: nil)).validateNewIntent())
+        XCTAssertThrowsError(try OutboxPayload.travel(TravelChange(kind: .delete, eventID: "")).validateNewIntent())
+        XCTAssertNoThrow(try OutboxPayload.travel(TravelChange(kind: .complete, eventID: "t")).validateNewIntent())
+        let payload = OutboxPayload.travel(TravelChange(kind: .update, eventID: "t", input: tripInput()))
+        let decoded = try JSONDecoder().decode(OutboxPayload.self, from: JSONEncoder().encode(payload))
+        XCTAssertEqual(try decoded.canonicalData(), try payload.canonicalData())
+        XCTAssertEqual(payload.operation, "travel.update")
+        XCTAssertFalse(payload.usesClientIDs)
+        XCTAssertTrue(OutboxPayload.travel(TravelChange(kind: .create, eventID: "t", input: tripInput())).usesClientIDs)
+
+        func capabilities(features: [String]?, operations: [String]) -> OfflineSyncCapabilitiesModel {
+            OfflineSyncCapabilitiesModel(contractVersion: 1, enabled: true, operations: operations, receiptMetadata: "/meta/mutation",
+                                         idempotencyKeyRequiredForOffline: true, legacyUnkeyedOnline: true, transactionCreateContext: "explicit_travel_v1",
+                                         clientIDs: true, versionedWrites: true, features: features)
+        }
+        let all = TravelChange.Kind.allCases.map(\.rawValue)
+        XCTAssertTrue(capabilities(features: ["travel_offline_v1"], operations: all).supports(operation: "travel.create"))
+        XCTAssertFalse(capabilities(features: [], operations: all).supports(operation: "travel.create"), "older servers must keep the online path")
+        XCTAssertFalse(capabilities(features: ["travel_offline_v1"], operations: ["transaction.create"]).supports(operation: "travel.delete"))
+    }
+}
+
+private actor TravelBoundary: OfflineSyncAPI {
+    private(set) var sent: [String] = []
+    var failures: [String: Error]
+    init(failures: [String: Error] = [:]) { self.failures = failures }
+    func syncCapabilities(ownerID: String?) async throws -> OfflineSyncCapabilitiesModel {
+        OfflineSyncCapabilitiesModel(contractVersion: 1, enabled: true,
+                                     operations: ["transaction.create", "transfer.create"] + TravelChange.Kind.allCases.map(\.rawValue),
+                                     receiptMetadata: "/meta/mutation", idempotencyKeyRequiredForOffline: true, legacyUnkeyedOnline: true,
+                                     transactionCreateContext: "explicit_travel_v1", clientIDs: true, versionedWrites: true, features: ["travel_offline_v1"])
+    }
+    func applyOutbox(_ mutation: OutboxMutation) async throws -> [String] {
+        let label: String
+        switch mutation.payload {
+        case .travel(let change): label = change.kind.rawValue + ":" + change.eventID
+        case .transaction(let input): label = "transaction:" + (input.travelEventID ?? "-")
+        default: label = "other"
+        }
+        sent.append(label)
+        if let failure = failures[label] { throw failure }
+        return ["server-" + mutation.id.uuidString]
+    }
+}
+
+final class TravelOfflineSyncTests: XCTestCase {
+    private struct Keys: OutboxKeyProviding {
+        func key(for namespace: String, createIfMissing: Bool) throws -> Data { Data(repeating: 0x41, count: 32) }
+    }
+    private func store() throws -> OutboxStore {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("travel-sync-" + UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        return try OutboxStore(directory: root, serverURL: URL(string: "https://fixture.test/api/v1")!, keys: Keys())
+    }
+    private func send(_ store: OutboxStore, _ payload: OutboxPayload) async throws {
+        _ = try await store.enqueue(accountID: "owner-a", payload: payload, key: UUID(), now: travelInstant)
+    }
+    private func drain(_ store: OutboxStore, _ api: TravelBoundary) async throws -> SyncDrainResult {
+        try await SyncEngine(store: store, api: api, owner: { "owner-a" }, now: { travelInstant }, jitter: { 0 })
+            .trigger(accountID: "owner-a", reason: .foreground)
+    }
+    private var expense: OutboxPayload {
+        .transaction(TransactionInputModel(walletID: "w", categoryID: "c", jarID: nil, type: "expense", amount: 5000,
+                                           occurredAt: "2026-12-02T03:00:00Z", note: nil, includedInReports: true, travelEventID: "trip-1", id: "row-1"))
+    }
+
+    func testTripCreatedOfflineIsSentBeforeTheTransactionThatUsesIt() async throws {
+        let store = try store(), api = TravelBoundary()
+        try await send(store, .travel(TravelChange(kind: .create, eventID: "trip-1", input: tripInput())))
+        try await send(store, .travel(TravelChange(kind: .activate, eventID: "trip-1")))
+        try await send(store, expense)
+        let result = try await drain(store, api)
+        let sent = await api.sent
+        XCTAssertEqual(result, .drained)
+        XCTAssertEqual(sent, ["travel.create:trip-1", "travel.activate:trip-1", "transaction:trip-1"])
+    }
+
+    func testTripDeletedElsewhereBecomesAConflictAndHoldsLaterWritesToIt() async throws {
+        let store = try store(), api = TravelBoundary(failures: ["travel.update:trip-1": TravelOutboxError.eventGone])
+        try await send(store, .travel(TravelChange(kind: .update, eventID: "trip-1", input: tripInput("Mới"))))
+        try await send(store, .travel(TravelChange(kind: .activate, eventID: "trip-1")))
+        try await send(store, .travel(TravelChange(kind: .create, eventID: "trip-2", input: tripInput("Khác"))))
+        _ = try await drain(store, api)
+        let rows = try await store.items(accountID: "owner-a")
+        XCTAssertEqual(rows[0].state, .conflict)
+        XCTAssertEqual(rows[0].lastErrorCode, "TRAVEL_GONE")
+        XCTAssertEqual(rows[1].state, .pending, "held behind the conflict, not sent against a missing trip")
+        XCTAssertEqual(rows[2].state, .applied, "unrelated trips still sync")
+        let sent = await api.sent
+        XCTAssertEqual(sent, ["travel.update:trip-1", "travel.create:trip-2"])
+    }
+
+    func testActivatingATripCompletedElsewhereIsAConflictNotARetry() async throws {
+        let store = try store()
+        let api = TravelBoundary(failures: ["travel.activate:trip-1": APIError.http(status: 409)])
+        try await send(store, .travel(TravelChange(kind: .activate, eventID: "trip-1")))
+        _ = try await drain(store, api)
+        let row = try await store.items(accountID: "owner-a").first
+        XCTAssertEqual(row?.state, .conflict)
+        XCTAssertEqual(row?.lastErrorCode, "HTTP_409")
+    }
+
+    func testFailedTripCreateStopsTheTransactionReferencingIt() async throws {
+        let store = try store(), api = TravelBoundary(failures: ["travel.create:trip-1": APIError.http(status: 400)])
+        try await send(store, .travel(TravelChange(kind: .create, eventID: "trip-1", input: tripInput())))
+        try await send(store, expense)
+        _ = try await drain(store, api)
+        let sent = await api.sent
+        XCTAssertEqual(sent, ["travel.create:trip-1"], "the expense must not be sent against a trip that was never created")
+    }
+}

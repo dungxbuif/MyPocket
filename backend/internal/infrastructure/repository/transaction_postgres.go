@@ -1014,3 +1014,39 @@ func (r *TransactionPostgresRepository) fillJarName(owner string, transaction *e
 	transaction.JarName = config.Name
 	return nil
 }
+
+func (r *TransactionPostgresRepository) DeleteCreditEntry(ownerID, creditWalletID, transactionID string) ([]string, error) {
+	ownerID, creditWalletID, transactionID = strings.TrimSpace(ownerID), strings.TrimSpace(creditWalletID), strings.TrimSpace(transactionID)
+	if ownerID == "" || creditWalletID == "" || transactionID == "" {
+		return nil, transactionrepo.ErrCreditInvalid
+	}
+	var deleted []string
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		var row entity.Transaction
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("owner_id = ? AND id = ? AND wallet_id = ? AND credit_kind IS NOT NULL", ownerID, transactionID, creditWalletID).
+			First(&row).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return transactionrepo.ErrCreditEntryNotFound
+			}
+			return err
+		}
+		query := tx.Where("owner_id = ? AND id = ?", ownerID, row.ID)
+		if row.CreditPaymentID != nil {
+			// Both legs of a payment share the payment id as their transfer id.
+			query = tx.Where("owner_id = ? AND (transfer_id = ? OR credit_payment_id = ?)", ownerID, *row.CreditPaymentID, *row.CreditPaymentID)
+		}
+		var rows []entity.Transaction
+		if err := query.Clauses(clause.Locking{Strength: "UPDATE"}).Find(&rows).Error; err != nil {
+			return err
+		}
+		for _, item := range rows {
+			deleted = append(deleted, item.ID)
+		}
+		return tx.Where("owner_id = ? AND id IN ?", ownerID, deleted).Delete(&entity.Transaction{}).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return deleted, nil
+}

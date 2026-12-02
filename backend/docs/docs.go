@@ -2617,6 +2617,50 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/credit/wallets/{wallet_id}/entries/{transaction_id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Credit entries are not edited in place: delete the entry and record it again.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Credit"
+                ],
+                "summary": "Delete a credit entry; a payment is deleted with both of its legs",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Credit wallet ID",
+                        "name": "wallet_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Credit entry or payment transaction ID",
+                        "name": "transaction_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/credit/wallets/{wallet_id}/payments": {
             "post": {
                 "security": [
@@ -4209,7 +4253,15 @@ const docTemplate = `{
                 "tags": [
                     "Obligations"
                 ],
-                "summary": "List active borrowing and lending obligations",
+                "summary": "List active borrowing and lending obligations, or the archived ones",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "true lists archived obligations (settled history) instead of the active ones",
+                        "name": "archived",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -4471,6 +4523,51 @@ const docTemplate = `{
                         "description": "Bad Request",
                         "schema": {
                             "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The transaction stays in the ledger; only the principal repaid on the obligation changes.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Obligations"
+                ],
+                "summary": "Remove the link between a repayment transaction and an obligation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Obligation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Transaction ID",
+                        "name": "transaction_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entity.Obligation"
                         }
                     },
                     "404": {
@@ -5848,6 +5945,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "description": "Travel event filter",
+                        "name": "travel_event_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "income, expense or adjustment",
                         "name": "type",
                         "in": "query"
@@ -6530,6 +6633,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "An optional \"id\" (UUID) lets an offline client choose the event id; repeating the same create returns 200 with the stored event, a different body for the same id returns 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6552,6 +6656,12 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entity.TravelEvent"
+                        }
+                    },
                     "201": {
                         "description": "Created",
                         "schema": {
@@ -6560,6 +6670,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/httpapi.Problem"
                         }
@@ -6694,6 +6810,45 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/travel/events/{id}/complete": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Travel"
+                ],
+                "summary": "Mark a travel event completed (stops auto-linking, deactivates it)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Travel event ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entity.TravelEvent"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/travel/events/{id}/deactivate": {
             "post": {
                 "security": [
@@ -6722,6 +6877,84 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/entity.TravelEvent"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/travel/events/{id}/reopen": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Travel"
+                ],
+                "summary": "Reopen a completed travel event",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Travel event ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entity.TravelEvent"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/travel/events/{id}/transactions": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Travel"
+                ],
+                "summary": "Trip detail: totals and the transactions linked to one event",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Travel event ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/repository.TravelLedger"
                         }
                     },
                     "404": {
@@ -6839,10 +7072,11 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "Refused with 409 WALLET_NOT_EMPTY while the wallet still has transactions.",
                 "tags": [
                     "Wallets"
                 ],
-                "summary": "Permanently delete a wallet",
+                "summary": "Permanently delete an empty wallet",
                 "parameters": [
                     {
                         "type": "string",
@@ -6864,6 +7098,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.Problem"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/httpapi.Problem"
                         }
@@ -9065,6 +9305,9 @@ const docTemplate = `{
                 "active": {
                     "type": "boolean"
                 },
+                "completed_at": {
+                    "type": "string"
+                },
                 "context": {
                     "type": "string"
                 },
@@ -9073,6 +9316,9 @@ const docTemplate = `{
                 },
                 "ends_on": {
                     "$ref": "#/definitions/entity.CalendarDate"
+                },
+                "icon_key": {
+                    "type": "string"
                 },
                 "id": {
                     "type": "string"
@@ -9083,8 +9329,15 @@ const docTemplate = `{
                 "owner_id": {
                     "type": "string"
                 },
+                "spent_total": {
+                    "description": "Aggregates are filled by the list/find queries; they are not columns.",
+                    "type": "integer"
+                },
                 "starts_on": {
                     "$ref": "#/definitions/entity.CalendarDate"
+                },
+                "transaction_count": {
+                    "type": "integer"
                 },
                 "updated_at": {
                     "type": "string"
@@ -10453,6 +10706,14 @@ const docTemplate = `{
                 "ends_on": {
                     "type": "string"
                 },
+                "icon_key": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "id": {
+                    "description": "ID lets an offline client choose the event id so later queued writes can refer to it.",
+                    "type": "string"
+                },
                 "name": {
                     "type": "string"
                 },
@@ -10534,6 +10795,26 @@ const docTemplate = `{
                 },
                 "revision_id": {
                     "type": "string"
+                }
+            }
+        },
+        "repository.TravelLedger": {
+            "type": "object",
+            "properties": {
+                "event": {
+                    "$ref": "#/definitions/entity.TravelEvent"
+                },
+                "expense_total": {
+                    "type": "integer"
+                },
+                "income_total": {
+                    "type": "integer"
+                },
+                "transactions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/entity.Transaction"
+                    }
                 }
             }
         },

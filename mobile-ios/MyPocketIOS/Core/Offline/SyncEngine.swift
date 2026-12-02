@@ -161,6 +161,7 @@ enum SyncPolicy {
             return .rejected(errorCode: "HTTP_\(max(0, status))")
         }
         if error is OutboxAcknowledgementError { return retry("ACK_UNVERIFIED") }
+        if error is TravelOutboxError { return .conflict(errorCode: "TRAVEL_GONE") }
         guard let api = error as? APIError else { return .rejected(errorCode: "CLIENT_FAILURE") }
         switch api {
         case .transport: return retry("NETWORK_UNAVAILABLE")

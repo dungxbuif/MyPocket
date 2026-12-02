@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 struct SecondaryEditorDraftSession: Equatable {
     private(set) var itemID: String?
@@ -1842,7 +1843,13 @@ struct TravelView: View {
     let snapshotCache: FinancialSnapshotCache?
     let onBack: () -> Void
     @Environment(\.mpFinancialValuesMasked) private var masked
-    @State private var events: [TravelEventModel] = []
+    @Environment(\.mpFinancialQueue) private var queue
+    /// Last server read; unconfirmed trip writes from the queue are applied on top (`events`).
+    @State private var serverEvents: [TravelEventModel] = []
+    @State private var overlay: [OutboxMutation] = []
+    @State private var baseSequence = 0
+    @State private var draftID = UUID().uuidString.lowercased()
+    @State private var draftKey = UUID()
     @State private var wallets: [WalletModel] = []
     @State private var error: String?
     @State private var saving = false
@@ -1855,13 +1862,28 @@ struct TravelView: View {
     @State private var endsOn = ""
     @State private var walletScopeID = TravelWalletScope.all
     @State private var accountTimezone = TimeZone.current.identifier
+    @State private var detailEvent: TravelEventModel?
+    @State private var iconKey = ""
+
+    private var projection: TravelProjection { TravelProjection(base: serverEvents, intents: overlay, ownerID: ownerID) }
+    private var events: [TravelEventModel] { projection.events }
+    /// Non-nil when this server can replay trip writes, so they may be saved while offline.
+    private var offlineQueue: FinancialMutationQueue? { queue?.canQueueTravel == true ? queue : nil }
 
     var body: some View {
         Group {
-            if adding { editorContent } else { listContent }
+            if adding { editorContent }
+            else if let detailEvent {
+                let live = events.first(where: { $0.id == detailEvent.id }) ?? detailEvent
+                TravelLedgerView(api: api, event: live, wallets: wallets, timezone: accountTimezone, localOnly: TravelProjection.localOnly(overlay).contains(live.id),
+                                 onBack: { self.detailEvent = nil; Task { await load() } }, onEdit: { beginEditing($0) }, onDelete: { deleteTarget = $0 },
+                                 onToggleCompleted: { await toggleCompleted($0) })
+            } else { listContent }
         }
         .background(MPColor.canvas.ignoresSafeArea())
         .task { await load() }
+        .onReceive(queue?.overlayChanges ?? Empty<Void, Never>().eraseToAnyPublisher()) { _ in followQueue() }
+        .onReceive(queue?.$revision.dropFirst().eraseToAnyPublisher() ?? Empty<Int, Never>().eraseToAnyPublisher()) { _ in Task { await load() } }
         .mpConfirmDialog(isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }), title: "Xóa chuyến đi?", message: "Giao dịch vẫn được giữ nguyên; chỉ gỡ liên kết chuyến.", confirmTitle: "Xóa") {
             if let target = deleteTarget { Task { await remove(target) } }
             deleteTarget = nil
@@ -1885,6 +1907,8 @@ struct TravelView: View {
                     }
                     MPText("Gắn giao dịch thu/chi vào một chuyến để xem bối cảnh. Chuyến không phải là ví và không đổi số dư.", style: .secondary)
                     let activeCount = TravelEventSelectionPolicy.active(events).count
+                    Toggle("Bật chế độ du lịch", isOn: Binding(get: { activeCount > 0 }, set: { on in Task { await setTravelMode(on) } }))
+                        .accessibilityIdentifier("travel-mode-switch")
                     if activeCount > 0 {
                         MPText("Đang bật \(activeCount) chuyến. Giao dịch mới chỉ tự gắn khi đúng một chuyến phù hợp với ví.", style: .secondary)
                     } else {
@@ -1892,10 +1916,14 @@ struct TravelView: View {
                     }
                 }
             }
+            if let queue, overlay.contains(where: { if case .travel = $0.payload { true } else { false } }) {
+                MPFinancialQueueStatus(queue: queue)
+            }
             if let error { MPErrorView(title: "Không tải được chế độ du lịch", detail: error) { Task { await load() } } }
             if events.isEmpty { MPEmptyView(title: "Chưa có chuyến đi", detail: "Tạo một sự kiện để gắn giao dịch du lịch.") }
             let activeEvents = TravelEventSelectionPolicy.active(events)
             let endedEvents = TravelEventSelectionPolicy.ended(events)
+            let completedEvents = TravelEventSelectionPolicy.completed(events)
             if !activeEvents.isEmpty {
                 MPText("ĐANG ÁP DỤNG", style: .secondary).accessibilityAddTraits(.isHeader)
                 eventList(activeEvents)
@@ -1903,6 +1931,10 @@ struct TravelView: View {
             if !endedEvents.isEmpty {
                 MPText("ĐÃ KẾT THÚC", style: .secondary).accessibilityAddTraits(.isHeader)
                 eventList(endedEvents)
+            }
+            if !completedEvents.isEmpty {
+                MPText("ĐÃ HOÀN TẤT", style: .secondary).accessibilityAddTraits(.isHeader)
+                eventList(completedEvents)
             }
 
         }.padding(MPMetrics.pagePadding) }
@@ -1914,6 +1946,8 @@ struct TravelView: View {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, event in
                     if index > 0 { MPInsetDivider() }
                     MPGroupedRow { travelRow(event) }
+                        .contentShape(Rectangle())
+                        .onTapGesture { detailEvent = event }
                 }
             }
         }
@@ -1923,7 +1957,7 @@ struct TravelView: View {
     private func travelRow(_ event: TravelEventModel) -> some View {
         HStack(alignment: .top, spacing: MPMetrics.sectionSpacing) {
             MPTransactionGlyph(
-                systemName: event.active ? "airplane" : "mappin.and.ellipse",
+                systemName: event.glyph,
                 tone: event.active ? "categoryIncome" : "categoryNeutral",
                 size: 32
             )
@@ -1931,8 +1965,12 @@ struct TravelView: View {
                 HStack(alignment: .firstTextBaseline, spacing: MPMetrics.rowSpacing) {
                     MPText(event.name, style: .emphasis).lineLimit(2)
                     MPStatusBadge(text: event.active ? "Đang bật" : "Đã tắt", tone: event.active ? .success : .muted)
+                    if projection.pendingIDs.contains(event.id) { MPStatusBadge(text: "Chờ đồng bộ", tone: .muted) }
                 }
                 MPText(eventDateLabel(event), style: .secondary)
+                if let count = event.transactionCount {
+                    MPText(count == 0 ? "Chưa có giao dịch" : "Đã chi \(MPFormat.money(event.spentTotal ?? 0, masked: masked)) · \(count) giao dịch", style: .secondary)
+                }
                 MPText(event.walletID.map { walletID in wallets.first(where: { $0.id == walletID })?.name ?? "Ví riêng" } ?? "Tất cả ví", style: .secondary)
                 if let context = event.context?.trimmingCharacters(in: .whitespacesAndNewlines), !context.isEmpty {
                     MPText(context, style: .secondary).lineLimit(1)
@@ -1940,8 +1978,10 @@ struct TravelView: View {
             }
             Spacer(minLength: MPMetrics.rowSpacing)
             VStack(alignment: .trailing, spacing: MPMetrics.rowSpacing) {
-                MPButton(event.active ? "Tắt" : "Bật", style: event.active ? .destructive : .secondary, fullWidth: false) { Task { await toggle(event) } }
-                    .accessibilityIdentifier("travel-toggle-\(event.id)")
+                if !event.isCompleted {
+                    MPButton(event.active ? "Tắt" : "Bật", style: event.active ? .destructive : .secondary, fullWidth: false) { Task { await toggle(event) } }
+                        .accessibilityIdentifier("travel-toggle-\(event.id)")
+                }
                 HStack(spacing: MPMetrics.rowSpacing) {
                     MPButton("Sửa", style: .plain, fullWidth: false) { beginEditing(event) }
                         .accessibilityIdentifier("travel-edit-\(event.id)")
@@ -1964,6 +2004,7 @@ struct TravelView: View {
             MPText("Chỉ giao dịch thu/chi tạo mới mới tự nhận chuyến đang bật. Giao dịch định kỳ, chuyển ví và điều chỉnh số dư không tự gắn.", style: .secondary)
             MPTextField(title: "Tên", text: $name)
             MPTextEditor(title: "Mô tả", text: $context)
+            MPOptionSelector(title: "Biểu tượng", options: TravelIcon.options.map { MPSelectionOption(id: $0.key, label: $0.label) }, selectionID: $iconKey, emptyLabel: "Mặc định", iconName: TravelIcon.symbol(for: iconKey, fallback: "airplane"), accessibilityIdentifier: "travel-icon")
             MPWalletField(title: "Phạm vi ví", wallets: wallets, selectionID: $walletScopeID, allOption: MPSelectionOption(id: TravelWalletScope.all, label: "Tất cả ví"), emptyLabel: "Tất cả ví")
             MPOptionalDateField(title: "Ngày bắt đầu", value: $startsOn, timeZone: accountTimezone, accessibilityIdentifier: "travel-start")
             MPOptionalDateField(title: "Ngày kết thúc", value: $endsOn, timeZone: accountTimezone, accessibilityIdentifier: "travel-end")
@@ -1973,22 +2014,41 @@ struct TravelView: View {
         }
     }
 
+    private func followQueue() { overlay = queue?.overlay(since: baseSequence) ?? [] }
+
+    /// Queues a trip write when the server can replay it, otherwise sends it online as before.
+    private func submit(_ change: TravelChange, key: UUID = UUID(), online: () async throws -> Void) async throws {
+        if let offlineQueue {
+            _ = try await offlineQueue.submit(.travel(change), key: key)
+            followQueue()
+        } else {
+            try await online()
+        }
+    }
+
     private func load() async {
-        if events.isEmpty { await APIClient.paintFromDevice { try await fetch() } }
+        if serverEvents.isEmpty { await APIClient.paintFromDevice { try await fetch() } }
         do { try await fetch(); self.error = nil }
         catch { self.error = "Không thể tải sự kiện du lịch." }
     }
 
     private func fetch() async throws {
+            let started = queue?.ackSequence ?? 0
             async let eventList = api.travelEvents(ownerID: ownerID)
             async let walletList = api.wallets()
             async let profile = api.profile()
-            events = try await eventList
+            let fresh = try await eventList
             wallets = (try? await walletList) ?? []
             if let owner = try? await profile { accountTimezone = owner.timezone }
+            // A read that raced a confirmed write could count it twice; keep the older base then.
+            if queue?.acceptsRead(startedAt: started) ?? true {
+                serverEvents = fresh
+                baseSequence = started
+            }
+            followQueue()
             if let ownerID {
                 await TravelEventContextCache.shared.store(ownerID: ownerID, events: events)
-                if !APIClient.readsDeviceOnly { await persistTravelEvents(events) }
+                if !APIClient.readsDeviceOnly { await persistTravelEvents(fresh) }
             }
     }
     private func persistTravelEvents(_ events: [TravelEventModel]) async {
@@ -1996,19 +2056,54 @@ struct TravelView: View {
         try? await snapshotCache.mergeTravelEvents(ownerID: ownerID, events: events, timezone: accountTimezone)
     }
     private func toggle(_ event: TravelEventModel) async {
-        let previous = events
-        if let index = events.firstIndex(where: { $0.id == event.id }) { events[index].active = !event.active }
-        do { _ = try await api.setTravelEventActive(id: event.id, active: !event.active); await load() }
-        catch { events = previous; self.error = "Không thể cập nhật chế độ du lịch." }
+        let target = !event.active
+        do {
+            try await submit(TravelChange(kind: target ? .activate : .deactivate, eventID: event.id)) {
+                _ = try await api.setTravelEventActive(id: event.id, active: target); await load()
+            }
+            await cacheProjection()
+        } catch { self.error = "Không thể cập nhật chế độ du lịch." }
     }
-    private func resetEditor() { name = ""; context = ""; startsOn = ""; endsOn = ""; walletScopeID = TravelWalletScope.all }
+    private func cacheProjection() async {
+        if let ownerID { await TravelEventContextCache.shared.store(ownerID: ownerID, events: events) }
+    }
+    private func toggleCompleted(_ event: TravelEventModel) async {
+        let target = !event.isCompleted
+        do {
+            try await submit(TravelChange(kind: target ? .complete : .reopen, eventID: event.id)) {
+                _ = try await api.setTravelEventCompleted(id: event.id, completed: target); await load()
+            }
+            await cacheProjection()
+            error = nil
+        } catch { self.error = "Không thể cập nhật trạng thái chuyến." }
+    }
+    /// Off stops every active trip from auto-linking. On needs one unambiguous trip to switch on.
+    private func setTravelMode(_ on: Bool) async {
+        do {
+            if on {
+                let open = events.filter { !$0.isCompleted }
+                guard open.count == 1, let only = open.first else {
+                    error = open.isEmpty ? "Hãy tạo một chuyến đi trước khi bật chế độ du lịch." : "Có nhiều chuyến đi: hãy bật chuyến bạn muốn ở danh sách bên dưới."
+                    return
+                }
+                try await submit(TravelChange(kind: .activate, eventID: only.id)) { _ = try await api.setTravelEventActive(id: only.id, active: true) }
+            } else {
+                for event in TravelEventSelectionPolicy.active(events) {
+                    try await submit(TravelChange(kind: .deactivate, eventID: event.id)) { _ = try await api.setTravelEventActive(id: event.id, active: false) }
+                }
+            }
+            error = nil
+            if offlineQueue == nil { await load() } else { await cacheProjection() }
+        } catch { self.error = "Không thể cập nhật chế độ du lịch. Cần kết nối mạng." }
+    }
+    private func resetEditor() { draftID = UUID().uuidString.lowercased(); draftKey = UUID(); iconKey = ""; name = ""; context = ""; startsOn = ""; endsOn = ""; walletScopeID = TravelWalletScope.all }
     private func beginEditing(_ event: TravelEventModel) {
         if editTarget?.id == event.id {
             editTarget = event
             adding = true
             return
         }
-        editTarget = event; name = event.name; context = event.context ?? ""; startsOn = event.startsOn ?? ""; endsOn = event.endsOn ?? ""; walletScopeID = event.walletID ?? TravelWalletScope.all; adding = true
+        editTarget = event; iconKey = event.iconKey ?? ""; name = event.name; context = event.context ?? ""; startsOn = event.startsOn ?? ""; endsOn = event.endsOn ?? ""; walletScopeID = event.walletID ?? TravelWalletScope.all; adding = true
     }
     private func eventDateLabel(_ event: TravelEventModel) -> String {
         switch (event.startsOn, event.endsOn) {
@@ -2032,30 +2127,135 @@ struct TravelView: View {
             startsOn: startsOn.isEmpty ? nil : startsOn,
             endsOn: endsOn.isEmpty ? nil : endsOn,
             walletID: walletScopeID == TravelWalletScope.all ? nil : walletScopeID,
-            active: editTarget?.active ?? false
+            active: editTarget?.active ?? false,
+            iconKey: iconKey.isEmpty ? nil : iconKey
         )
         let targetID = editTarget?.id
         saving = true
         defer { saving = false }
         do {
             if let targetID {
-                _ = try await api.updateTravelEvent(id: targetID, input: input)
+                try await submit(TravelChange(kind: .update, eventID: targetID, input: input), key: draftKey) {
+                    _ = try await api.updateTravelEvent(id: targetID, input: input)
+                }
             } else {
-                _ = try await api.createTravelEvent(input)
+                let id = draftID
+                try await submit(TravelChange(kind: .create, eventID: id, input: input), key: draftKey) {
+                    _ = try await api.createTravelEvent(input)
+                }
             }
             resetEditor()
             editTarget = nil
             adding = false
-            await load()
+            if offlineQueue == nil { await load() } else { await cacheProjection() }
         } catch {
-            self.error = "Không thể lưu chuyến đi."
+            draftID = UUID().uuidString.lowercased(); draftKey = UUID()
+            self.error = offlineQueue == nil ? "Không thể lưu chuyến đi. Cần kết nối mạng." : "Không thể lưu chuyến đi trên thiết bị. Hãy thử lại."
         }
     }
     private func remove(_ event: TravelEventModel) async {
-        let previous = events
-        events.removeAll { $0.id == event.id }
-        do { try await api.deleteTravelEvent(id: event.id); await load() }
-        catch { events = previous; self.error = "Không thể xóa chuyến đi." }
+        detailEvent = nil
+        do {
+            try await submit(TravelChange(kind: .delete, eventID: event.id)) { try await api.deleteTravelEvent(id: event.id); await load() }
+            await cacheProjection()
+        } catch { self.error = "Không thể xóa chuyến đi. Cần kết nối mạng." }
+    }
+}
+
+/// Trip detail: totals, the ledger of linked transactions grouped by day, and trip actions.
+struct TravelLedgerView: View {
+    let api: FinanceAPI
+    let event: TravelEventModel
+    let wallets: [WalletModel]
+    let timezone: String
+    /// The trip was created on this device and has not reached the server, so it has no ledger yet.
+    var localOnly = false
+    let onBack: () -> Void
+    let onEdit: (TravelEventModel) -> Void
+    let onDelete: (TravelEventModel) -> Void
+    /// Completes or reopens the trip (queued when offline); the screen reloads its ledger afterwards.
+    let onToggleCompleted: (TravelEventModel) async -> Void
+    @Environment(\.mpFinancialValuesMasked) private var masked
+    @State private var ledger: TravelLedgerModel?
+    @State private var categories: [CategoryModel] = []
+    @State private var error: String?
+    @State private var busy = false
+
+    /// The list's view of the trip, which already includes writes still waiting to sync.
+    private var current: TravelEventModel { event }
+
+    var body: some View {
+        ScrollView { VStack(alignment: .leading, spacing: MPMetrics.sectionSpacing) {
+            MPScreenHeader(title: current.name, leading: { MPIconButton(systemName: "chevron.left", label: "Quay lại", action: onBack) }, trailing: { EmptyView() })
+            MPSurfaceCard(style: .reference) {
+                VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
+                    MPText(current.isCompleted ? "Đã hoàn tất" : (current.active ? "Đang bật" : "Đã tắt"), style: .secondary)
+                    if localOnly { MPText("Chuyến tạo trên máy này, chưa đồng bộ. Giao dịch gắn chuyến sẽ hiện ở đây sau khi đồng bộ.", style: .secondary) }
+                    if let ledger {
+                        MPText("Đã chi \(MPFormat.money(ledger.expenseTotal, masked: masked))", style: .title)
+                        MPText("Thu \(MPFormat.money(ledger.incomeTotal, masked: masked)) · \(ledger.transactions.count) giao dịch", style: .secondary)
+                    }
+                    HStack {
+                        MPButton(current.isCompleted ? "Mở lại" : "Đánh dấu hoàn tất", style: .secondary, fullWidth: false) { Task { await toggleCompleted() } }
+                            .accessibilityIdentifier("travel-complete")
+                        MPButton("Sửa", style: .plain, fullWidth: false) { onEdit(current) }
+                        MPButton("Xóa", style: .plain, fullWidth: false) { onDelete(current) }
+                    }
+                }
+            }
+            if let error { MPErrorView(title: "Không tải được sổ giao dịch", detail: error) { Task { await load() } } }
+            if let ledger {
+                if ledger.transactions.isEmpty {
+                    MPEmptyView(title: "Chưa có giao dịch", detail: "Giao dịch gắn với chuyến này sẽ hiện ở đây.")
+                } else {
+                    ForEach(days(ledger.transactions), id: \.day) { group in
+                        MPText(group.day, style: .secondary).accessibilityAddTraits(.isHeader)
+                        MPSurfaceCard(style: .reference) {
+                            VStack(spacing: MPMetrics.rowSpacing) {
+                                ForEach(Array(group.rows.enumerated()), id: \.element.id) { index, row in
+                                    if index > 0 { MPInsetDivider() }
+                                    MPTransactionRow(transaction: row, category: categories.first { $0.id == row.categoryID }, timeZone: TimeZone(identifier: timezone) ?? .current, masked: masked)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }.padding(MPMetrics.pagePadding) }
+        .background(MPColor.canvas.ignoresSafeArea())
+        .accessibilityIdentifier("travel-ledger")
+        .task { await load() }
+        .onChange(of: localOnly) { _, _ in Task { await load() } }
+    }
+
+    private func days(_ rows: [TransactionModel]) -> [(day: String, rows: [TransactionModel])] {
+        var order: [String] = []
+        var buckets: [String: [TransactionModel]] = [:]
+        for row in rows {
+            let key = String(row.occurredAt.prefix(10))
+            if buckets[key] == nil { order.append(key) }
+            buckets[key, default: []].append(row)
+        }
+        return order.map { (day: $0, rows: buckets[$0] ?? []) }
+    }
+
+    private func load() async {
+        guard !localOnly else { ledger = nil; error = nil; return }
+        do {
+            async let result = api.travelLedger(id: event.id)
+            async let cats = api.categories()
+            ledger = try await result
+            categories = (try? await cats) ?? []
+            error = nil
+        } catch { self.error = "Không thể tải sổ giao dịch của chuyến." }
+    }
+
+    private func toggleCompleted() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        await onToggleCompleted(current)
+        if !localOnly { await load() }
     }
 }
 
@@ -2122,6 +2322,19 @@ struct ObligationsView: View {
     @State private var accountTimezone = TimeZone.current.identifier
     @State private var saveBlockedByConflict = false
     @State private var loadGeneration = 0
+    @State private var showArchived = false
+    @State private var archivedRows: [ObligationModel] = []
+    @State private var unlinkTarget: (obligation: ObligationModel, transaction: TransactionModel)?
+    @State private var payTarget: ObligationModel?
+    @State private var payAmount = ""
+    @State private var payWalletID = ""
+    @State private var payCategoryID = ""
+    @State private var payDate = Date()
+    @State private var payNote = ""
+    @State private var payWallets: [WalletModel] = []
+    @State private var payCategories: [CategoryModel] = []
+    @State private var paying = false
+    @State private var payError: String?
 
     var body: some View {
         Group {
@@ -2167,6 +2380,109 @@ struct ObligationsView: View {
         } footer: {
             MPButton("Gắn giao dịch", isLoading: linking, isDisabled: selectedTransactionID.isEmpty) { Task { await linkRepayment() } }
         }
+        .mpConfirmDialog(
+            isPresented: Binding(get: { unlinkTarget != nil }, set: { if !$0 && !saving { unlinkTarget = nil } }),
+            title: "Gỡ liên kết trả gốc?",
+            message: "Giao dịch vẫn nằm trong sổ; chỉ số tiền còn nợ của khoản này tăng lại.",
+            confirmTitle: "Gỡ liên kết"
+        ) {
+            if let target = unlinkTarget { Task { await unlink(target.obligation, target.transaction) } }
+        }
+        .mpFormBottomSheet(
+            isPresented: Binding(get: { payTarget != nil }, set: { if !$0 && !paying { payTarget = nil } }),
+            title: payTarget?.direction == "lent" ? "Ghi khoản được trả" : "Ghi trả nợ",
+            accessibilityIdentifier: "obligation-pay-editor",
+            isDismissDisabled: paying,
+            onClose: { if !paying { payTarget = nil } }
+        ) {
+            if let payTarget {
+                MPText("\(payTarget.counterparty) · còn lại \(MPFormat.money(payTarget.remainingAmount))", style: .emphasis)
+                MPAmountField(title: "Số tiền", text: $payAmount, presentation: .transaction)
+                MPOptionSelector(title: "Ví", options: payWallets.map { MPSelectionOption(id: $0.id, label: $0.name) }, selectionID: $payWalletID, emptyLabel: "Chọn ví", accessibilityIdentifier: "obligation-pay-wallet")
+                MPOptionSelector(title: "Danh mục", options: payCategoryOptions(for: payTarget), selectionID: $payCategoryID, emptyLabel: "Chọn danh mục", accessibilityIdentifier: "obligation-pay-category")
+                MPDateField(title: "Ngày", date: $payDate, timeZone: accountTimezone)
+                MPTextField(title: "Ghi chú", text: $payNote)
+                MPText(payTarget.direction == "lent" ? "Tạo một khoản thu và gắn vào khoản cho vay này." : "Tạo một khoản chi và gắn vào khoản vay này.", style: .secondary)
+                if let payError { MPStatusMessage(text: payError, tone: .danger) }
+            }
+        } footer: {
+            MPButton("Ghi và gắn", isLoading: paying, isDisabled: payWalletID.isEmpty || payCategoryID.isEmpty || payAmount.isEmpty) { Task { await pay() } }
+        }
+    }
+
+    private func payCategoryOptions(for obligation: ObligationModel) -> [MPSelectionOption] {
+        let kind = ObligationRepaymentPolicy.expectedTransactionType(for: obligation)
+        return payCategories.filter { $0.kind == kind && $0.isActive != false }.map { MPSelectionOption(id: $0.id, label: $0.name) }
+    }
+
+    private func beginPay(_ obligation: ObligationModel) {
+        payTarget = obligation
+        payAmount = String(obligation.remainingAmount)
+        payDate = Date()
+        payNote = ""
+        payError = nil
+        Task {
+            async let wallets = api.wallets()
+            async let categories = api.categories()
+            payWallets = TransactionsViewModel.ordinaryTransactionWallets((try? await wallets) ?? [])
+            payCategories = (try? await categories) ?? []
+            if payWalletID.isEmpty || !payWallets.contains(where: { $0.id == payWalletID }) { payWalletID = payWallets.first?.id ?? "" }
+            payCategoryID = ""
+        }
+    }
+
+    /// Two calls: record the money movement, then link it. If linking fails the transaction already
+    /// exists, so the message says so and the owner can link it from "Gắn trả gốc".
+    private func pay() async {
+        guard let target = payTarget, !paying else { return }
+        guard let amount = MPFormat.parsePositiveInteger(payAmount), amount <= target.remainingAmount else {
+            payError = "Nhập số tiền lớn hơn 0 và không vượt quá số còn lại."
+            return
+        }
+        paying = true
+        defer { paying = false }
+        var created: TransactionModel?
+        do {
+            let transaction = try await api.createTransaction(TransactionInputModel(
+                walletID: payWalletID, categoryID: payCategoryID, jarID: nil,
+                type: ObligationRepaymentPolicy.expectedTransactionType(for: target), amount: amount,
+                occurredAt: MPFormat.instantString(payDate),
+                note: payNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : payNote.trimmingCharacters(in: .whitespacesAndNewlines),
+                includedInReports: true, travelEventID: nil, autoLinkTravel: false
+            ))
+            created = transaction
+            _ = try await api.linkObligationRepayment(obligationID: target.id, transactionID: transaction.id)
+            payTarget = nil
+            await load()
+        } catch {
+            if created != nil {
+                payError = "Đã ghi giao dịch nhưng chưa gắn được vào khoản này. Hãy dùng \"Gắn trả gốc\" để gắn lại."
+                payTarget = nil
+                await load()
+            } else {
+                payError = (error as? APIError)?.userMessage ?? "Không ghi được giao dịch. Cần kết nối mạng."
+            }
+        }
+    }
+
+    private func unlink(_ obligation: ObligationModel, _ transaction: TransactionModel) async {
+        guard !saving else { return }
+        saving = true
+        defer { saving = false; unlinkTarget = nil }
+        do {
+            _ = try await api.unlinkObligationRepayment(obligationID: obligation.id, transactionID: transaction.id)
+            await load()
+        } catch {
+            self.error = "Không thể gỡ liên kết. Cần kết nối mạng."
+        }
+    }
+
+    private func toggleArchived() async {
+        showArchived.toggle()
+        if showArchived {
+            do { archivedRows = try await api.archivedObligations(); error = nil }
+            catch { self.error = "Không tải được các khoản đã lưu trữ." }
+        }
     }
 
     private var listContent: some View {
@@ -2181,18 +2497,22 @@ struct ObligationsView: View {
                     MPLoadingView(label: "Đang tải sổ nợ…")
                 } else if let error, obligations.isEmpty {
                     MPErrorView(title: "Không tải được sổ nợ", detail: error) { Task { await load() } }
-                } else if obligations.isEmpty {
+                } else if obligations.isEmpty && !showArchived {
                     MPEmptyView(title: "Chưa có khoản vay/nợ", detail: "Chọn Vay/nợ trong Thêm giao dịch để bắt đầu theo dõi.")
                 } else {
+                    let rows = showArchived ? archivedRows : obligations
+                    if showArchived && rows.isEmpty { MPEmptyView(title: "Chưa có khoản đã lưu trữ", detail: "Khoản đã lưu trữ và lịch sử trả gốc sẽ hiện ở đây.") }
                     MPSurfaceCard(style: .grouped) {
                         VStack(spacing: 0) {
-                            ForEach(Array(obligations.enumerated()), id: \.element.id) { index, obligation in
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, obligation in
                                 if index > 0 { MPInsetDivider() }
-                                obligationRow(obligation)
+                                obligationRow(obligation, archived: showArchived)
                             }
                         }
                     }
                 }
+                MPButton(showArchived ? "Xem khoản đang theo dõi" : "Xem khoản đã lưu trữ", style: .plain, fullWidth: false) { Task { await toggleArchived() } }
+                    .accessibilityIdentifier("obligation-toggle-archived")
             }
             .padding(MPMetrics.pagePadding)
         }
@@ -2221,7 +2541,7 @@ struct ObligationsView: View {
     }
 
     @ViewBuilder
-    private func obligationRow(_ obligation: ObligationModel) -> some View {
+    private func obligationRow(_ obligation: ObligationModel, archived: Bool = false) -> some View {
         MPGroupedRow {
             VStack(alignment: .leading, spacing: ObligationReferencePresentation.rowSpacing) {
                 HStack(alignment: .firstTextBaseline, spacing: ObligationReferencePresentation.rowSpacing) {
@@ -2241,17 +2561,42 @@ struct ObligationsView: View {
                 if let note = obligation.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
                     MPText(note, style: .secondary).lineLimit(2)
                 }
-                MPButton("Gắn trả gốc", style: .secondary) {
-                    repaymentTarget = obligation
-                    selectedTransactionID = ""
-                    error = nil
+                repaymentHistory(obligation, archived: archived)
+                if !archived {
+                    if obligation.remainingAmount > 0 {
+                        MPButton(obligation.direction == "lent" ? "Ghi khoản được trả" : "Ghi trả nợ") { beginPay(obligation) }
+                            .accessibilityIdentifier("obligation-pay-\(obligation.id)")
+                    }
+                    MPButton("Gắn trả gốc", style: .secondary) {
+                        repaymentTarget = obligation
+                        selectedTransactionID = ""
+                        error = nil
+                    }
+                    .accessibilityIdentifier("obligation-link-repayment-\(obligation.id)")
+                    HStack(spacing: ObligationReferencePresentation.rowSpacing) {
+                        MPButton("Sửa", style: .plain, fullWidth: false) { beginEditing(obligation) }
+                            .accessibilityIdentifier("obligation-edit-\(obligation.id)")
+                        MPButton("Lưu trữ", style: .plain, fullWidth: false) { archiveTarget = obligation }
+                            .accessibilityIdentifier("obligation-archive-\(obligation.id)")
+                    }
                 }
-                .accessibilityIdentifier("obligation-link-repayment-\(obligation.id)")
-                HStack(spacing: ObligationReferencePresentation.rowSpacing) {
-                    MPButton("Sửa", style: .plain, fullWidth: false) { beginEditing(obligation) }
-                        .accessibilityIdentifier("obligation-edit-\(obligation.id)")
-                    MPButton("Lưu trữ", style: .plain, fullWidth: false) { archiveTarget = obligation }
-                        .accessibilityIdentifier("obligation-archive-\(obligation.id)")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func repaymentHistory(_ obligation: ObligationModel, archived: Bool) -> some View {
+        let linked = obligation.repaymentTransactionIDs.compactMap { id in transactions.first(where: { $0.id == id }) }
+        if !linked.isEmpty {
+            MPText("Lịch sử trả gốc", style: .secondary)
+            ForEach(linked) { transaction in
+                HStack {
+                    MPText("\(MPFormat.shortDate(transaction.occurredAt)) · \(MPFormat.money(transaction.amount))", style: .secondary)
+                    Spacer(minLength: 0)
+                    if !archived {
+                        MPButton("Gỡ", style: .plain, fullWidth: false) { unlinkTarget = (obligation, transaction) }
+                            .accessibilityIdentifier("obligation-unlink-\(transaction.id)")
+                    }
                 }
             }
         }
@@ -2807,6 +3152,15 @@ struct PortfolioView: View {
         }
     }
 
+    private func openUnitSourceEditor(_ asset: PortfolioAssetModel) {
+        unitSourceError = nil
+        selectedUnitCode = asset.unitLabel ?? ""
+        sourceMode = asset.priceMode == "automatic" ? "automatic" : "manual"
+        sourceProductID = asset.marketProductID ?? ""
+        unitTarget = asset
+        Task { await loadMarketCatalog() }
+    }
+
     private func overflowActions(_ asset: PortfolioAssetModel, canDelete: Bool) -> [MPOverflowAction] {
         var actions = [
             MPOverflowAction(title: "Sửa tên và mã") {
@@ -2815,14 +3169,7 @@ struct PortfolioView: View {
                 editError = nil
                 assetEditTarget = asset
             },
-            MPOverflowAction(title: "Đơn vị và nguồn giá") {
-                unitSourceError = nil
-                selectedUnitCode = asset.unitLabel ?? ""
-                sourceMode = asset.priceMode == "automatic" ? "automatic" : "manual"
-                sourceProductID = asset.marketProductID ?? ""
-                unitTarget = asset
-                Task { await loadMarketCatalog() }
-            }
+            MPOverflowAction(title: "Đơn vị và nguồn giá") { openUnitSourceEditor(asset) }
         ]
         if canDelete {
             actions.append(MPOverflowAction(title: "Xóa tài sản") { error = nil; deleteTarget = asset })
@@ -2883,9 +3230,12 @@ struct PortfolioView: View {
                 if let realized = position?.realizedPnL, realized != 0 {
                     MPMetricRow(title: "Lãi/lỗ đã chốt khi bán", value: MPFormat.signedMoney(realized), masked: masked, tone: PortfolioReferencePresentation.tone(realized))
                 }
+                MPMetricRow(title: "Cách lấy giá", value: asset.priceMode == "automatic" ? "Tự động" : "Nhập thủ công")
                 if let source = position?.priceSource, !source.isEmpty {
-                    MPText("Nguồn giá: \(source) · \(position?.priceStatus ?? "chưa xác định")", style: .secondary)
+                    MPText("Nguồn giá: \(source) · \(PortfolioPriceStatusCopy.label(position?.priceStatus))", style: .secondary)
                 }
+                MPButton(asset.priceMode == "automatic" ? "Đổi nguồn giá" : "Dùng giá tự động", style: .plain, fullWidth: false) { openUnitSourceEditor(asset) }
+                    .accessibilityIdentifier("portfolio-open-price-source")
             }
             .padding(.vertical, 8)
         }
@@ -3469,6 +3819,7 @@ struct CreditView: View {
     @State private var sourceWalletID = ""
     @State private var note = ""
     @State private var accountTimezone = TimeZone.current.identifier
+    @State private var creditDeleteTarget: TransactionModel?
 
     init(api: FinanceAPI, onBack: @escaping () -> Void, preferredWalletID: String? = nil) {
         self.api = api
@@ -3533,6 +3884,9 @@ struct CreditView: View {
                                         timeZone: TimeZone(identifier: accountTimezone) ?? .current,
                                         masked: masked
                                     )
+                                    .contextMenu {
+                                        MPButton("Xóa bút toán", style: .destructive) { creditDeleteTarget = item }
+                                    }
                                     }
                                 }
                             }
@@ -3547,6 +3901,15 @@ struct CreditView: View {
         .background(MPColor.canvas.ignoresSafeArea())
         .environment(\.timeZone, TimeZone(identifier: accountTimezone) ?? .current)
         .task { await loadWallets() }
+        .mpConfirmDialog(
+            isPresented: Binding(get: { creditDeleteTarget != nil }, set: { if !$0 { creditDeleteTarget = nil } }),
+            title: "Xóa bút toán tín dụng?",
+            message: "Dư nợ thẻ thay đổi ngay. Khoản thanh toán thẻ sẽ bị xóa cùng cả khoản trừ ở ví nguồn. Để sửa, hãy xóa rồi ghi lại.",
+            confirmTitle: "Xóa"
+        ) {
+            if let target = creditDeleteTarget { Task { await deleteCreditItem(target) } }
+            creditDeleteTarget = nil
+        }
         .onChange(of: entryKind) { _, _ in
             if !categoriesForEntry.contains(where: { $0.id == categoryID }) { categoryID = categoriesForEntry.first?.id ?? "" }
         }
@@ -3631,6 +3994,17 @@ struct CreditView: View {
         entryAmount = ""
         note = ""
         categoryID = ""
+    }
+
+    private func deleteCreditItem(_ item: TransactionModel) async {
+        do {
+            try await api.deleteCreditEntry(walletID: item.walletID, transactionID: item.id)
+            notice = "Đã xóa bút toán."
+            error = nil
+            await fetchWallets()
+        } catch {
+            self.error = "Không xóa được bút toán. Cần kết nối mạng."
+        }
     }
 
     private func loadWallets() async {
@@ -3843,5 +4217,171 @@ struct NotificationsView: View {
             }
             try await api.markNotificationRead(id: item.id)
         } catch { items = previous; self.error = "Không thể cập nhật thông báo." }
+    }
+}
+
+
+enum PortfolioPriceStatusCopy {
+    static func label(_ status: String?) -> String {
+        switch status {
+        case "fresh": return "giá mới cập nhật"
+        case "stale": return "giá đã cũ, chưa cập nhật được"
+        case "manual": return "bạn nhập tay"
+        default: return "chưa xác định"
+        }
+    }
+}
+
+
+/// Plain CSV of the ledger for the owner to keep or open in a spreadsheet.
+enum TransactionCSV {
+    static let header = ["Ngày", "Loại", "Ví", "Danh mục", "Số tiền", "Ghi chú", "Với", "Địa điểm"]
+
+    static func make(transactions: [TransactionModel], walletNames: [String: String], categoryNames: [String: String], timeZone: TimeZone) -> String {
+        func cell(_ value: String) -> String {
+            guard value.contains(",") || value.contains("\"") || value.contains("\n") else { return value }
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        func kind(_ t: TransactionModel) -> String {
+            if t.transferID != nil { return "Chuyển ví" }
+            switch t.type {
+            case "income": return "Thu"
+            case "expense": return "Chi"
+            case "adjustment": return t.adjustmentDirection == "increase" ? "Điều chỉnh tăng" : "Điều chỉnh giảm"
+            default: return t.type
+            }
+        }
+        var lines = [header.joined(separator: ",")]
+        for t in transactions.sorted(by: { $0.occurredAt > $1.occurredAt }) {
+            let row = [
+                MPFormat.calendarDateString(MPFormat.parseInstant(t.occurredAt) ?? Date(), timeZone: timeZone),
+                kind(t), walletNames[t.walletID] ?? "", t.categoryID.flatMap { categoryNames[$0] } ?? "",
+                String(t.amount), t.note ?? "", (t.with ?? []).joined(separator: "; "), t.locationLabel ?? ""
+            ]
+            lines.append(row.map(cell).joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+}
+
+/// One repeating local reminder to log the day's spending. The text is generic: it shows on the lock screen.
+enum DailyReminder {
+    static let identifier = "mypocket.daily-reminder"
+    static let enabledKey = "mypocket.settings.daily-reminder.enabled"
+    static let minutesKey = "mypocket.settings.daily-reminder.minutes"
+    static let defaultMinutes = 21 * 60
+
+    static func schedule(minutesFromMidnight: Int) async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return false }
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        let content = UNMutableNotificationContent()
+        content.title = "MyPocket"
+        content.body = "Đến giờ ghi lại chi tiêu hôm nay."
+        content.sound = .default
+        var parts = DateComponents()
+        parts.hour = minutesFromMidnight / 60
+        parts.minute = minutesFromMidnight % 60
+        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: true))
+        return (try? await center.add(request)) != nil
+    }
+
+    static func cancel() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier])
+    }
+}
+
+struct SettingsView: View {
+    let api: FinanceAPI
+    let onBack: () -> Void
+    @State private var reminderOn = UserDefaults.standard.bool(forKey: DailyReminder.enabledKey)
+    @State private var reminderTime: Date = {
+        let minutes = UserDefaults.standard.object(forKey: DailyReminder.minutesKey) as? Int ?? DailyReminder.defaultMinutes
+        return Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date()
+    }()
+    @State private var message: String?
+    @State private var exporting = false
+    @State private var exportURL: URL?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: MPMetrics.sectionSpacing) {
+                MPScreenHeader(title: "Cài đặt", leading: { MPIconButton(systemName: "chevron.left", label: "Quay lại", action: onBack) }, trailing: { EmptyView() })
+                MPSurfaceCard(style: .reference) {
+                    VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
+                        MPText("Nhắc ghi chi tiêu hằng ngày", style: .emphasis)
+                        Toggle("Bật nhắc nhở", isOn: Binding(get: { reminderOn }, set: { on in Task { await setReminder(on) } }))
+                            .accessibilityIdentifier("settings-daily-reminder")
+                        if reminderOn {
+                            DatePicker("Giờ nhắc", selection: Binding(get: { reminderTime }, set: { value in reminderTime = value; Task { await setReminder(true) } }), displayedComponents: .hourAndMinute)
+                                .accessibilityIdentifier("settings-daily-reminder-time")
+                        }
+                        MPText("Thông báo chỉ nhắc, không chứa số liệu.", style: .secondary)
+                    }
+                }
+                MPSurfaceCard(style: .reference) {
+                    VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
+                        MPText("Xuất dữ liệu", style: .emphasis)
+                        MPText("Tạo tệp CSV gồm toàn bộ giao dịch để lưu hoặc mở bằng bảng tính. Tệp chứa số liệu thật của bạn; hãy chỉ chia sẻ cho nơi tin cậy.", style: .secondary)
+                        if let exportURL {
+                            ShareLink(item: exportURL) { Label("Chia sẻ tệp CSV", systemImage: "square.and.arrow.up") }
+                                .accessibilityIdentifier("settings-share-csv")
+                        } else {
+                            MPButton("Tạo tệp CSV", isLoading: exporting) { Task { await exportCSV() } }
+                                .accessibilityIdentifier("settings-export-csv")
+                        }
+                    }
+                }
+                if let message { MPStatusMessage(text: message, tone: .info) }
+            }
+            .padding(MPMetrics.pagePadding)
+        }
+        .background(MPColor.canvas.ignoresSafeArea())
+    }
+
+    private func setReminder(_ on: Bool) async {
+        let defaults = UserDefaults.standard
+        if on {
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: reminderTime)
+            let minutes = (parts.hour ?? 21) * 60 + (parts.minute ?? 0)
+            if await DailyReminder.schedule(minutesFromMidnight: minutes) {
+                reminderOn = true
+                defaults.set(true, forKey: DailyReminder.enabledKey)
+                defaults.set(minutes, forKey: DailyReminder.minutesKey)
+                message = nil
+            } else {
+                reminderOn = false
+                defaults.set(false, forKey: DailyReminder.enabledKey)
+                message = "Chưa bật được nhắc nhở. Hãy cho phép thông báo cho MyPocket trong Cài đặt iPhone."
+            }
+        } else {
+            DailyReminder.cancel()
+            reminderOn = false
+            defaults.set(false, forKey: DailyReminder.enabledKey)
+        }
+    }
+
+    private func exportCSV() async {
+        exporting = true
+        defer { exporting = false }
+        do {
+            async let transactions = api.transactions()
+            async let wallets = api.wallets()
+            async let categories = api.categories()
+            let profile = try? await api.profile()
+            let rows = try await transactions
+            let csv = TransactionCSV.make(
+                transactions: rows,
+                walletNames: Dictionary(uniqueKeysWithValues: ((try? await wallets) ?? []).map { ($0.id, $0.name) }),
+                categoryNames: Dictionary(uniqueKeysWithValues: ((try? await categories) ?? []).map { ($0.id, $0.name) }),
+                timeZone: TimeZone(identifier: profile?.timezone ?? "") ?? .current
+            )
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("mypocket-giao-dich-\(MPFormat.calendarDateString(Date())).csv")
+            try ("\u{FEFF}" + csv).write(to: url, atomically: true, encoding: .utf8)
+            exportURL = url
+            message = "Đã tạo \(rows.count) dòng."
+        } catch {
+            message = "Không tạo được tệp CSV. Cần kết nối mạng."
+        }
     }
 }

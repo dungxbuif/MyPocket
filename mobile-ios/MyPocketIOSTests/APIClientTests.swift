@@ -1626,3 +1626,74 @@ final class PasswordAuthViewModelTests: XCTestCase {
     }
 
 }
+
+// MARK: - Offline travel requests
+
+private final class TravelOutboxTransport: HTTPTransport, @unchecked Sendable {
+    private(set) var requests: [URLRequest] = []
+    var status = 200
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        requests.append(request)
+        let id = request.url?.pathComponents.last(where: { $0.hasPrefix("trip") }) ?? "trip-1"
+        let body = request.httpMethod == "DELETE" ? "" : #"{"data":{"id":"\#(id)","name":"Trip","active":false,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"},"meta":null}"#
+        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+final class TravelOutboxAPITests: XCTestCase {
+    private let testSession = AccessSession(token: "access", expiresAt: "2099-01-01T00:00:00Z", refreshToken: "refresh", refreshExpiresAt: "2099-02-01T00:00:00Z",
+                                            user: AuthUser(id: "owner", name: nil, email: nil, timezone: nil))
+    private func mutation(_ change: TravelChange) -> OutboxMutation {
+        OutboxMutation(id: UUID(), accountID: testSession.user.id, idempotencyKey: "key-1", payload: .travel(change), createdAt: Date(),
+                       state: .sending, leaseID: UUID(), leaseExpiresAt: Date().addingTimeInterval(60))
+    }
+    private func api(_ transport: TravelOutboxTransport) -> FinanceAPI {
+        FinanceAPI(client: APIClient(baseURL: URL(string: "https://example.test/api/v1")!, transport: transport, sessionStore: TestSessionStore(session: testSession)))
+    }
+    private let input = TravelEventInputModel(name: "Trip", context: nil, startsOn: nil, endsOn: nil, walletID: nil, active: false)
+
+    func testCreateSendsTheClientIDAndIdempotencyKey() async throws {
+        let transport = TravelOutboxTransport()
+        let ids = try await api(transport).applyOutbox(mutation(TravelChange(kind: .create, eventID: "trip-1", input: input)))
+        XCTAssertEqual(ids, ["trip-1"])
+        let request = try XCTUnwrap(transport.requests.first)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.path, "/api/v1/travel/events")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Idempotency-Key"), "key-1")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+        XCTAssertEqual(body["id"] as? String, "trip-1")
+        XCTAssertEqual(body["name"] as? String, "Trip")
+    }
+
+    func testSwitchesUseTheirOwnEndpoints() async throws {
+        let transport = TravelOutboxTransport()
+        let finance = api(transport)
+        for kind in [TravelChange.Kind.activate, .deactivate, .complete, .reopen] {
+            _ = try await finance.applyOutbox(mutation(TravelChange(kind: kind, eventID: "trip-1")))
+        }
+        XCTAssertEqual(transport.requests.map { $0.url?.lastPathComponent }, ["activate", "deactivate", "complete", "reopen"])
+        XCTAssertTrue(transport.requests.allSatisfy { $0.httpMethod == "POST" })
+    }
+
+    func testUpdateIsAFullFormWithoutAnID() async throws {
+        let transport = TravelOutboxTransport()
+        _ = try await api(transport).applyOutbox(mutation(TravelChange(kind: .update, eventID: "trip-1", input: input)))
+        let request = try XCTUnwrap(transport.requests.first)
+        XCTAssertEqual(request.httpMethod, "PATCH")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+        XCTAssertNil(body["id"])
+        XCTAssertEqual(body["context"] as? String, "")
+    }
+
+    func testDeleteOfAnAlreadyDeletedTripIsSatisfiedButOtherWritesReportTheTripGone() async throws {
+        let transport = TravelOutboxTransport()
+        transport.status = 404
+        let finance = api(transport)
+        let ids = try await finance.applyOutbox(mutation(TravelChange(kind: .delete, eventID: "trip-1")))
+        XCTAssertEqual(ids, ["trip-1"])
+        do {
+            _ = try await finance.applyOutbox(mutation(TravelChange(kind: .complete, eventID: "trip-1")))
+            XCTFail("a missing trip must not look like success")
+        } catch { XCTAssertEqual(error as? TravelOutboxError, .eventGone) }
+    }
+}

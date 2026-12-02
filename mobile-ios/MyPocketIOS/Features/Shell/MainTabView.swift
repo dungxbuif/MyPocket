@@ -24,6 +24,7 @@ struct MainTabView: View {
     @State private var assistantPendingMessage: AdvisorPendingMessageModel?
     @State private var transactionSearchRequested = false
     @State private var reportsPresented = false
+    @State private var reportScope: ReportScopeRequest?
     @State private var assistantPresented = false
     @State private var footerClearance: CGFloat = 0
     @State private var addHiddenByRoute = false
@@ -246,6 +247,8 @@ struct MainTabView: View {
         .onPreferenceChange(MPShellAddHiddenKey.self) { addHiddenByRoute = $0 }
         .mpObserveKeyboardVisibility($keyboardVisible)
         .environment(\.reportAssistantHandoff, presentReportAssistant)
+        .environment(\.reportScopeSetter, { reportScope = $0 })
+        .onChange(of: reportsPresented) { _, presented in if !presented { reportScope = nil } }
         .onChange(of: authenticatedUserID) { _, _ in
             assistantDraft = ""; assistantReportHandoff = nil; assistantPendingMessage = nil
             assistantPresented = false
@@ -257,6 +260,7 @@ struct MainTabView: View {
                 onBack: { reportsPresented = false },
                 masked: masked,
                 ownerID: authenticatedUserID,
+                initialScope: reportScope,
                 onChatHandoff: { message in
                     reportsPresented = false
                     presentAssistant(message)

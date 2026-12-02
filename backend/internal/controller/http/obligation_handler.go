@@ -55,13 +55,15 @@ func (r *Router) RegisterObligationRoutes(h *ObligationHandler) {
 	g.PATCH("/:id", h.Update)
 	g.POST("/:id/archive", h.Archive)
 	g.POST("/:id/repayments/:transaction_id", h.LinkRepayment)
+	g.DELETE("/:id/repayments/:transaction_id", h.UnlinkRepayment)
 }
 
 // ListObligations godoc
-// @Summary List active borrowing and lending obligations
+// @Summary List active borrowing and lending obligations, or the archived ones
 // @Tags Obligations
 // @Produce json
 // @Security BearerAuth
+// @Param archived query bool false "true lists archived obligations (settled history) instead of the active ones"
 // @Success 200 {array} entity.Obligation
 // @Router /api/v1/obligations [get]
 func (h *ObligationHandler) List(c *gin.Context) {
@@ -73,7 +75,13 @@ func (h *ObligationHandler) List(c *gin.Context) {
 		obligationUnavailable(c)
 		return
 	}
-	rows, err := h.Obligations.List(owner)
+	var rows []entity.Obligation
+	var err error
+	if strings.EqualFold(strings.TrimSpace(c.Query("archived")), "true") {
+		rows, err = h.Obligations.ListArchived(owner)
+	} else {
+		rows, err = h.Obligations.List(owner)
+	}
 	if err != nil {
 		obligationFailure(c)
 		return
@@ -258,6 +266,34 @@ func (h *ObligationHandler) LinkRepayment(c *gin.Context) {
 		return
 	}
 	row, err := h.Obligations.LinkRepayment(owner, strings.TrimSpace(c.Param("id")), strings.TrimSpace(c.Param("transaction_id")))
+	if err != nil {
+		obligationMapError(c, err)
+		return
+	}
+	OK(c, row)
+}
+
+// UnlinkObligationRepayment godoc
+// @Summary Remove the link between a repayment transaction and an obligation
+// @Description The transaction stays in the ledger; only the principal repaid on the obligation changes.
+// @Tags Obligations
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Obligation ID"
+// @Param transaction_id path string true "Transaction ID"
+// @Success 200 {object} entity.Obligation
+// @Failure 404 {object} Problem
+// @Router /api/v1/obligations/{id}/repayments/{transaction_id} [delete]
+func (h *ObligationHandler) UnlinkRepayment(c *gin.Context) {
+	owner, ok := obligationOwner(c)
+	if !ok {
+		return
+	}
+	if h.Obligations == nil {
+		obligationUnavailable(c)
+		return
+	}
+	row, err := h.Obligations.UnlinkRepayment(owner, strings.TrimSpace(c.Param("id")), strings.TrimSpace(c.Param("transaction_id")))
 	if err != nil {
 		obligationMapError(c, err)
 		return

@@ -7,7 +7,7 @@ set -euo pipefail
 
 repo_root="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 migrations_dir="${MIGRATIONS_DIR:-${repo_root}/backend/migrations}"
-expected_latest="${EXPECTED_MIGRATION_VERSION:-000059}"
+expected_latest="${EXPECTED_MIGRATION_VERSION:-000061}"
 
 fail() {
   printf 'FAIL: %s\n' "$*" >&2
@@ -39,7 +39,7 @@ done
 latest="${migration_versions[${#migration_versions[@]}-1]}"
 [[ "${latest}" == "${expected_latest}" ]] || fail "latest migration ${latest}, expected ${expected_latest}"
 
-for version in 000035 000036 000037 000038 000039 000040 000041 000042 000043 000044 000045 000046 000047 000048 000049 000050 000051 000052 000053 000054 000055 000056 000057 000058 000059; do
+for version in 000035 000036 000037 000038 000039 000040 000041 000042 000043 000044 000045 000046 000047 000048 000049 000050 000051 000052 000053 000054 000055 000056 000057 000058 000059 000060 000061; do
   [[ "$(printf '%s\n' "${migration_versions[@]}" | grep -Fx "${version}" || true)" == "${version}" ]] \
     || fail "required migration ${version} is missing"
 done
@@ -68,7 +68,8 @@ for pair in \
   "000056_travel_wallet_scope.up.sql 000056_travel_wallet_scope.down.sql" \
   "000057_portfolio_trade_wallet_settlement.up.sql 000057_portfolio_trade_wallet_settlement.down.sql" \
   "000058_bank_notification_imports.up.sql 000058_bank_notification_imports.down.sql" \
-  "000059_transaction_details.up.sql 000059_transaction_details.down.sql"; do
+  "000059_transaction_details.up.sql 000059_transaction_details.down.sql" \
+  "000060_wallet_delete_keeps_transactions.up.sql 000060_wallet_delete_keeps_transactions.down.sql" "000061_travel_event_icon_completion.up.sql 000061_travel_event_icon_completion.down.sql"; do
   read -r up down <<<"${pair}"
   [[ -f "${migrations_dir}/${up}" ]] || fail "missing ${up}"
   [[ -f "${migrations_dir}/${down}" ]] || fail "missing ${down}"
@@ -98,7 +99,7 @@ else
   printf 'SKIP: database version check (set CHECK_DATABASE_VERSION=1 explicitly)\n'
 fi
 
-printf 'PASS: migration files are ordered through %s; 035→…→059 is the required forward path\n' "${expected_latest}"
+printf 'PASS: migration files are ordered through %s; 035→…→060 is the required forward path\n' "${expected_latest}"
 printf '\nOperator commands (not executed by this script):\n'
 printf '  cd <release-image-shell> && /app/migrate version\n'
 printf '  cd <release-image-shell> && /app/migrate up\n'

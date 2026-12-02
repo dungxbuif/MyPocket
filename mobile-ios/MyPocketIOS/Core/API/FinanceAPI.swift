@@ -291,6 +291,8 @@ final class FinanceAPI: @unchecked Sendable {
         switch mutation.payload {
         case .change:
             return try await applyOutboxReceipt(mutation).resourceIDs
+        case .travel(let change):
+            return try await applyTravel(change, mutation: mutation)
         case .transaction(let input):
             guard input.autoLinkTravel == false else { throw OutboxStoreError.invalidPayload }
             let response: APIEnvelope<TransactionModel> = try await client.sendEnvelope(APIRequest(
@@ -303,6 +305,40 @@ final class FinanceAPI: @unchecked Sendable {
                 idempotencyKey: mutation.idempotencyKey, expectedOwnerID: mutation.accountID))
             return try OutboxAcknowledgement.validate(mutation, resources: response.data, meta: response.meta)
         }
+    }
+
+    /// Trip writes are absolute (or keyed by the client's id), so a retry after a lost reply is harmless.
+    /// A trip deleted elsewhere is reported as `TravelOutboxError.eventGone`, except for a delete,
+    /// whose goal is already met.
+    private func applyTravel(_ change: TravelChange, mutation: OutboxMutation) async throws -> [String] {
+        let target = change.eventID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? change.eventID
+        func request(_ path: String, _ method: HTTPMethod, body: Data? = nil) -> APIRequest<TravelEventModel> {
+            APIRequest(path: path, method: method, body: body, idempotencyKey: mutation.idempotencyKey, expectedOwnerID: mutation.accountID)
+        }
+        do {
+            switch change.kind {
+            case .create:
+                guard var input = change.input else { throw OutboxStoreError.invalidPayload }
+                input.id = change.eventID
+                let created: APIEnvelope<TravelEventModel> = try await client.sendEnvelope(request("/travel/events", .post, body: try outboxBody(input)))
+                guard created.data.id == change.eventID else { throw OutboxAcknowledgementError.invalidResource }
+            case .update:
+                guard var input = change.input else { throw OutboxStoreError.invalidPayload }
+                input.id = nil
+                input.context = input.context ?? ""; input.startsOn = input.startsOn ?? ""; input.endsOn = input.endsOn ?? ""
+                let _: APIEnvelope<TravelEventModel> = try await client.sendEnvelope(request("/travel/events/\(target)", .patch, body: try outboxBody(input)))
+            case .activate, .deactivate, .complete, .reopen:
+                let action = [TravelChange.Kind.activate: "activate", .deactivate: "deactivate", .complete: "complete", .reopen: "reopen"][change.kind] ?? ""
+                let _: APIEnvelope<TravelEventModel> = try await client.sendEnvelope(request("/travel/events/\(target)/\(action)", .post))
+            case .delete:
+                let _: EmptyResponse = try await client.send(APIRequest(path: "/travel/events/\(target)", method: .delete,
+                                                                         idempotencyKey: mutation.idempotencyKey, expectedOwnerID: mutation.accountID))
+            }
+        } catch let error as APIError where error.httpStatus == 404 {
+            if change.kind == .delete { return [change.eventID] }
+            throw TravelOutboxError.eventGone
+        }
+        return [change.eventID]
     }
 
     private func outboxBody<T: Encodable>(_ input: T) throws -> Data {
@@ -331,6 +367,19 @@ final class FinanceAPI: @unchecked Sendable {
 
     func obligations() async throws -> [ObligationModel] {
         try await client.send(APIRequest(path: "/obligations"))
+    }
+
+    /// Archived (settled or put away) debts with their repayment history.
+    func archivedObligations() async throws -> [ObligationModel] {
+        try await client.send(APIRequest(path: "/obligations?archived=true"))
+    }
+
+    /// Removes the link only; the transaction stays in the ledger.
+    func unlinkObligationRepayment(obligationID: String, transactionID: String) async throws -> ObligationModel {
+        try await client.send(APIRequest(
+            path: "/obligations/\(obligationID)/repayments/\(transactionID)",
+            method: .delete
+        ))
     }
 
     func updateObligation(id: String, input: ObligationUpdateInputModel) async throws -> ObligationModel {
@@ -544,6 +593,14 @@ final class FinanceAPI: @unchecked Sendable {
         return try await client.send(APIRequest(path: "/travel/events/\(id)", method: .patch, body: try body(fullForm)))
     }
 
+    func travelLedger(id: String) async throws -> TravelLedgerModel {
+        try await client.send(APIRequest(path: "/travel/events/\(id)/transactions"))
+    }
+
+    func setTravelEventCompleted(id: String, completed: Bool) async throws -> TravelEventModel {
+        try await client.send(APIRequest(path: "/travel/events/\(id)/\(completed ? "complete" : "reopen")", method: .post, idempotencyKey: UUID().uuidString))
+    }
+
     func deleteTravelEvent(id: String) async throws {
         let _: EmptyResponse = try await client.send(APIRequest(path: "/travel/events/\(id)", method: .delete))
     }
@@ -619,6 +676,11 @@ final class FinanceAPI: @unchecked Sendable {
             body: try body(input),
             idempotencyKey: idempotencyKey
         ))
+    }
+
+    /// Removes one credit entry; a payment is removed with both of its legs.
+    func deleteCreditEntry(walletID: String, transactionID: String) async throws {
+        let _: EmptyResponse = try await client.send(APIRequest(path: "/credit/wallets/\(walletID)/entries/\(transactionID)", method: .delete))
     }
 
     func creditStatement(walletID: String, from: String? = nil, to: String? = nil) async throws -> CreditStatementModel {
@@ -842,6 +904,24 @@ final class FinanceAPI: @unchecked Sendable {
         ))
     }
 
+    /// Transaction, transfer and category proposals: the response body is not needed.
+    func confirmAdvisorAction(actionID: String, conversationID: String, generation: Int64) async throws -> JSONValue {
+        struct Input: Encodable {
+            let conversationID: String
+            let generation: Int64
+            enum CodingKeys: String, CodingKey {
+                case conversationID = "conversation_id"
+                case generation
+            }
+        }
+        let escapedActionID = actionID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? actionID
+        return try await client.send(APIRequest(
+            path: "/ai/advisor/actions/\(escapedActionID)/confirm",
+            method: .post,
+            body: try body(Input(conversationID: conversationID, generation: generation))
+        ))
+    }
+
     func confirmAdvisorJarAssignmentAction(actionID: String, conversationID: String, generation: Int64) async throws -> JarAssignmentConfirmModel {
         struct Input: Encodable {
             let conversationID: String
@@ -986,19 +1066,23 @@ struct RunDueRecurringResponse: Codable, Sendable {
 }
 
 struct TravelEventInputModel: Codable, Sendable {
+    /// Set only when the app creates a trip offline; the server then keeps this id.
+    var id: String? = nil
     var name: String
     var context: String?
     var startsOn: String?
     var endsOn: String?
     var walletID: String?
     var active: Bool
+    var iconKey: String? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case name, context, startsOn = "starts_on", endsOn = "ends_on", walletID = "wallet_id", active
+        case id, name, context, startsOn = "starts_on", endsOn = "ends_on", walletID = "wallet_id", active, iconKey = "icon_key"
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(id, forKey: .id)
         try container.encode(name, forKey: .name)
         try container.encodeIfPresent(context, forKey: .context)
         try container.encodeIfPresent(startsOn, forKey: .startsOn)
@@ -1006,6 +1090,7 @@ struct TravelEventInputModel: Codable, Sendable {
         // A null wallet_id is meaningful: it changes a scoped event back to all wallets.
         try container.encode(walletID, forKey: .walletID)
         try container.encode(active, forKey: .active)
+        try container.encodeIfPresent(iconKey, forKey: .iconKey)
     }
 }
 

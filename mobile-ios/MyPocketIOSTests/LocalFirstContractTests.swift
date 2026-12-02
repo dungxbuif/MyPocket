@@ -583,3 +583,127 @@ final class TransactionDetailsContractTests: XCTestCase {
         XCTAssertEqual(rows.first { $0.title == "Nhắc nhở" }?.value, "08:00, 09/12/2026")
     }
 }
+
+final class WalletDeleteContractTests: XCTestCase {
+    func testNonEmptyWalletShowsTheServerReasonAndNeverPromisesRecovery() {
+        let notEmpty = APIError.problem(ProblemDetails(title: nil, status: 409, detail: "Ví còn 3 giao dịch. Hãy xóa hoặc chuyển các giao dịch đó trước khi xóa ví.", instance: nil, code: "WALLET_NOT_EMPTY", requestID: nil))
+        XCTAssertTrue(WalletDeleteFailure.message(for: notEmpty).contains("còn 3 giao dịch"))
+        XCTAssertEqual(WalletDeleteFailure.message(for: APIError.http(status: 500)), "Không thể xóa ví. Hãy thử lại.")
+        XCTAssertTrue(WalletDeleteFailure.message(for: APIError.transport("offline")).contains("kết nối"))
+        XCTAssertFalse(WalletDeleteFailure.confirmMessage.contains("có thể ngăn"))
+    }
+}
+
+
+
+final class TravelLedgerContractTests: XCTestCase {
+    func testOldServerEventWithoutNewFieldsStillDecodes() throws {
+        let json = #"{"id":"e1","name":"Đà Lạt","active":true,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}"#
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let event = try decoder.decode(TravelEventModel.self, from: Data(json.utf8))
+        XCTAssertNil(event.spentTotal)
+        XCTAssertFalse(event.isCompleted)
+    }
+
+    func testCompletedEventLeavesActiveAndEndedGroups() {
+        func event(_ id: String, active: Bool, completedAt: String?) -> TravelEventModel {
+            TravelEventModel(id: id, name: id, context: nil, startsOn: nil, endsOn: nil, walletID: nil, active: active, createdAt: "", updatedAt: "", completedAt: completedAt)
+        }
+        let events = [event("a", active: true, completedAt: nil), event("b", active: false, completedAt: nil), event("c", active: false, completedAt: "2026-12-02T00:00:00Z")]
+        XCTAssertEqual(TravelEventSelectionPolicy.active(events).map(\.id), ["a"])
+        XCTAssertEqual(TravelEventSelectionPolicy.ended(events).map(\.id), ["b"])
+        XCTAssertEqual(TravelEventSelectionPolicy.completed(events).map(\.id), ["c"])
+    }
+}
+
+
+final class ColdStartOfflineSessionTests: XCTestCase {
+    func testOfflineOrServerOutageKeepsTheSession() {
+        XCTAssertTrue(AuthViewModel.keepsSessionAfterRestoreFailure(APIError.transport("offline")))
+        XCTAssertTrue(AuthViewModel.keepsSessionAfterRestoreFailure(APIError.http(status: 503)))
+    }
+
+    func testRejectedCredentialsStillSignOut() {
+        XCTAssertFalse(AuthViewModel.keepsSessionAfterRestoreFailure(APIError.unauthorized))
+        XCTAssertFalse(AuthViewModel.keepsSessionAfterRestoreFailure(APIError.http(status: 401)))
+        XCTAssertFalse(AuthViewModel.keepsSessionAfterRestoreFailure(APIError.missingSession))
+    }
+}
+
+final class AssistantActionProposalTests: XCTestCase {
+    func testTransactionTransferAndCategoryProposalsGetAConfirmationCard() {
+        for type in ["transaction_creation_proposal", "transaction_delete_proposal", "transaction_recategorize_proposal"] {
+            XCTAssertEqual(AssistantCardType.normalized(type), "transaction_confirmation")
+        }
+        XCTAssertEqual(AssistantCardType.normalized("wallet_transfer_proposal"), "transfer_confirmation")
+        XCTAssertEqual(AssistantCardType.normalized("category_update_proposal"), "category_confirmation")
+    }
+
+    func testDeleteIsMarkedDestructiveAndShowsWhatChanges() {
+        XCTAssertTrue(AssistantActionProposal.copy(for: "delete_transaction").destructive)
+        XCTAssertFalse(AssistantActionProposal.copy(for: "create_transaction").destructive)
+        let rows = AssistantActionProposal.rows(["type": .string("expense"), "amount": .number(45000), "note": .string("cà phê")], masked: false)
+        XCTAssertEqual(rows.map(\.label), ["Loại", "Số tiền", "Ghi chú"])
+        XCTAssertEqual(rows.first?.value, "Chi")
+    }
+}
+
+
+final class ReportAnalysisNoticeTests: XCTestCase {
+    func testKnownCodesExplainThemselves() {
+        XCTAssertNotNil(ReportAnalysisNotice.message(for: "no_data", failed: false))
+        XCTAssertTrue(ReportAnalysisNotice.message(for: "provider_empty", failed: false)?.contains("AI") == true)
+        XCTAssertNil(ReportAnalysisNotice.message(for: nil, failed: false))
+        XCTAssertNotNil(ReportAnalysisNotice.message(for: nil, failed: true))
+    }
+
+    func testPushRouteIsOnlyTheKnownOne() {
+        XCTAssertEqual(PushNotificationCoordinator.route(from: ["mypocket": ["route": "notifications"]]), .notifications)
+        XCTAssertNil(PushNotificationCoordinator.route(from: ["mypocket": ["route": "wallets"]]))
+        XCTAssertNil(PushNotificationCoordinator.route(from: [:]))
+    }
+}
+
+
+final class PortfolioPriceStatusCopyTests: XCTestCase {
+    func testStatusIsPlainLanguage() {
+        XCTAssertEqual(PortfolioPriceStatusCopy.label("fresh"), "giá mới cập nhật")
+        XCTAssertEqual(PortfolioPriceStatusCopy.label("stale"), "giá đã cũ, chưa cập nhật được")
+        XCTAssertEqual(PortfolioPriceStatusCopy.label(nil), "chưa xác định")
+    }
+}
+
+
+@MainActor final class LedgerSearchTests: XCTestCase {
+    private func row(_ id: String, type: String = "expense", amount: Int64, note: String? = nil, with: [String]? = nil, place: String? = nil, category: String? = nil) -> TransactionModel {
+        var t = TransactionModel(id: id, ownerID: "o", walletID: "w1", categoryID: category, jarID: nil, jarName: nil, type: type, amount: amount, adjustmentDirection: nil, creditKind: nil, creditPaymentID: nil, travelEventID: nil, occurredAt: "2026-12-01T03:00:00Z", note: note, includedInReports: true, transferID: nil, createdAt: "", updatedAt: "")
+        t.with = with; t.locationLabel = place
+        return t
+    }
+
+    func testSearchMatchesWithPlaceAmountAndIgnoresAccents() {
+        let rows = [row("a", amount: 45000, with: ["Lan"]), row("b", amount: 9000, place: "Đà Lạt"), row("c", amount: 120000, note: "cà phê")]
+        XCTAssertEqual(TransactionsViewModel.search(rows, query: "lan", categories: []).map(\.id), ["a"])
+        XCTAssertEqual(TransactionsViewModel.search(rows, query: "da lat", categories: []).map(\.id), ["b"])
+        XCTAssertEqual(TransactionsViewModel.search(rows, query: "120000", categories: []).map(\.id), ["c"])
+        XCTAssertEqual(TransactionsViewModel.search(rows, query: "ca phe", categories: []).map(\.id), ["c"])
+    }
+
+    func testTypeAndCategoryFiltersWorkWithoutKeyword() {
+        let rows = [row("a", type: "income", amount: 1, category: "k1"), row("b", amount: 2, category: "k1"), row("c", amount: 3, category: "k2")]
+        XCTAssertEqual(TransactionsViewModel.search(rows, query: "", categories: [], type: "expense", categoryID: "k1").map(\.id), ["b"])
+        XCTAssertTrue(TransactionsViewModel.search(rows, query: "", categories: []).isEmpty)
+    }
+}
+
+final class TransactionCSVTests: XCTestCase {
+    func testCSVQuotesAndOrdersRows() {
+        var t = TransactionModel(id: "a", ownerID: "o", walletID: "w", categoryID: "c", jarID: nil, jarName: nil, type: "expense", amount: 45000, adjustmentDirection: nil, creditKind: nil, creditPaymentID: nil, travelEventID: nil, occurredAt: "2026-12-01T03:00:00Z", note: "cà phê, \"ngon\"", includedInReports: true, transferID: nil, createdAt: "", updatedAt: "")
+        t.with = ["Lan", "Minh"]
+        let csv = TransactionCSV.make(transactions: [t], walletNames: ["w": "Ví chính"], categoryNames: ["c": "Ăn uống"], timeZone: TimeZone(identifier: "Asia/Ho_Chi_Minh")!)
+        let lines = csv.split(separator: "\n")
+        XCTAssertEqual(lines.count, 2)
+        XCTAssertEqual(lines[1], "2026-12-01,Chi,Ví chính,Ăn uống,45000,\"cà phê, \"\"ngon\"\"\",Lan; Minh,")
+    }
+}

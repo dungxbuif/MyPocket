@@ -84,7 +84,7 @@ require more than REST does.
   unless `limit` or `cursor` is used.
 
 The inventory figures in the Decision section are the 2026-10-20 baseline; the
-current catalog has 130 tools and 21 excluded entries.
+current catalog has 135 tools and 21 excluded entries.
 
 ## Alternatives
 

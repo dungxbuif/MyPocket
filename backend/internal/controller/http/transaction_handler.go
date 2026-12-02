@@ -398,6 +398,7 @@ func (h *TransactionHandler) DeleteTransfer(c *gin.Context) {
 // @Param to query string false "Exclusive RFC3339 upper bound"
 // @Param wallet_id query string false "Wallet filter"
 // @Param category_id query string false "Category filter"
+// @Param travel_event_id query string false "Travel event filter"
 // @Param type query string false "income, expense or adjustment"
 // @Param limit query int false "Page size 1-500; without paging or filter parameters the whole ledger is returned"
 // @Param cursor query string false "meta.next_cursor of the previous page, with the same filters"
@@ -749,7 +750,7 @@ func (h *TransactionHandler) UpdateTransaction(c *gin.Context) {
 		return
 	}
 	if existing.Type == entity.TransactionTypeAdjustment {
-		transactionBadRequest(c, "Điều chỉnh số dư là bất biến; hãy tạo một điều chỉnh mới để bù trừ.")
+		transactionBadRequest(c, "Điều chỉnh số dư không sửa được; hãy xóa nó hoặc tạo một điều chỉnh mới để bù trừ.")
 		return
 	}
 	input, occurredAt, valid := h.bindAndValidate(c, owner, existing)
@@ -833,10 +834,6 @@ func (h *TransactionHandler) DeleteTransaction(c *gin.Context) {
 		}
 		if existing.CreditKind != nil {
 			transactionBadRequest(c, transactionCreditWalletMessage)
-			return
-		}
-		if existing.Type == entity.TransactionTypeAdjustment {
-			transactionBadRequest(c, "Điều chỉnh số dư là bất biến; hãy tạo một điều chỉnh mới để bù trừ.")
 			return
 		}
 	}
