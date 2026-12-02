@@ -2,9 +2,9 @@
 artifact_type: release_note
 version: 0.0.4
 date: 2026-12-02
-status: draft
+status: verified
 source_tag: prod-0.0.4
-source_commit: pending
+source_commit: e5f861ae590e2aaf6869a96235380dac526e0272
 ---
 
 # MyPocket 0.0.4 — parity server work and MCP agent contract
@@ -30,7 +30,20 @@ See the `prod-0.0.4` entry in [CHANGELOG](CHANGELOG.md). One additive migration
 
 ## Production acceptance
 
-Pending. Filled in after the protected app and ops pipelines finish.
+- Protected app pipeline #149 passed for source tag `prod-0.0.4` (release:main, build:image, promote:homelab-ops). Promotion created the ops receipt tag `mypocket-prod-0.0.4`.
+- Protected ops pipeline #150 passed validate, deploy and verify jobs on the `cd-production` runner. The job logs are terse; the contract's detailed checks are not reproduced here.
+- Independent checks after the pipeline: public `GET /api/v1/health` returned 200 `status=ok`, and the live OpenAPI document (119 paths) lists `location_label`, `remind_at` and the transaction list `cursor` parameter, which exist only in this release.
+- Not checked: the migration receipt's schema number and digest were not read from the ops artifacts; authenticated reads against production data were not made.
+
+### Incident during the release
+
+The wildcard certificate `*.dungxbuif.com` expired on 2026-12-01. The Pi5 Traefik
+container had been recreated without the Cloudflare DNS token, so DNS-01
+renewal could not run. After the tag was pushed, the token was supplied to the
+container through a file, Traefik issued a new certificate (valid until
+2027-03-02) and the queued app jobs then completed. Follow-ups: store the token
+in the secret vault, put the Traefik definition under IaC and alert on
+certificates with less than 14 days left.
 
 ## Rollback
 
