@@ -225,6 +225,15 @@ enum TransactionDetailPresentation {
             rows.append(Row(title: "Ghi chú", value: note))
         }
         rows.append(Row(title: "Ngày", value: MPFormat.shortDate(transaction.occurredAt, timeZone: timeZone)))
+        if let people = transaction.with, !people.isEmpty {
+            rows.append(Row(title: "Với", value: people.joined(separator: ", ")))
+        }
+        if let place = transaction.locationLabel, !place.isEmpty {
+            rows.append(Row(title: "Địa điểm", value: place))
+        }
+        if let raw = transaction.remindAt, let date = MPFormat.parseInstant(raw) {
+            rows.append(Row(title: "Nhắc nhở", value: TransactionReminderScheduler.label(for: date, timeZone: timeZone)))
+        }
         rows.append(Row(
             title: "Báo cáo",
             value: transaction.includedInReports ? "Được tính vào báo cáo" : "Không tính vào báo cáo"
@@ -685,6 +694,10 @@ final class TransactionsViewModel: ObservableObject {
             reloadRequested = false
             await loadOnce()
         } while reloadRequested && pendingBackground == 0 && !Task.isCancelled
+        // A failed read with nothing on screen must not wipe the scheduled reminders.
+        if errorMessage == nil || !shownTransactions.isEmpty {
+            await TransactionReminderScheduler.reconcile(rows: shownTransactions)
+        }
     }
 
     private func loadOnce() async {
@@ -1501,6 +1514,10 @@ struct TransactionEditorView: View {
     @State private var isSaving = false
     @State private var errorMessage: String?
     @State private var showDetails = false
+    @State private var details: TransactionDetailsDraft
+    @State private var reminderDate = Date()
+
+    private var supportsDetails: Bool { financialQueue?.capabilities?.supportsTransactionDetails == true }
     @State private var initialDraft: DraftSnapshot?
     @State private var discardPresented = false
     @State private var exitToAI = false
@@ -1519,12 +1536,13 @@ struct TransactionEditorView: View {
         let travelEventID: String
         let includedInReports: Bool
         let date: Date
+        let details: TransactionDetailsDraft
     }
 
     private var draftSnapshot: DraftSnapshot {
         DraftSnapshot(mode: mode, type: type, amount: amount, note: note, debtDirection: debtDirection, debtCounterparty: debtCounterparty, debtDueOn: debtDueOn, walletID: walletID,
                       categoryID: categoryID, jarID: jarID, travelEventID: travelEventID,
-                      includedInReports: includedInReports, date: date)
+                      includedInReports: includedInReports, date: date, details: details)
     }
 
     private var hasUnsavedChanges: Bool {
@@ -1571,6 +1589,10 @@ struct TransactionEditorView: View {
         _travelEventID = State(initialValue: draft?.travelEventID ?? transaction?.travelEventID ?? "")
         _includedInReports = State(initialValue: draft?.includedInReports ?? transaction?.includedInReports ?? true)
         _showDetails = State(initialValue: transaction != nil || queuedMutation != nil)
+        _details = State(initialValue: TransactionDetailsDraft(
+            with: draft?.with ?? transaction?.with,
+            locationLabel: draft?.locationLabel ?? transaction?.locationLabel,
+            remindAt: draft?.remindAt ?? transaction?.remindAt))
         if let raw = draft?.occurredAt ?? transaction?.occurredAt, let date = MPFormat.parseInstant(raw) { _date = State(initialValue: date) }
         _debtDueOn = State(initialValue: MPFormat.calendarDateString(Date(), timeZone: TimeZone(identifier: timezone) ?? .current))
     }
@@ -1608,14 +1630,37 @@ struct TransactionEditorView: View {
             }
             if showDetails && !isDebtMode {
                 MPSurfaceCard(style: .grouped) {
-                    MPGroupedRow {
-                        VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
-                            MPCheckboxRow(
-                                title: "Không tính vào báo cáo",
-                                isSelected: !includedInReports,
-                                accessibilityIdentifier: "transaction-include-reports-checkbox"
-                            ) {
-                                includedInReports.toggle()
+                    VStack(alignment: .leading, spacing: 0) {
+                        MPGroupedRow {
+                            VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
+                                MPCheckboxRow(
+                                    title: "Không tính vào báo cáo",
+                                    isSelected: !includedInReports,
+                                    accessibilityIdentifier: "transaction-include-reports-checkbox"
+                                ) {
+                                    includedInReports.toggle()
+                                }
+                            }
+                        }
+                        if supportsDetails {
+                            MPInsetDivider()
+                            MPGroupedRow {
+                                MPTextSheetRow(title: "Với", sheetTitle: "Giao dịch với ai", iconName: "person", emptyValue: "Thêm người", placeholder: "Ví dụ: An, Bình", text: $details.people,
+                                               rowIdentifier: "transaction-with-row", sheetIdentifier: "transaction-with-editor", saveTitle: "Lưu", saveIdentifier: "transaction-with-save")
+                            }
+                            MPInsetDivider()
+                            MPGroupedRow {
+                                MPTextSheetRow(title: "Địa điểm", sheetTitle: "Địa điểm", iconName: "mappin.and.ellipse", emptyValue: "Thêm địa điểm", placeholder: "Ví dụ: Chợ Bến Thành", text: $details.location,
+                                               rowIdentifier: "transaction-location-row", sheetIdentifier: "transaction-location-editor", saveTitle: "Lưu", saveIdentifier: "transaction-location-save")
+                            }
+                            MPInsetDivider()
+                            MPGroupedRow {
+                                VStack(alignment: .leading, spacing: MPMetrics.rowSpacing) {
+                                    MPCheckboxRow(title: "Nhắc nhở", isSelected: details.remindAt != nil, accessibilityIdentifier: "transaction-reminder-checkbox") { toggleReminder() }
+                                    if details.remindAt != nil {
+                                        MPDateTimeField(title: "Thời điểm nhắc", date: reminderBinding, timeZone: timezone)
+                                    }
+                                }
                             }
                         }
                     }
@@ -1650,6 +1695,7 @@ struct TransactionEditorView: View {
         .task {
             if walletID.isEmpty { walletID = TransactionsViewModel.ordinaryTransactionWallets(wallets).first?.id ?? "" }
             clearInvalidCategory()
+            if let raw = details.remindAt, let value = MPFormat.parseInstant(raw) { reminderDate = value }
             if initialDraft == nil { initialDraft = draftSnapshot }
             await loadJarSummary()
             if queuedMutation != nil {
@@ -1755,6 +1801,20 @@ struct TransactionEditorView: View {
         }
     }
 
+    private var reminderBinding: Binding<Date> {
+        Binding(get: { reminderDate }, set: { value in
+            reminderDate = value
+            details.remindAt = Self.timestamp(from: value, timezone: timezone)
+        })
+    }
+
+    /// Turning it on suggests 08:00 a week from today and asks for notification permission.
+    private func toggleReminder() {
+        guard details.remindAt == nil else { details.remindAt = nil; return }
+        reminderBinding.wrappedValue = TransactionReminderScheduler.suggestedDate(now: Date(), timeZone: accountZone)
+        Task { await TransactionReminderScheduler.requestPermission() }
+    }
+
     /// The same note row and sheet on all three entry tabs.
     private var noteRow: some View {
         MPTextSheetRow(title: "Ghi chú", sheetTitle: "Ghi chú giao dịch", emptyValue: "Thêm ghi chú", placeholder: "Ví dụ: Ăn trưa", text: $note,
@@ -1845,6 +1905,10 @@ struct TransactionEditorView: View {
             errorMessage = "Chuyến đã chọn không áp dụng cho ví này. Hãy chọn chuyến khác hoặc gỡ liên kết."
             return
         }
+        if supportsDetails, let message = details.validationMessage {
+            errorMessage = message
+            return
+        }
         isSaving = true
         errorMessage = nil
         defer { isSaving = false }
@@ -1871,7 +1935,11 @@ struct TransactionEditorView: View {
                 ? false
                 : autoLinkTravel
             let occurredAt = queuedTransactionInput.flatMap { MPFormat.parseInstant($0.occurredAt) == date ? $0.occurredAt : nil } ?? Self.timestamp(from: date, timezone: timezone)
-            let input = TransactionInputModel(walletID: wallet.id, categoryID: selectedCategory.id, jarID: jarID.isEmpty ? nil : jarID, type: type, amount: parsed, occurredAt: occurredAt, note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.trimmingCharacters(in: .whitespacesAndNewlines), includedInReports: includedInReports, travelEventID: selectedTravelEventID, autoLinkTravel: autoLinkTravel)
+            var input = TransactionInputModel(walletID: wallet.id, categoryID: selectedCategory.id, jarID: jarID.isEmpty ? nil : jarID, type: type, amount: parsed, occurredAt: occurredAt, note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.trimmingCharacters(in: .whitespacesAndNewlines), includedInReports: includedInReports, travelEventID: selectedTravelEventID, autoLinkTravel: autoLinkTravel)
+            if supportsDetails {
+                // A stored row keeps untouched values; a new row or replaced draft states them all.
+                details.apply(to: &input, original: transaction.map { TransactionDetailsDraft(with: $0.with, locationLabel: $0.locationLabel, remindAt: $0.remindAt) })
+            }
             if let transaction {
                 var versioned = input
                 versioned.expectedVersion = transaction.version

@@ -349,6 +349,12 @@ struct LedgerProjection {
         rows.removeAll(where: matches)
     }
 
+    private static func applyDetails(_ input: TransactionInputModel, to row: inout TransactionModel) {
+        if let with = input.with { row.with = with.isEmpty ? nil : with }
+        if let label = input.locationLabel { row.locationLabel = label.isEmpty ? nil : label }
+        if let remindAt = input.remindAt { row.remindAt = remindAt.isEmpty ? nil : remindAt }
+    }
+
     private mutating func apply(_ intent: OutboxMutation) {
         let waiting = intent.state != .applied
         let local = Self.localIDPrefix + intent.id.uuidString
@@ -362,6 +368,7 @@ struct LedgerProjection {
             var created = row(input.id ?? local, input.walletID, input.type, input.amount, input.occurredAt, input.note)
             created.categoryID = input.categoryID; created.jarID = input.jarID
             created.travelEventID = input.travelEventID; created.includedInReports = input.includedInReports
+            Self.applyDetails(input, to: &created)
             add(created, confirmedAs: intent.serverResourceIDs, waiting: waiting)
         case .transfer(let input):
             var source = row(input.sourceID ?? local + "-out", input.sourceWalletID, "expense", input.amount, input.occurredAt, input.note)
@@ -377,6 +384,7 @@ struct LedgerProjection {
                     row.walletID = input.walletID; row.categoryID = input.categoryID; row.jarID = input.jarID
                     row.type = input.type; row.amount = input.amount; row.occurredAt = input.occurredAt
                     row.note = input.note; row.includedInReports = input.includedInReports
+                    Self.applyDetails(input, to: &row)
                 }
             case .travel:
                 change(where: { $0.id == value.targetID }, waiting: waiting) { $0.travelEventID = value.travelEventID }

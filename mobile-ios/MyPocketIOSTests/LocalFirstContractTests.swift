@@ -498,3 +498,88 @@ final class OverviewTopSpendingTests: XCTestCase {
         XCTAssertEqual(result.map(\.percent), [80, 20])
     }
 }
+
+final class TransactionDetailsContractTests: XCTestCase {
+    private func input() -> TransactionInputModel {
+        TransactionInputModel(walletID: "w", categoryID: "c", jarID: nil, type: "expense", amount: 1000,
+                              occurredAt: "2026-12-02T08:00:00+07:00", note: nil, includedInReports: true)
+    }
+
+    private func wire(_ value: TransactionInputModel) throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder.mypocket.encode(value)) as? [String: Any])
+    }
+
+    func testUntouchedDetailsAreNotSent() throws {
+        let original = TransactionDetailsDraft(with: ["An"], locationLabel: "Chợ", remindAt: nil)
+        var value = input()
+        original.apply(to: &value, original: original)
+        let json = try wire(value)
+        XCTAssertNil(json["with"])
+        XCTAssertNil(json["location_label"])
+        XCTAssertNil(json["remind_at"])
+    }
+
+    func testClearedDetailsAreSentAsEmptyValues() throws {
+        let original = TransactionDetailsDraft(with: ["An"], locationLabel: "Chợ", remindAt: "2026-12-09T08:00:00+07:00")
+        var value = input()
+        TransactionDetailsDraft().apply(to: &value, original: original)
+        let json = try wire(value)
+        XCTAssertEqual(json["with"] as? [String], [])
+        XCTAssertEqual(json["location_label"] as? String, "")
+        XCTAssertEqual(json["remind_at"] as? String, "")
+    }
+
+    func testNamesAreTrimmedAndDeduplicatedAndLimited() {
+        XCTAssertEqual(TransactionDetailsDraft(people: " An ,bình, an,, Lê   Nam ").names, ["An", "bình", "Lê Nam"])
+        XCTAssertNotNil(TransactionDetailsDraft(people: (1...11).map(String.init).joined(separator: ",")).validationMessage)
+        XCTAssertNotNil(TransactionDetailsDraft(location: String(repeating: "a", count: 201)).validationMessage)
+        XCTAssertNil(TransactionDetailsDraft(people: "An").validationMessage)
+    }
+
+    func testQueuedPayloadWithoutDetailsStillDecodes() throws {
+        let old = #"{"walletID":"w","type":"expense","amount":1,"occurredAt":"2026-12-02T08:00:00+07:00","includedInReports":true}"#
+        let value = try JSONDecoder().decode(TransactionInputModel.self, from: Data(old.utf8))
+        XCTAssertNil(value.with)
+        XCTAssertNil(value.remindAt)
+    }
+
+    func testDetailsAreOfferedOnlyWhenTheServerAdvertisesThem() throws {
+        let base = #"{"contract_version":1,"enabled":true,"operations":[],"receipt_metadata":"/meta/mutation","idempotency_key_required_for_offline":true,"legacy_unkeyed_online":true"#
+        let old = try JSONDecoder.mypocket.decode(OfflineSyncCapabilitiesModel.self, from: Data((base + "}").utf8))
+        let new = try JSONDecoder.mypocket.decode(OfflineSyncCapabilitiesModel.self, from: Data((base + #","features":["transaction_details_v1"]}"#).utf8))
+        XCTAssertFalse(old.supportsTransactionDetails)
+        XCTAssertTrue(new.supportsTransactionDetails)
+        // The cached copy must survive its own round trip.
+        let cached = try JSONDecoder().decode(OfflineSyncCapabilitiesModel.self, from: JSONEncoder().encode(new))
+        XCTAssertTrue(cached.supportsTransactionDetails)
+    }
+
+    func testRemindersKeepOnlyFutureTimesSoonestFirstWithinTheSystemLimit() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func row(_ id: String, _ offset: TimeInterval?) -> TransactionModel {
+            var value = TransactionModel(id: id, ownerID: "o", walletID: "w", type: "expense", amount: 1,
+                                         occurredAt: "2026-12-02T08:00:00Z", note: nil, includedInReports: true,
+                                         createdAt: "", updatedAt: "")
+            value.remindAt = offset.map { ISO8601DateFormatter().string(from: now.addingTimeInterval($0)) }
+            return value
+        }
+        let planned = TransactionReminderScheduler.plan(rows: [row("late", 7200), row("none", nil), row("past", -60), row("soon", 600)], now: now)
+        XCTAssertEqual(planned.map(\.identifier), ["soon", "late"].map { TransactionReminderScheduler.prefix + $0 })
+        let many = (0..<80).map { row("r\($0)", TimeInterval(60 + $0)) }
+        XCTAssertEqual(TransactionReminderScheduler.plan(rows: many, now: now).count, TransactionReminderScheduler.limit)
+    }
+
+    func testDetailScreenListsStoredDetails() {
+        var value = TransactionModel(id: "t", ownerID: "o", walletID: "w", type: "expense", amount: 1,
+                                     occurredAt: "2026-12-02T08:00:00Z", note: nil, includedInReports: true,
+                                     createdAt: "", updatedAt: "")
+        value.with = ["An", "Bình"]
+        value.locationLabel = "Chợ"
+        value.remindAt = "2026-12-09T01:00:00Z"
+        let rows = TransactionDetailPresentation.rows(transaction: value, categoryName: nil, walletName: nil,
+                                                      timeZone: TimeZone(identifier: "Asia/Ho_Chi_Minh")!)
+        XCTAssertEqual(rows.first { $0.title == "Với" }?.value, "An, Bình")
+        XCTAssertEqual(rows.first { $0.title == "Địa điểm" }?.value, "Chợ")
+        XCTAssertEqual(rows.first { $0.title == "Nhắc nhở" }?.value, "08:00, 09/12/2026")
+    }
+}

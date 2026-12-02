@@ -11,6 +11,10 @@ struct OfflineSyncCapabilitiesModel: Codable, Equatable, Sendable {
     var transactionCreateContext: String? = nil
     var clientIDs: Bool? = nil
     var versionedWrites: Bool? = nil
+    var features: [String]? = nil
+
+    /// An older server ignores unknown fields, so details are offered only when advertised.
+    var supportsTransactionDetails: Bool { features?.contains("transaction_details_v1") == true }
 
     static let createOperations: Set<String> = ["transaction.create", "transfer.create"]
 
@@ -249,6 +253,9 @@ struct TransactionModel: Codable, Identifiable, Equatable, Sendable {
     var updatedAt: String
     /// Server optimistic-lock version; sent back as `expected_version` when editing.
     var version: Int64? = nil
+    var with: [String]? = nil
+    var locationLabel: String? = nil
+    var remindAt: String? = nil
 }
 
 struct TransactionInputModel: Codable, Sendable {
@@ -266,6 +273,57 @@ struct TransactionInputModel: Codable, Sendable {
     var expectedVersion: Int64? = nil
     /// Client generated row identifier, sent only when the server honours it.
     var id: String? = nil
+    /// Details: nil leaves the stored value, an empty value clears it.
+    var with: [String]? = nil
+    var locationLabel: String? = nil
+    var remindAt: String? = nil
+}
+
+/// "Với", place and reminder as the editor holds them.
+struct TransactionDetailsDraft: Equatable {
+    static let maxPeople = 10
+    static let maxPersonLength = 80
+    static let maxLocationLength = 200
+
+    var people = ""
+    var location = ""
+    var remindAt: String? = nil
+
+    init(people: String = "", location: String = "", remindAt: String? = nil) {
+        self.people = people
+        self.location = location
+        self.remindAt = remindAt
+    }
+
+    init(with: [String]?, locationLabel: String?, remindAt: String?) {
+        self.init(people: (with ?? []).joined(separator: ", "), location: locationLabel ?? "",
+                  remindAt: remindAt.flatMap { $0.isEmpty ? nil : $0 })
+    }
+
+    /// Comma separated names, trimmed, without case-insensitive repeats.
+    var names: [String] {
+        var seen = Set<String>()
+        return people.split(whereSeparator: { $0 == "," || $0.isNewline })
+            .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+
+    private var trimmedLocation: String { location.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var validationMessage: String? {
+        if names.count > Self.maxPeople { return "Mục Với tối đa \(Self.maxPeople) người." }
+        if names.contains(where: { $0.unicodeScalars.count > Self.maxPersonLength }) { return "Mỗi tên tối đa \(Self.maxPersonLength) ký tự." }
+        if trimmedLocation.unicodeScalars.count > Self.maxLocationLength { return "Địa điểm tối đa \(Self.maxLocationLength) ký tự." }
+        return nil
+    }
+
+    /// Writes only what differs from `original` (nil when creating), so an untouched value is kept.
+    func apply(to input: inout TransactionInputModel, original: TransactionDetailsDraft?) {
+        let before = original ?? TransactionDetailsDraft()
+        if names != before.names { input.with = names }
+        if trimmedLocation != before.trimmedLocation { input.locationLabel = trimmedLocation }
+        if remindAt != before.remindAt { input.remindAt = remindAt ?? "" }
+    }
 }
 
 struct BankNotificationImportInputModel: Codable, Sendable {

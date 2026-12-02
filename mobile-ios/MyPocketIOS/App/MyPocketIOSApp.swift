@@ -122,3 +122,79 @@ final class PushNotificationCoordinator: NSObject, UNUserNotificationCenterDeleg
         [.banner, .sound, .badge]
     }
 }
+
+/// Reminders are local notifications rebuilt from the synced ledger; the server only
+/// stores the time. The text is generic because it shows on the lock screen.
+enum TransactionReminderScheduler {
+    struct Reminder: Equatable {
+        let identifier: String
+        let date: Date
+    }
+
+    static let prefix = "mypocket.transaction-reminder."
+    /// iOS keeps at most 64 pending local notifications per app.
+    static let limit = 60
+
+    static func plan(rows: [TransactionModel], now: Date) -> [Reminder] {
+        rows.compactMap { row -> Reminder? in
+            guard let raw = row.remindAt, let date = MPFormat.parseInstant(raw), date > now else { return nil }
+            return Reminder(identifier: prefix + row.id, date: date)
+        }
+        .sorted { ($0.date, $0.identifier) < ($1.date, $1.identifier) }
+        .prefix(limit)
+        .map { $0 }
+    }
+
+    static func suggestedDate(now: Date, timeZone: TimeZone) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let day = calendar.date(byAdding: .day, value: 7, to: now) ?? now
+        return calendar.date(bySettingHour: 8, minute: 0, second: 0, of: day) ?? day
+    }
+
+    static func label(for date: Date, timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "vi_VN")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "HH:mm, dd/MM/yyyy"
+        return formatter.string(from: date)
+    }
+
+    private static var isUITest: Bool {
+#if DEBUG
+        ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-UITest") }
+#else
+        false
+#endif
+    }
+
+    static func requestPermission() async {
+        guard !isUITest else { return }
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+    }
+
+    /// Replaces this app's pending reminders with the ones the ledger asks for.
+    static func reconcile(rows: [TransactionModel], now: Date = Date()) async {
+        guard !isUITest else { return }
+        let center = UNUserNotificationCenter.current()
+        await cancelAll()
+        let status = await center.notificationSettings().authorizationStatus
+        guard status == .authorized || status == .provisional else { return }
+        for reminder in plan(rows: rows, now: now) {
+            let content = UNMutableNotificationContent()
+            content.title = "MyPocket"
+            content.body = "Bạn có một nhắc nhở giao dịch."
+            content.sound = .default
+            let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: reminder.date)
+            try? await center.add(UNNotificationRequest(identifier: reminder.identifier, content: content,
+                                                        trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
+        }
+    }
+
+    /// Also used at sign-out so one account's reminders never fire for the next.
+    static func cancelAll() async {
+        let center = UNUserNotificationCenter.current()
+        let ours = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
+        center.removePendingNotificationRequests(withIdentifiers: ours)
+    }
+}
