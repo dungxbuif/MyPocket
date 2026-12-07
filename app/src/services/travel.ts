@@ -6,8 +6,10 @@ export type TravelEvent = {
   owner_id: string;
   name: string;
   context?: string | null;
+  wallet_id?: string | null;
   starts_on?: string | null;
   ends_on?: string | null;
+  completed_at?: string | null;
   active: boolean;
   created_at: string;
   updated_at: string;

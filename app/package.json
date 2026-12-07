@@ -20,6 +20,7 @@
     "test:auth": "node scripts/auth.test.mjs",
     "test:storage": "node --test scripts/owner-scope-storage.test.mjs",
     "test:offline-outbox": "node scripts/offline-outbox-browser.test.mjs",
+    "test:quick-add-cache": "node scripts/quick-add-read-cache.test.mjs",
     "test:ai-history": "node --test scripts/ai-advisor-history.test.ts",
     "test:ai-advisor": "npm run test:ai-history && node scripts/ai-advisor-markdown.test.mjs",
     "test:wallet-scope": "node scripts/wallet-scope-navigation.test.mjs",

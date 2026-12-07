@@ -193,3 +193,35 @@ flow against a disposable API with owner switching and receipt readback.
 The coordinator included the sender suite in `test:web` and re-ran the full
 focused list (181/181), design gates, PWA/AI release gate and production build.
 The browser outbox storage test remains a separate Mac/Chrome command.
+
+## Next slice: Quick Add read snapshot and form integration
+
+The editor needs wallet and category choices before an offline create can be
+queued. Persist only successful authenticated snapshots for the current owner
+and normalized API origin in IndexedDB. Validate the owner/origin and required
+row fields on read; missing or corrupt snapshots fail closed. A cached wallet
+balance is never presented as current. On a connected open, paint a prior
+snapshot promptly and refresh from the server; on an offline open, identify
+the snapshot as saved data and allow only the two keyed create operations.
+Edits, deletion, jar configuration changes and AI uploads remain online.
+
+For an ordinary create, include an explicit `travel_event_id` (possibly null)
+and `auto_link_travel:false` in the frozen body *before* the first POST. The
+owner-scoped Travel snapshot selects the sole active applicable trip when
+available; otherwise the editor must make the no-trip choice visible. A
+later trip must never change an intent already queued. The same UUID/body
+survive uncertain responses and tab restarts. Sender capability checks and
+receipt validation remain mandatory before settling applied. The account
+lifecycle stops the previous owner's wake listener and holds pending rows on
+logout; only the same owner's login may resume them. Expose queued/conflict/
+rejected status and a manual retry without claiming a queued item was saved.
+
+Proof requires disposable Chromium offline → online, a simulated commit with
+lost response, exact one-ledger-write readback, account switch isolation and
+browser restart. Keep public offline copy unchanged until this proof passes.
+
+Read-cache checkpoint: DeepSeek implemented an isolated IndexedDB adapter and
+real-Chromium harness. Coordinator review fixed numeric credit wallet fields
+and added the Travel wallet/completion fields to the browser API type. The
+cache test passes 74/74 checks. It is not connected to Quick Add yet, so it
+does not establish offline Save or a public release.
