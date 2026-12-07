@@ -12,6 +12,15 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Matched the web recurring editor to native positive-integer input and
+  same-item in-memory draft behavior. Owner switches, route leave and a
+  successful save clear the relevant drafts; pending saves cannot submit twice.
+  Local Chromium tests cover these states; API-backed edit/pause/run-due and
+  deployed-host acceptance are still open.
+- Updated Vite, seroval and source-map-js to patched compatible versions and
+  added a high-severity dependency audit to the protected web test job. A clean
+  local install, audit, design tests and build pass. The web image serves root,
+  deep links and assets on a disposable network; no production web rollout yet.
 - Added web routes for obligations, credit ledger, notifications, bank import
   review, account API keys and Settings CSV export; restored account navigation
   to Months and added transaction search with shareable `?search=1` links.

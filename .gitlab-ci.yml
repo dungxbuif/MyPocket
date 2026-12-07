@@ -61,6 +61,7 @@ test:web:
   script:
     - cd app
     - npm ci
+    - npm audit --audit-level=high
     - npm run check:design
     - npm run test:design
     - npm run test:release-gate

@@ -26,6 +26,11 @@ updated: 2026-12-08
 
 The root React app is being restored for `money.dungxbuif.com` with the mobile
 workflow inventory in [the web parity matrix](work/tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md).
+The local web image serves root, a deep link and static assets when the
+disposable Docker network provides the production `mypocket-api` DNS alias.
+The clean web dependency lockfile now passes a high-severity npm audit, and
+the tag-only `test:web` job enforces that gate. The ops web identity is enrolled
+on `homelab-ops/main`; live web remains 0/0 and public `/` still returns 404.
 The recurring web panel now binds its state and asynchronous callbacks to the
 authenticated owner. Local Chromium passes keyed and prop-only A/B switches,
 logout during a deferred response, and due execution refreshing back to an
