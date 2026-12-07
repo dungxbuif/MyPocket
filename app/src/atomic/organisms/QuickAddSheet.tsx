@@ -141,7 +141,7 @@ function queueMessage(operation: QuickAddOfflineOperation, category: QuickAddCre
   return operation === "transfer.create" ? COPY.queuedTransfer : COPY.queued;
 }
 
-export function QuickAddSheet({ onClose, onSaved, onAiEntry, onDuplicate, transaction, duplicateFrom, initialWalletID, transferOnly = false }: { onClose: () => void; onSaved: () => void; onAiEntry?: () => void; onDuplicate?: () => void; transaction?: Transaction; duplicateFrom?: Transaction; initialWalletID?: string; transferOnly?: boolean }) {
+export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onDuplicate, transaction, duplicateFrom, initialWalletID, transferOnly = false }: { onClose: () => void; onSaved: () => void; onQueueChanged?: () => void; onAiEntry?: () => void; onDuplicate?: () => void; transaction?: Transaction; duplicateFrom?: Transaction; initialWalletID?: string; transferOnly?: boolean }) {
   const timezone = useAccountTimezone();
   const [mode, setMode] = useState<"transaction" | "transfer">(transferOnly ? "transfer" : "transaction");
   const [state, setState] = useState(() => ({ ...initialState(transaction ?? duplicateFrom, timezone), walletID: transaction?.wallet_id ?? duplicateFrom?.wallet_id ?? initialWalletID ?? "" }));
@@ -421,6 +421,7 @@ export function QuickAddSheet({ onClose, onSaved, onAiEntry, onDuplicate, transa
       setError(enqueueErrorMessage(caught));
       return;
     }
+    onQueueChanged?.();
     // Foreground drain with a fresh capability check and receipt validation.
     // A failure here cannot erase the durable intent; the persisted state below
     // decides whether the UI may ever report it as server-saved.
@@ -431,6 +432,7 @@ export function QuickAddSheet({ onClose, onSaved, onAiEntry, onDuplicate, transa
       persistedState = statuses.find((row) => row.rowId === receipt.rowId)?.state ?? persistedState;
     } catch { /* never assume applied without a readable status */ }
     const category = classifyQuickAddCreateState(persistedState);
+    onQueueChanged?.();
     if (category === "verified") {
       onSaved();
       onClose();

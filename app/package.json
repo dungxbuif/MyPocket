@@ -23,6 +23,7 @@
     "test:quick-add-cache": "node scripts/quick-add-read-cache.test.mjs",
     "test:quick-add-offline-runtime": "node scripts/quick-add-offline-runtime.test.mjs",
     "test:quick-add-offline-form": "node --test scripts/quick-add-offline-form.test.mjs",
+    "test:quick-add-queue-lifecycle": "node --test scripts/quick-add-queue-lifecycle.test.mjs",
     "test:ai-history": "node --test scripts/ai-advisor-history.test.ts",
     "test:ai-advisor": "npm run test:ai-history && node scripts/ai-advisor-markdown.test.mjs",
     "test:wallet-scope": "node scripts/wallet-scope-navigation.test.mjs",

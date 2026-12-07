@@ -27,7 +27,7 @@ Implemented locally: obligations, credit ledger, notifications, bank import
 management, API-key lifecycle, Settings CSV, Months account entry, timezone
 auth fix, owner-scoped assistant pointer, transaction search and the web image
 promotion/ops route contracts. Open: full action-by-action fixture/deployed-host
-UAT, offline page lifecycle and recovery UI, full docs
+UAT, root-page offline acceptance and deployed receipt readback, full docs
 reconciliation and protected
 release. Public `/` still returns 404 until the ops rollout and route cutover.
 Source branch `codex/mypocket-web-port` is pushed to
@@ -42,9 +42,10 @@ owner/origin-scoped IndexedDB outbox primitive passes real-Chrome storage
 checks. The foreground sender now composes the three primitives and passes
 focused fake-server tests. Owner-scoped read cache and Quick Add offline
 coordinator now feed the form; disposable Chromium verifies queued status,
-lost-response replay, and same-intent UUID reuse after reopening. Next:
-page wake/logout lifecycle, queue recovery UI, two-owner browser E2E and
-production API verification. The
+lost-response replay, and same-intent UUID reuse after reopening. The
+owner-bound foreground lifecycle, queue status card and two-owner restart
+proof now pass locally. Next: root-page browser UAT and production API
+verification. The
 [runtime design](tickets/WEB-OFFLINE-RUNTIME-20261208-DETAIL_DESIGN.md) records
 the ordered implementation.
 Online transaction/transfer create drafts now send stable idempotency keys and

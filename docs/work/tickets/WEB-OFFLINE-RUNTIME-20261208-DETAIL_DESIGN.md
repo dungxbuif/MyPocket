@@ -242,3 +242,27 @@ Coordinator also blocks an ordinary offline create if the Travel snapshot is
 missing and handles secure-random failure without an unhandled rejection.
 Page wake/logout lifecycle, persistent queue recovery UI and deployed-host
 proof remain release gates.
+
+## Next slice: account-bound foreground wake and queue recovery
+
+The root page binds one runtime to the authenticated owner. On mount and a
+same-owner login, resume held intents; on `online`, visible foreground and a
+manual button, attempt a drain and refresh ledger data only after verified
+receipts. Show waiting/conflict/rejected counts without exposing a frozen body
+to another account. Schedule the next foreground retry for the persisted
+`nextAttemptAt` while the page is visible; remove listeners/timers on owner
+switch, logout or unmount. Logout and account switch hold the old owner's
+outbox and purge its read snapshot. A missing network during bootstrap may
+paint the stored unexpired owner profile for local cache access, but an HTTP
+auth rejection must clear the session. Browser tests must cover restart,
+two-owner isolation, logout hold, online wake and manual retry.
+
+Lifecycle checkpoint: DeepSeek implemented owner-bound foreground wake and a
+persistent queue-status card. A disposable Chromium/IndexedDB test covers
+restart, same-owner resume, owner isolation, logout hold, online wake and
+hidden-page suppression (19 browser checks); a service test covers retry
+timing and verified-only refresh. Coordinator review connected the open form
+to the status card immediately after enqueue and on final state change, and
+holds the old queue on bootstrap auth failure. The production build, design
+checks and focused browser tests pass. Root-page UAT and disposable deployed
+API receipt readback remain release gates; public offline copy stays unchanged.

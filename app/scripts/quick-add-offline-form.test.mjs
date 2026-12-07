@@ -205,6 +205,7 @@ const SAVED_AT = 1_760_000_000_000;
 let root = null;
 let saved = 0;
 let closed = 0;
+let queueChanged = 0;
 
 const config = () => window.__cfg;
 window.__console = [];
@@ -309,6 +310,7 @@ window.__h = {
     localStorage.clear();
     saved = 0;
     closed = 0;
+    queueChanged = 0;
     Object.assign(window.__cfg, {
       mode: "online",
       owner: "owner-a",
@@ -377,12 +379,14 @@ window.__h = {
     root.render(React.createElement(QuickAddSheet, Object.assign({
       onClose: () => { closed += 1; },
       onSaved: () => { saved += 1; },
+      onQueueChanged: () => { queueChanged += 1; },
     }, props)));
     return true;
   },
   unmount() { if (root) { root.unmount(); root = null; } return true; },
   text() { return document.body.innerText; },
   counters() { return { saved, closed }; },
+  queueChanges() { return queueChanged; },
   travelValue() {
     const select = document.querySelector('select[aria-label="Chọn chuyến đi"]');
     return select ? select.value : null;
@@ -604,6 +608,7 @@ test("Quick Add offline form paints last-known data, queues, and only reports ve
     await evaluate("window.__h.click('Lưu')");
     await waitFor(async () => (await text()).includes("đang chờ đồng bộ"), "the offline queued status");
     assert.deepEqual(await counters(), { saved: 0, closed: 0 }, "a queued create never calls onSaved/onClose");
+    assert.ok(await evaluate("window.__h.queueChanges()") >= 1, "the page is notified while the queued form remains open");
     const offlineRows = await rows();
     assert.equal(offlineRows.length, 1, "the offline intent is durable in IndexedDB");
     assert.equal(offlineRows[0].state, "retryWait", "a failed capability check settles to retryWait");
