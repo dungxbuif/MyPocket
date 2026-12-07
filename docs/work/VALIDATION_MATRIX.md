@@ -39,6 +39,7 @@ updated: 2026-12-08
 | Bank notification imports | PASS on disposable browser fixture: approved 20,000 VND import yielded one transaction; rejected 25,000 VND import yielded none, confirmed by read-only PostgreSQL. Full account numbers stayed masked in import and mapping views; mapping create/reload/delete returned to empty state. Ambiguous retry and owner switch remain open. |
 | Other fixture workflows | PASS locally: category create/edit, 100,000 VND jar allocation and reload, 100,000 VND budget using a 50,000 VND expense, recurring rule and reload, active trip plus read-only PostgreSQL confirmation of auto-linked transaction. Remaining per-row checks are in the web parity matrix. |
 | Production root | OPEN: `https://money.dungxbuif.com/` currently returns HTTP 404; no web deploy or route cutover has occurred. |
+| Source checkpoint | PASS: local branch `codex/mypocket-web-port` commit `023f2fa0` contains the web-port work and offline foundations; source is not pushed, merged, tagged or deployed. |
 | Whole-app mobile parity | OPEN: see the matrix for remaining action and platform-specific gates; no offline financial parity claim. |
 
 ## Portfolio correction read-model — 2026-11-27
