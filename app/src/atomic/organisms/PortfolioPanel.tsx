@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BaseButton } from "../atoms/BaseButton";
 import { BaseSelect, BaseTextInput, FormField } from "../atoms/FormField";
 import { SectionTitle } from "../atoms/SectionTitle";
@@ -10,7 +10,7 @@ import { createPortfolioAsset, createPortfolioTrade, fetchPortfolioSummary, type
 
 const today = new Date().toISOString().slice(0, 10);
 
-export function PortfolioPanel({ refreshKey = 0 }: { refreshKey?: number }) {
+export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; refreshKey?: number }) {
   const [summary, setSummary] = useState<PortfolioSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -19,35 +19,68 @@ export function PortfolioPanel({ refreshKey = 0 }: { refreshKey?: number }) {
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
-  const load = async () => {
+  // Generation guard mirroring RecurringPanel's native loadGeneration contract:
+  // a response from an abandoned load (owner switch, refresh, logout) never
+  // paints, and a failed reload drops the previously painted summary instead
+  // of exposing the previous owner's assets inside the error state.
+  const generationRef = useRef(0);
+  const ownerEpochRef = useRef(0);
+  const ownerRef = useRef(ownerID);
+
+  useEffect(() => () => { ++ownerEpochRef.current; }, [ownerID]);
+
+  const load = useCallback(async () => {
+    const generation = ++generationRef.current;
+    setLoading(true);
     try {
-      setLoading(true);
-      setSummary(await fetchPortfolioSummary());
+      const nextSummary = await fetchPortfolioSummary();
+      if (generationRef.current !== generation) return;
+      setSummary(nextSummary);
       setError("");
     } catch (nextError) {
+      if (generationRef.current !== generation) return;
+      setSummary(null);
       setError(nextError instanceof Error ? nextError.message : "Không thể tải danh mục đầu tư.");
     } finally {
-      setLoading(false);
+      if (generationRef.current === generation) setLoading(false);
     }
-  };
+  }, []);
 
-  useEffect(() => { void load(); }, [refreshKey]);
+  useEffect(() => {
+    const ownerChanged = ownerRef.current !== ownerID;
+    ownerRef.current = ownerID;
+    if (ownerChanged) {
+      // Drop every painted row, form draft and pending flag of the previous
+      // owner so nothing can repaint under the new session.
+      setSummary(null);
+      setError("");
+      setAssetForm({ symbol: "", name: "" });
+      setTradeForm({ assetID: "", side: "buy", quantity: "", unitPrice: "", fee: "0", occurredAt: today });
+      setPriceDrafts({});
+      setSaving(false);
+    }
+    void load();
+    return () => { ++generationRef.current; };
+  }, [ownerID, refreshKey, load]);
 
   const assets = summary?.assets ?? [];
   const selectedAsset = useMemo(() => assets.find(asset => asset.id === tradeForm.assetID), [assets, tradeForm.assetID]);
 
   const addAsset = async () => {
     if (saving || !assetForm.symbol.trim() || !assetForm.name.trim()) return;
+    const ownerEpoch = ownerEpochRef.current;
     try {
       setSaving(true);
       const created = await createPortfolioAsset({ symbol: assetForm.symbol.trim(), name: assetForm.name.trim() });
+      if (ownerEpochRef.current !== ownerEpoch) return;
       setAssetForm({ symbol: "", name: "" });
       setTradeForm(form => ({ ...form, assetID: form.assetID || created.id }));
       await load();
     } catch (nextError) {
+      if (ownerEpochRef.current !== ownerEpoch) return;
       setError(nextError instanceof Error ? nextError.message : "Không thể thêm tài sản.");
     } finally {
-      setSaving(false);
+      if (ownerEpochRef.current === ownerEpoch) setSaving(false);
     }
   };
 
@@ -59,15 +92,18 @@ export function PortfolioPanel({ refreshKey = 0 }: { refreshKey?: number }) {
       setError("Giá và phí phải là số nguyên VND không âm.");
       return;
     }
+    const ownerEpoch = ownerEpochRef.current;
     try {
       setSaving(true);
       await createPortfolioTrade(tradeForm.assetID, { side: tradeForm.side, quantity: tradeForm.quantity.trim(), unit_price: unitPrice, fee, occurred_at: new Date(`${tradeForm.occurredAt}T12:00:00`).toISOString() });
+      if (ownerEpochRef.current !== ownerEpoch) return;
       setTradeForm(form => ({ ...form, quantity: "", unitPrice: "", fee: "0" }));
       await load();
     } catch (nextError) {
+      if (ownerEpochRef.current !== ownerEpoch) return;
       setError(nextError instanceof Error ? nextError.message : "Không thể lưu giao dịch danh mục.");
     } finally {
-      setSaving(false);
+      if (ownerEpochRef.current === ownerEpoch) setSaving(false);
     }
   };
 
@@ -78,14 +114,17 @@ export function PortfolioPanel({ refreshKey = 0 }: { refreshKey?: number }) {
       setError("Giá hiện tại phải là số nguyên VND không âm.");
       return;
     }
+    const ownerEpoch = ownerEpochRef.current;
     try {
       setSaving(true);
       await updatePortfolioPrice(asset.id, value === "" ? null : Number(value));
+      if (ownerEpochRef.current !== ownerEpoch) return;
       await load();
     } catch (nextError) {
+      if (ownerEpochRef.current !== ownerEpoch) return;
       setError(nextError instanceof Error ? nextError.message : "Không thể cập nhật giá.");
     } finally {
-      setSaving(false);
+      if (ownerEpochRef.current === ownerEpoch) setSaving(false);
     }
   };
 

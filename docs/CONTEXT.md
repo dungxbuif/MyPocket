@@ -55,6 +55,9 @@ offline parity remain open per
 [the offline audit](work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md).
 Browser UAT also found and fixed missing Bearer headers in the Money Insider and
 Portfolio clients; both render against the disposable fixture after correction.
+Portfolio now keys its panel by authenticated owner and rejects stale loads and
+write callbacks. Chromium owner-switch acceptance passes 7/7, including a late
+owner-A response and B's 401; per-trade history UI and deployed-host UAT remain open.
 Ordinary web transaction and transfer creates now keep a stable request key
 while an open draft is unchanged. A network failure preserves the form and shows
 an uncertain-write warning; local Chromium offline-then-online retry produced

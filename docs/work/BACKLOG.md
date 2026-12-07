@@ -42,8 +42,9 @@ Source branch `codex/mypocket-web-port` is pushed to
 `homelab/mypocket`, not merged. The staged ops manifest and route/deploy
 contract are on `homelab-ops/main`; the web service is still 0/0 and the edge
 route remains unpublished.
-Insider and Portfolio 401 defects found in fixture UAT are fixed locally;
-Portfolio trade history and owner-switch browser checks remain open.
+Insider and Portfolio 401 defects found in fixture UAT are fixed locally.
+Portfolio owner isolation now passes real Chromium A/B, logout, 401 and empty
+state checks (7/7). Per-trade history UI and deployed-host checks remain open.
 Offline runtime Slice C foundation is local: the strict capability gate and
 owner-bound wake controller pass focused contract tests. A pure create receipt
 validator passes its focused suite. The

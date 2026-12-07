@@ -1,5 +1,15 @@
 # Portfolio page contract
 
+## Web owner isolation — 2026-12-08
+
+The `/account/portfolio` panel is keyed by authenticated owner. A prop-only
+owner change also clears old summary and form drafts, starts a new load, and
+ignores late responses or write callbacks from the previous owner. A failed
+load clears the old summary before showing its error. Run
+`npm run test:portfolio-owner-switch` in `app/` for disposable Chromium
+A/B, logout, 401 and empty-state coverage. Per-trade history and deployed-host
+acceptance remain open.
+
 ## Native list/detail redesign — 2026-11-26
 
 Supersedes the card layout described below where they differ.

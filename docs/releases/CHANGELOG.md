@@ -12,6 +12,9 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Bound Portfolio loads, form state and write callbacks to the authenticated
+  owner. A delayed old-owner response and a new-owner 401 cannot reveal the
+  previous owner's assets; Chromium owner-switch acceptance passes 7/7.
 - Matched the web recurring editor to native positive-integer input and
   same-item in-memory draft behavior. Owner switches, route leave and a
   successful save clear the relevant drafts; pending saves cannot submit twice.

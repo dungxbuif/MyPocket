@@ -6470,3 +6470,7 @@ Not proven: notification delivery on a device, offline save of details, place en
 ## Recurring web real-API acceptance — 2026-12-08
 
 - `cd app && npm run test:recurring-real-api`: PASS 1/1 on a disposable PostgreSQL database, Redis, Go API, Vite and Chromium. The browser created and reloaded a monthly schedule, edited and paused it, resumed it yearly with a due instant, ran due twice, saw one generated transaction, then deleted the schedule while the ledger row persisted. The test checks write counts and owner Bearer headers. Coordinator reran independently; disposable database cleanup verified. Public deployed-host acceptance remains open.
+
+## Portfolio web owner isolation — 2026-12-08
+
+- `cd app && npm run test:portfolio-owner-switch`: initial real Chromium run RED 4/7 (late owner-A response and new-owner 401 exposed A under B); after binding PortfolioPanel to owner and clearing stale data, coordinator reran GREEN 7/7. Covers prop-only A/B switch, production keyed remount, logout/unmount, 401 refresh failure, empty B and current absence of a per-trade surface. Per-trade history UI and deployed-host UAT remain open.
