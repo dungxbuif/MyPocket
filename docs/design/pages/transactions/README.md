@@ -389,6 +389,14 @@ the transaction's persisted report-inclusion value.
   local-first: the editor uses the persisted owner-scoped Travel snapshot
   fetched with `expectedOwnerID` when available, freezes the selected/no-trip result with `auto_link_travel=false`,
   and never re-evaluates a later active event during replay.
+- The web Quick Add offline slice uses the same explicit Travel decision before
+  enqueueing a keyed ordinary create. A saved wallet/category/Travel snapshot
+  must be labeled as last-known data; a queued row must be labeled as waiting
+  for sync, never as a server-saved transaction. An account switch invalidates
+  the editor's owner-bound cache and pending callbacks. The browser form may
+  offer offline create only after a real IndexedDB snapshot is readable; edits
+  and deletes keep their online policy. Public offline copy waits for a
+  disposable-browser offline-to-online proof with one ledger write.
 - Wallet current balance is derived from ledger rows: opening balance plus income minus expense, with adjustments adding or subtracting by direction. Credit balance follows the same signed ledger, while available credit is `credit_limit + current_balance`; credit rows are mutated only through the dedicated credit API. Editing/deleting an ordinary row changes the derived balance; an adjustment is immutable and must be compensated by an opposite adjustment.
 
 APIs: `GET/POST /api/v1/transactions`, `POST /api/v1/transactions/transfer`, `PATCH/DELETE /api/v1/transactions/transfer/{transfer_id}`, `POST /api/v1/transactions/adjustment`, `POST /api/v1/transactions/bulk-delete`, `PATCH/DELETE /api/v1/transactions/{id}`, `GET /api/v1/wallets`, `GET /api/v1/categories`, and `GET /api/v1/jars?month=YYYY-MM` for active jar options. Credit uses `POST /api/v1/credit/wallets/{id}/entries`, `POST /api/v1/credit/wallets/{id}/payments`, and `GET /api/v1/credit/wallets/{id}/statement`. Recurring schedules are managed separately from this editor at `/account/recurring`.

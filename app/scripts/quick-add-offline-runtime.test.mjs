@@ -228,6 +228,27 @@ const suite = String.raw`async () => {
   check("status lists both waiting intents", before.length === 2 && before.every((row) => row.state === "pending"), before);
   check("status never exposes the frozen body", before.every((row) => !Object.prototype.hasOwnProperty.call(row, "body")));
 
+  const reusableTx = await runtimeA.findReusableIntent({ operation: "transaction.create", body: makeTx({ amount: 12000 }) });
+  check("a pending intent is reusable by operation and body", reusableTx !== null && reusableTx.rowId === receiptA.rowId && reusableTx.idempotencyKey === keyA.toLowerCase() && reusableTx.state === "pending", reusableTx);
+  const reusableTransfer = await runtimeA.findReusableIntent({ operation: "transfer.create", body: makeTransfer() });
+  check("a pending transfer is reusable by its own operation", reusableTransfer !== null && reusableTransfer.rowId === receiptB.rowId && reusableTransfer.idempotencyKey === keyB.toLowerCase(), reusableTransfer);
+  const reorderedBody = {
+    auto_link_travel: false,
+    included_in_reports: true,
+    note: "Quick Add offline",
+    occurred_at: "2026-12-08T10:00:00+07:00",
+    amount: 12000,
+    type: "expense",
+    travel_event_id: null,
+    jar_id: null,
+    category_id: "category-a",
+    wallet_id: "wallet-a",
+  };
+  const canonicalMatch = await runtimeA.findReusableIntent({ operation: "transaction.create", body: reorderedBody });
+  check("canonical key order and equivalent instant still match", canonicalMatch !== null && canonicalMatch.rowId === receiptA.rowId, canonicalMatch);
+  check("a different operation does not match", (await runtimeA.findReusableIntent({ operation: "transfer.create", body: makeTx({ amount: 12000 }) })) === null);
+  check("a different body does not match", (await runtimeA.findReusableIntent({ operation: "transaction.create", body: makeTx({ amount: 12001 }) })) === null);
+
   const drained = await runtimeA.drain();
   check("drain reports verified applications", drained.status === "drained" && drained.sent === 2 && drained.applied === 2, drained);
   check("each send got a fresh capability check", capabilityCalls.length === 2, capabilityCalls.length);
@@ -238,6 +259,7 @@ const suite = String.raw`async () => {
   check("the transfer route is used", creates[1].target.endsWith("/api/v1/transactions/transfer"), creates[1].target);
   const after = await runtimeA.listStatuses();
   check("only verified receipts settle applied", after.length === 2 && after.every((row) => row.state === "applied" && row.lastErrorCode === null), after);
+  check("a verified identical body is never reusable", (await runtimeA.findReusableIntent({ operation: "transaction.create", body: makeTx({ amount: 12000 }) })) === null);
 
   const duplicate = await runtimeA.enqueueCreate({ operation: "transaction.create", idempotencyKey: keyA, body: makeTx({ amount: 12000 }) });
   check("an identical insert returns the existing row", duplicate.rowId === receiptA.rowId && duplicate.queued === false && duplicate.serverApplied === true, duplicate);
@@ -249,6 +271,7 @@ const suite = String.raw`async () => {
   // Owner isolation: another owner can never read or block this owner's rows.
   session = SESSION_B;
   check("status refuses another active owner", (await codes(() => runtimeA.listStatuses())) === "session_changed");
+  check("matching refuses another active owner", (await codes(() => runtimeA.findReusableIntent({ operation: "transaction.create", body: makeTx({ amount: 12000 }) }))) === "session_changed");
   check("enqueue refuses another active owner", (await codes(() => runtimeA.enqueueCreate({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: makeTx() }))) === "session_changed");
   check("drain refuses another active owner", (await codes(() => runtimeA.drain())) === "session_changed");
   const runtimeB = await mod.openQuickAddOfflineRuntime(runtimeOptions({ ownerId: OWNER_B }));

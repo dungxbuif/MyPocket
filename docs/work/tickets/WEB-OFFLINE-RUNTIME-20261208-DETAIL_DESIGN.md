@@ -232,3 +232,13 @@ origin. Its disposable Chromium test passes 53/53 checks, including an
 ambiguous committed write with one ledger mutation after replay, a mid-POST
 owner switch, logout hold/recovery and storage failures. The runtime has no
 form or account lifecycle wiring. No queued intent is presented as saved.
+
+Form checkpoint: DeepSeek wired Quick Add to the cache and runtime, with
+explicit Travel selection and queued/verified copy. Coordinator review found
+a close/reopen duplicate risk; the runtime now reuses the UUID for an exact
+nonterminal owner-bound intent. A real Chromium form test covers offline cache
+paint, commit-then-lost-response replay, reopen, owner switch and transfer.
+Coordinator also blocks an ordinary offline create if the Travel snapshot is
+missing and handles secure-random failure without an unhandled rejection.
+Page wake/logout lifecycle, persistent queue recovery UI and deployed-host
+proof remain release gates.

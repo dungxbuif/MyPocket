@@ -1,7 +1,4 @@
-// Slice B focused contract for ordinary create and transfer create:
-// one stable UUID Idempotency-Key per draft, identical body+key on an
-// ambiguous NETWORK retry, and a new key when the form payload changes.
-// No offline outbox or durable queue is introduced by this slice.
+// Keyed create contracts retained alongside the durable Quick Add outbox.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
@@ -230,33 +227,20 @@ test("commit-then-lost-response transfer retry replays exactly one pair with the
   assert.deepEqual(replayed.map(row => row.wallet_id), [transferInput.source_wallet_id, transferInput.destination_wallet_id]);
 });
 
-test("QuickAddSheet keeps one intent per create mode and closes only after success", async () => {
+test("QuickAddSheet reuses a pending keyed intent and distinguishes queued from verified", async () => {
   const source = await readFile(new URL("../src/atomic/organisms/QuickAddSheet.tsx", import.meta.url), "utf8");
 
-  assert.match(source, /nextTransactionCreateIntent\(transactionIntentRef\.current, body\)/);
-  assert.match(source, /createTransaction\(input, transactionIntent\.key\)/);
-  assert.match(source, /nextTransactionCreateIntent\(transferIntentRef\.current, body\)/);
-  assert.match(source, /createTransfer\(input, transferIntent\.key\)/);
-
-  // Success path is the only place that closes the sheet, after the await.
-  const transactionCreateIndex = source.indexOf("await createTransaction(input, transactionIntent.key)");
-  const transferCreateIndex = source.indexOf("await createTransfer(input, transferIntent.key)");
-  assert.ok(transactionCreateIndex >= 0 && transferCreateIndex >= 0);
-  assert.ok(source.indexOf("onSaved()", transactionCreateIndex) > transactionCreateIndex);
-  assert.ok(source.indexOf("onClose()", transactionCreateIndex) > transactionCreateIndex);
-  assert.ok(source.indexOf("onSaved()", transferCreateIndex) > transferCreateIndex);
-  assert.ok(source.indexOf("onClose()", transferCreateIndex) > transferCreateIndex);
+  assert.match(source, /runtime\.findReusableIntent\(\{ operation, body \}\)/);
+  assert.match(source, /reusable\?\.idempotencyKey \?\? nextTransactionCreateIntent\(null, JSON\.stringify\(body\)\)\.key/);
+  assert.match(source, /setError\(COPY\.keyUnavailable\)/);
+  assert.match(source, /runtime\.enqueueCreate\(\{ operation, idempotencyKey, body \}\)/);
+  assert.match(source, /await runtime\.drain\(\)/);
+  assert.match(source, /if \(category === "verified"\) \{\s*onSaved\(\);\s*onClose\(\)/);
+  assert.match(source, /setQueueCategory\(category\)/);
+  assert.doesNotMatch(source, /await createTransaction\(|await createTransfer\(/);
 
   // Edit/delete remain online-only and unkeyed.
   assert.match(source, /await updateTransaction\(transaction\.id, input\)/);
   assert.match(source, /await deleteTransaction\(transaction\.id\)/);
   assert.doesNotMatch(source, /updateTransaction\([^)]*Idempotency-Key/);
-
-  // Ambiguous transport keeps the draft/key and explains that the write may
-  // already have succeeded, with distinct ordinary and transfer copy.
-  assert.match(source, /isAmbiguousTransactionError\(caught\) \? COPY\.ambiguousSave/);
-  assert.match(source, /isAmbiguousTransactionError\(caught\) \? COPY\.ambiguousTransfer/);
-  assert.match(source, /ambiguousSave: "Không rõ giao dịch đã được lưu hay chưa/);
-  assert.match(source, /ambiguousTransfer: "Không rõ chuyển ví đã được lưu hay chưa/);
-  assert.doesNotMatch(source, /IntentRef\.current = null/);
 });

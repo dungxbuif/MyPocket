@@ -4,26 +4,36 @@ import { Copy, ImagePlus, Trash2 } from "lucide-react";
 import { BaseButton } from "../atoms/BaseButton";
 import { TransactionFields, type TransactionFormState } from "../molecules/TransactionFields";
 import { TransferFields, type TransferFormState } from "../molecules/TransferFields";
-import { BaseSelect, BaseTextInput, FormField } from "../atoms/FormField";
 import { StatusMessage } from "../atoms/StatusMessage";
 import { BaseBottomSheet } from "../molecules/BaseBottomSheet";
-import { SurfaceCard } from "../atoms/SurfaceCard";
+import { readSession } from "../../services/auth";
 import { fetchCategories, type Category } from "../../services/categories";
 import { fetchWallets, type Wallet } from "../../services/wallets";
+import { fetchTravelEvents, type TravelEvent } from "../../services/travel";
 import { instantFromLocalDateTime, localDateTimeAt } from "../../services/accountTime";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 import { fetchJarMonth, type JarMonthSummary } from "../../services/jars";
 import { isMonthKey, jarAssignmentNeedsSelection } from "../../services/monthJarLogic";
+import { openQuickAddReadCache, type QuickAddReadCache } from "../../services/quickAddReadCache";
 import {
+  openQuickAddOfflineRuntime,
+  QuickAddOfflineError,
+  type QuickAddOfflineOperation,
+  type QuickAddOfflineRuntime,
+  type QuickAddQueueReceipt,
+} from "../../services/quickAddOfflineRuntime";
+import {
+  activeApplicableTravelEvents,
+  buildQuickAddTransactionBody,
+  buildQuickAddTransferBody,
   categoryAppliesToTransaction,
-  createTransfer,
-  createTransaction,
+  classifyQuickAddCreateState,
+  defaultTravelEventID,
   deleteTransaction,
-  isAmbiguousTransactionError,
   nextTransactionCreateIntent,
   updateTransaction,
+  type QuickAddCreateCategory,
   type Transaction,
-  type TransactionCreateIntent,
   type TransactionInput,
   type TransactionType,
   type TransferInput,
@@ -44,29 +54,68 @@ const COPY = {
   note: "Ghi chú",
   reports: "Tính vào báo cáo",
   save: "Lưu giao dịch",
+  resync: "Thử đồng bộ lại",
   delete: "Xóa giao dịch",
   noWallet: "Bạn cần tạo ít nhất một ví trước khi thêm giao dịch.",
   loading: "Đang tải dữ liệu giao dịch...",
   loadError: "Không thể tải Ví và Nhóm. Vui lòng thử lại.",
   validationError: "Hãy chọn ví và nhập số tiền nguyên lớn hơn 0.",
   saveError: "Không thể lưu giao dịch. Dữ liệu bạn nhập vẫn được giữ lại.",
-  ambiguousSave: "Không rõ giao dịch đã được lưu hay chưa. Hãy thử lại với nội dung giữ nguyên để tránh tạo khoản trùng.",
-  ambiguousTransfer: "Không rõ chuyển ví đã được lưu hay chưa. Hãy thử lại với nội dung giữ nguyên để tránh tạo cặp chuyển ví trùng.",
   deleteError: "Không thể xóa giao dịch. Vui lòng thử lại.",
   confirmDelete: "Xóa giao dịch này? Số dư ví và báo cáo sẽ được tính lại.",
   duplicateTitle: "Nhân bản giao dịch",
   duplicate: "Nhân bản",
   transfer: "Chuyển ví",
   transaction: "Giao dịch",
+  lastKnownPrefix: "Đang hiển thị dữ liệu lưu gần nhất lúc ",
+  lastKnownSuffix: ". Số dư có thể chưa cập nhật.",
+  storageUnavailable: "Trình duyệt không thể lưu bản nháp an toàn. Hãy kiểm tra dung lượng bộ nhớ trình duyệt rồi thử lại.",
+  travelUnknown: "Chưa có dữ liệu chuyến đi đã lưu. Hãy kết nối mạng để kiểm tra trước khi tạo giao dịch.",
+  keyUnavailable: "Trình duyệt không thể tạo mã giao dịch an toàn. Hãy thử lại trên trình duyệt hỗ trợ bảo mật.",
+  authChanged: "Phiên đăng nhập đã thay đổi. Vui lòng mở lại biểu mẫu bằng đúng tài khoản.",
+  intentConflict: "Bản nháp đã thay đổi sau khi được xếp hàng. Hãy đóng biểu mẫu và kiểm tra lại sổ giao dịch.",
+  queued: "Đã lưu trên thiết bị. Giao dịch đang chờ đồng bộ và chưa được máy chủ xác nhận. Nhấn “Thử đồng bộ lại” để gửi tiếp; lần gửi sau dùng cùng mã để tránh tạo khoản trùng.",
+  queuedTransfer: "Đã lưu trên thiết bị. Chuyển ví đang chờ đồng bộ và chưa được máy chủ xác nhận. Nhấn “Thử đồng bộ lại” để gửi tiếp; lần gửi sau dùng cùng mã để tránh tạo cặp chuyển ví trùng.",
+  blocked: "Đã lưu trên thiết bị nhưng phiên đăng nhập đã thay đổi. Đăng nhập lại đúng tài khoản để đồng bộ; giao dịch chưa được máy chủ xác nhận.",
+  blockedTransfer: "Đã lưu trên thiết bị nhưng phiên đăng nhập đã thay đổi. Đăng nhập lại đúng tài khoản để đồng bộ; chuyển ví chưa được máy chủ xác nhận.",
+  conflict: "Máy chủ báo xung đột nên giao dịch chưa được lưu. Hãy đóng biểu mẫu và kiểm tra lại sổ giao dịch.",
+  conflictTransfer: "Máy chủ báo xung đột nên chuyển ví chưa được lưu. Hãy đóng biểu mẫu và kiểm tra lại sổ giao dịch.",
+  rejected: "Máy chủ từ chối giao dịch nên chưa được lưu. Hãy kiểm tra thông tin rồi tạo lại.",
+  rejectedTransfer: "Máy chủ từ chối chuyển ví nên chưa được lưu. Hãy kiểm tra thông tin rồi tạo lại.",
 } as const;
 
-function localDateTimeValue(value:Date,timezone:string):string {
-  return localDateTimeAt(value,timezone);
+function localDateTimeValue(value: Date, timezone: string): string {
+  return localDateTimeAt(value, timezone);
 }
 
-function initialState(transaction:Transaction|undefined,timezone:string): EditorState {
+function currentOwnerID(): string {
+  try {
+    return readSession()?.user.id ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function formatLastKnown(at: number): string {
+  try {
+    return new Date(at).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return "";
+  }
+}
+
+function enqueueErrorMessage(error: unknown): string {
+  if (error instanceof QuickAddOfflineError) {
+    if (error.code === "auth_unavailable" || error.code === "session_changed") return COPY.authChanged;
+    if (error.code === "intent_conflict") return COPY.intentConflict;
+    if (error.code === "storage_unavailable" || error.code === "closed") return COPY.storageUnavailable;
+  }
+  return COPY.saveError;
+}
+
+function initialState(transaction: Transaction | undefined, timezone: string): EditorState {
   if (!transaction) {
-    return { type: "expense", amount: "", walletID: "", categoryID: "", jarID: "", occurredAt: localDateTimeValue(new Date(),timezone), note: "", includedInReports: true };
+    return { type: "expense", amount: "", walletID: "", categoryID: "", jarID: "", occurredAt: localDateTimeValue(new Date(), timezone), note: "", includedInReports: true, travelEventID: "" };
   }
   return {
     type: transaction.type === "income" || transaction.type === "expense" ? transaction.type : "expense",
@@ -74,9 +123,10 @@ function initialState(transaction:Transaction|undefined,timezone:string): Editor
     walletID: transaction.wallet_id,
     categoryID: transaction.category_id ?? "",
     jarID: transaction.jar_id ?? "",
-    occurredAt: localDateTimeValue(new Date(transaction.occurred_at),timezone),
+    occurredAt: localDateTimeValue(new Date(transaction.occurred_at), timezone),
     note: transaction.note ?? "",
     includedInReports: transaction.included_in_reports,
+    travelEventID: transaction.travel_event_id ?? "",
   };
 }
 
@@ -84,20 +134,34 @@ function initialTransferState(timezone: string): TransferFormState {
   return { sourceWalletID: "", destinationWalletID: "", amount: "", occurredAt: localDateTimeValue(new Date(), timezone), note: "" };
 }
 
+function queueMessage(operation: QuickAddOfflineOperation, category: QuickAddCreateCategory): string {
+  if (category === "blocked") return operation === "transfer.create" ? COPY.blockedTransfer : COPY.blocked;
+  if (category === "conflict") return operation === "transfer.create" ? COPY.conflictTransfer : COPY.conflict;
+  if (category === "rejected") return operation === "transfer.create" ? COPY.rejectedTransfer : COPY.rejected;
+  return operation === "transfer.create" ? COPY.queuedTransfer : COPY.queued;
+}
+
 export function QuickAddSheet({ onClose, onSaved, onAiEntry, onDuplicate, transaction, duplicateFrom, initialWalletID, transferOnly = false }: { onClose: () => void; onSaved: () => void; onAiEntry?: () => void; onDuplicate?: () => void; transaction?: Transaction; duplicateFrom?: Transaction; initialWalletID?: string; transferOnly?: boolean }) {
-  const timezone=useAccountTimezone();
+  const timezone = useAccountTimezone();
   const [mode, setMode] = useState<"transaction" | "transfer">(transferOnly ? "transfer" : "transaction");
-  const [state, setState] = useState(() => ({...initialState(transaction ?? duplicateFrom,timezone), walletID:transaction?.wallet_id ?? duplicateFrom?.wallet_id ?? initialWalletID ?? ""}));
+  const [state, setState] = useState(() => ({ ...initialState(transaction ?? duplicateFrom, timezone), walletID: transaction?.wallet_id ?? duplicateFrom?.wallet_id ?? initialWalletID ?? "" }));
   const [transferState, setTransferState] = useState(() => initialTransferState(timezone));
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [travelEvents, setTravelEvents] = useState<TravelEvent[]>([]);
   const [jarSummary, setJarSummary] = useState<JarMonthSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  // One retry identity per create draft; edit/delete stay online-only and unkeyed.
-  const transactionIntentRef = useRef<TransactionCreateIntent | null>(null);
-  const transferIntentRef = useRef<TransactionCreateIntent | null>(null);
+  const [dataFresh, setDataFresh] = useState(false);
+  const [lastKnownAt, setLastKnownAt] = useState<number | null>(null);
+  const [storageReady, setStorageReady] = useState(false);
+  const [travelKnown, setTravelKnown] = useState(false);
+  const [queueCategory, setQueueCategory] = useState<QuickAddCreateCategory | null>(null);
+  // Edits/deletes stay online-only and unkeyed; creates resolve identity below.
+  const cacheRef = useRef<QuickAddReadCache | null>(null);
+  const runtimeRef = useRef<QuickAddOfflineRuntime | null>(null);
+  const travelTouchedRef = useRef(false);
 
   const transactionMonth = state.occurredAt.slice(0, 7);
   useEffect(() => {
@@ -110,36 +174,162 @@ export function QuickAddSheet({ onClose, onSaved, onAiEntry, onDuplicate, transa
     return () => { cancelled = true; };
   }, [mode, state.type, transactionMonth]);
 
-
   useEffect(() => {
+    const ownerID = currentOwnerID();
+    if (!ownerID) {
+      setError(COPY.authChanged);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
-    Promise.all([fetchWallets(), fetchCategories()])
-      .then(([nextWallets, nextCategories]) => {
+    let paintedFromCache = false;
+    const ownerChanged = () => currentOwnerID() !== ownerID;
+    const abandon = () => {
+      if (cancelled) return;
+      const cache = cacheRef.current;
+      cacheRef.current = null;
+      cache?.close().catch(() => undefined);
+      setStorageReady(false);
+      setWallets([]);
+      setCategories([]);
+      setTravelEvents([]);
+      setTravelKnown(false);
+      setState(current => ({ ...current, walletID: "", categoryID: "", travelEventID: "" }));
+      setDataFresh(false);
+      setLastKnownAt(null);
+      setLoading(false);
+      setError(COPY.authChanged);
+    };
+    const paint = (nextWallets: Wallet[], nextCategories: Category[], nextEvents: TravelEvent[], fresh: boolean, snapshotAt: number | null) => {
+      const ledgerWallets = nextWallets.filter((wallet) => wallet.type !== "credit");
+      setWallets(ledgerWallets);
+      setCategories(nextCategories);
+      setTravelEvents(nextEvents);
+      setState((current) => {
+        const walletID = current.walletID || ledgerWallets[0]?.id || "";
+        const walletType = ledgerWallets.find(wallet => wallet.id === walletID)?.type;
+        const fallback = nextCategories.find(category => categoryAppliesToTransaction(category, current.type, walletID, walletType));
+        const currentCategoryValid = current.categoryID && nextCategories.some(category => category.id === current.categoryID && categoryAppliesToTransaction(category, current.type, walletID, walletType));
+        const categoryID = transaction
+          ? current.categoryID || fallback?.id || ""
+          : currentCategoryValid ? current.categoryID : (fallback?.id || "");
+        let travelEventID = current.travelEventID ?? "";
+        if (!transaction) {
+          const applicable = activeApplicableTravelEvents(nextEvents, walletID);
+          if (travelTouchedRef.current) {
+            if (travelEventID && !applicable.some(event => event.id === travelEventID)) travelEventID = "";
+          } else {
+            travelEventID = defaultTravelEventID(nextEvents, walletID) ?? "";
+          }
+        }
+        return { ...current, walletID, categoryID, travelEventID };
+      });
+      setTransferState((current) => ({ ...current, sourceWalletID: current.sourceWalletID || ledgerWallets[0]?.id || "", destinationWalletID: current.destinationWalletID || ledgerWallets.find(wallet => wallet.id !== (current.sourceWalletID || ledgerWallets[0]?.id))?.id || "" }));
+      if (fresh) {
+        setDataFresh(true);
+        setLastKnownAt(null);
+      } else {
+        setDataFresh(false);
+        if (snapshotAt !== null) setLastKnownAt(snapshotAt);
+      }
+    };
+
+    (async () => {
+      let cache: QuickAddReadCache | null = null;
+      try {
+        cache = await openQuickAddReadCache({ ownerId: ownerID });
+        if (cancelled) { await cache.close().catch(() => undefined); return; }
+        if (ownerChanged()) { await cache.close().catch(() => undefined); abandon(); return; }
+        cacheRef.current = cache;
+        setStorageReady(true);
+        const [cachedWallets, cachedCategories, cachedTravel] = await Promise.all([
+          cache.load("wallets"),
+          cache.load("categories"),
+          cache.load("travelEvents"),
+        ]);
         if (cancelled) return;
-        const ledgerWallets = nextWallets.filter((wallet) => wallet.type !== "credit");
-        setWallets(ledgerWallets);
-        setCategories(nextCategories);
-        setState((current) => {
-          const walletID = current.walletID || ledgerWallets[0]?.id || "";
-          const walletType = ledgerWallets.find(wallet => wallet.id === walletID)?.type;
-          const fallback = nextCategories.find(category => categoryAppliesToTransaction(category, current.type, walletID, walletType));
-          const currentCategoryValid = current.categoryID && nextCategories.some(category => category.id === current.categoryID && categoryAppliesToTransaction(category, current.type, walletID, walletType));
-          const categoryID = transaction
-            ? current.categoryID || fallback?.id || ""
-            : currentCategoryValid ? current.categoryID : (fallback?.id || "");
-          return { ...current, walletID, categoryID };
-        });
-        setTransferState((current) => ({ ...current, sourceWalletID: current.sourceWalletID || ledgerWallets[0]?.id || "", destinationWalletID: current.destinationWalletID || ledgerWallets.find(wallet => wallet.id !== (current.sourceWalletID || ledgerWallets[0]?.id))?.id || "" }));
-      })
-      .catch(() => { if (!cancelled) setError(COPY.loadError); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
+        if (ownerChanged()) {
+          cacheRef.current = null;
+          await cache.close().catch(() => undefined);
+          abandon();
+          return;
+        }
+        if (cachedWallets || cachedCategories || cachedTravel) {
+          setTravelKnown(cachedTravel !== null);
+          const snapshotAt = Math.max(cachedWallets?.cachedAt ?? 0, cachedCategories?.cachedAt ?? 0, cachedTravel?.cachedAt ?? 0);
+          paint(
+            [...(cachedWallets?.data ?? [])],
+            [...(cachedCategories?.data ?? [])],
+            [...(cachedTravel?.data ?? [])],
+            false,
+            snapshotAt > 0 ? snapshotAt : null,
+          );
+          paintedFromCache = true;
+          setLoading(false);
+        }
+      } catch {
+        if (ownerChanged()) { abandon(); return; }
+        cacheRef.current = null;
+        setStorageReady(false);
+        try { await cache?.close(); } catch { /* already closed */ }
+        cache = null;
+      }
+
+      try {
+        const [nextWallets, nextCategories, nextEvents] = await Promise.all([fetchWallets(), fetchCategories(), fetchTravelEvents()]);
+        if (cancelled) return;
+        if (ownerChanged()) { abandon(); return; }
+        paint(nextWallets, nextCategories, nextEvents, true, null);
+        setTravelKnown(true);
+        setLoading(false);
+        if (cache) {
+          const savedAt = Date.now();
+          // Only an authenticated GET result is persisted, and only for the
+          // owner that started it. Storage failure never falls back to memory.
+          await Promise.allSettled([
+            cache.save("wallets", nextWallets, savedAt),
+            cache.save("categories", nextCategories, savedAt),
+            cache.save("travelEvents", nextEvents, savedAt),
+          ]);
+          if (ownerChanged()) { abandon(); return; }
+        }
+      } catch {
+        if (cancelled) return;
+        if (ownerChanged()) { abandon(); return; }
+        setLoading(false);
+        if (!paintedFromCache) setError(COPY.loadError);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      const cache = cacheRef.current;
+      cacheRef.current = null;
+      cache?.close().catch(() => undefined);
+    };
+  }, []);
+
+  useEffect(() => () => {
+    const runtime = runtimeRef.current;
+    runtimeRef.current = null;
+    runtime?.close().catch(() => undefined);
   }, []);
 
   const applicableCategories = useMemo(
     () => categories.filter((category) => categoryAppliesToTransaction(category, state.type, state.walletID, wallets.find(wallet => wallet.id === state.walletID)?.type)),
     [categories, state.type, state.walletID, wallets],
   );
+  const travelOptions = useMemo(() => {
+    const applicable = activeApplicableTravelEvents(travelEvents, state.walletID);
+    const selected = travelEvents.find(event => event.id === state.travelEventID);
+    if (selected && !applicable.some(event => event.id === selected.id)) return [selected, ...applicable];
+    return applicable;
+  }, [travelEvents, state.walletID, state.travelEventID]);
+  const travelHint = transaction ? undefined : !travelKnown ? COPY.travelUnknown : travelOptions.length === 0
+    ? "Chưa có chuyến đang hoạt động cho ví này."
+    : travelOptions.length === 1
+      ? "Chuyến đang hoạt động duy nhất được gắn sẵn; bạn có thể bỏ chọn."
+      : `${travelOptions.length} chuyến đang hoạt động — chọn chuyến hoặc để trống.`;
   const jarOptions = useMemo(() => {
     const configured = (jarSummary?.items ?? []).filter(item => item.active || item.jar_id === state.jarID).map(item => ({ jar_id: item.jar_id, name: item.name, active: item.active }));
     const stableJarName = jarSummary?.jars.find(item => item.jar_id === state.jarID)?.name;
@@ -153,8 +343,101 @@ export function QuickAddSheet({ onClose, onSaved, onAiEntry, onDuplicate, transa
       const selected = categories.find((category) => category.id === next.categoryID);
       if (selected && !categoryAppliesToTransaction(selected, next.type, next.walletID, wallets.find(wallet => wallet.id === next.walletID)?.type)) next.categoryID = "";
       if (!next.categoryID) next.categoryID = categories.find(category => categoryAppliesToTransaction(category, next.type, next.walletID, wallets.find(wallet => wallet.id === next.walletID)?.type))?.id || "";
+      if (!transaction) {
+        const applicable = activeApplicableTravelEvents(travelEvents, next.walletID);
+        if (travelTouchedRef.current) {
+          if (next.travelEventID && !applicable.some(event => event.id === next.travelEventID)) next.travelEventID = "";
+        } else {
+          next.travelEventID = defaultTravelEventID(travelEvents, next.walletID) ?? "";
+        }
+      }
       return next;
     });
+  };
+
+  const changeTravel = (travelEventID: string) => {
+    travelTouchedRef.current = true;
+    setState(current => ({ ...current, travelEventID }));
+  };
+
+  const submitThroughRuntime = async (operation: QuickAddOfflineOperation, body: Record<string, unknown>) => {
+    const ownerID = currentOwnerID();
+    if (!ownerID) {
+      setError(COPY.authChanged);
+      return;
+    }
+    if (!storageReady || !cacheRef.current) {
+      setError(COPY.storageUnavailable);
+      return;
+    }
+    let runtime = runtimeRef.current;
+    try {
+      if (!runtime || runtime.ownerId !== ownerID) {
+        if (runtime) await runtime.close().catch(() => undefined);
+        runtimeRef.current = null;
+        runtime = await openQuickAddOfflineRuntime({ ownerId: ownerID });
+        runtimeRef.current = runtime;
+      }
+    } catch (caught) {
+      setQueueCategory(null);
+      setError(enqueueErrorMessage(caught));
+      return;
+    }
+    if (currentOwnerID() !== ownerID) {
+      setQueueCategory(null);
+      setError(COPY.authChanged);
+      return;
+    }
+    // Reopening the sheet loses in-memory identity, so ask the owner's durable
+    // queue for the same non-terminal operation+body before enqueue. This keeps
+    // the original UUID across close/reopen; applied rows are excluded so an
+    // identical entry that already verified still gets a fresh UUID.
+    let reusable: Awaited<ReturnType<QuickAddOfflineRuntime["findReusableIntent"]>>;
+    try {
+      reusable = await runtime.findReusableIntent({ operation, body });
+    } catch (caught) {
+      setQueueCategory(null);
+      setError(enqueueErrorMessage(caught));
+      return;
+    }
+    if (currentOwnerID() !== ownerID) {
+      setQueueCategory(null);
+      setError(COPY.authChanged);
+      return;
+    }
+    // No non-terminal match means this is a distinct draft: mint a fresh UUID.
+    let idempotencyKey: string;
+    try {
+      idempotencyKey = reusable?.idempotencyKey ?? nextTransactionCreateIntent(null, JSON.stringify(body)).key;
+    } catch {
+      setError(COPY.keyUnavailable);
+      return;
+    }
+    let receipt: QuickAddQueueReceipt;
+    try {
+      receipt = await runtime.enqueueCreate({ operation, idempotencyKey, body });
+    } catch (caught) {
+      setQueueCategory(null);
+      setError(enqueueErrorMessage(caught));
+      return;
+    }
+    // Foreground drain with a fresh capability check and receipt validation.
+    // A failure here cannot erase the durable intent; the persisted state below
+    // decides whether the UI may ever report it as server-saved.
+    try { await runtime.drain(); } catch { /* keep the queued row for retry */ }
+    let persistedState: string = receipt.state;
+    try {
+      const statuses = await runtime.listStatuses();
+      persistedState = statuses.find((row) => row.rowId === receipt.rowId)?.state ?? persistedState;
+    } catch { /* never assume applied without a readable status */ }
+    const category = classifyQuickAddCreateState(persistedState);
+    if (category === "verified") {
+      onSaved();
+      onClose();
+      return;
+    }
+    setError("");
+    setQueueCategory(category);
   };
 
   const submit = async () => {
@@ -171,15 +454,10 @@ export function QuickAddSheet({ onClose, onSaved, onAiEntry, onDuplicate, transa
       try {
         setSaving(true);
         setError("");
+        setQueueCategory(null);
         const input: TransferInput = { source_wallet_id: transferState.sourceWalletID, destination_wallet_id: transferState.destinationWalletID, amount, occurred_at: occurredAt, note: transferState.note.trim() || undefined };
-        const body = JSON.stringify(input);
-        const transferIntent = nextTransactionCreateIntent(transferIntentRef.current, body);
-        transferIntentRef.current = transferIntent;
-        await createTransfer(input, transferIntent.key);
-        onSaved();
-        onClose();
-      } catch (caught) {
-        setError(isAmbiguousTransactionError(caught) ? COPY.ambiguousTransfer : "Không thể tạo chuyển ví. Dữ liệu bạn nhập vẫn được giữ lại.");
+        const payload = buildQuickAddTransferBody(input);
+        await submitThroughRuntime("transfer.create", payload);
       } finally { setSaving(false); }
       return;
     }
@@ -192,8 +470,12 @@ export function QuickAddSheet({ onClose, onSaved, onAiEntry, onDuplicate, transa
       setError("Hãy chọn nhóm phù hợp với loại giao dịch và ví.");
       return;
     }
-    let occurredAt:string;
-    try { occurredAt=instantFromLocalDateTime(state.occurredAt,timezone); }
+    if (!transaction && !travelKnown) {
+      setError(COPY.travelUnknown);
+      return;
+    }
+    let occurredAt: string;
+    try { occurredAt = instantFromLocalDateTime(state.occurredAt, timezone); }
     catch { setError("Giờ này không tồn tại trong múi giờ đã chọn. Hãy chọn thời điểm khác."); return; }
     if (jarAssignmentNeedsSelection(state.jarID, jarOptions, transaction?.occurred_at, occurredAt)) {
       setError("Hũ đã gỡ khỏi tháng này. Hãy bỏ chọn hoặc chọn một hũ đang hoạt động cho tháng giao dịch.");
@@ -208,21 +490,22 @@ export function QuickAddSheet({ onClose, onSaved, onAiEntry, onDuplicate, transa
       occurred_at: occurredAt,
       note: state.note.trim() || undefined,
       included_in_reports: state.includedInReports,
+      travel_event_id: state.travelEventID || null,
     };
     try {
       setSaving(true);
       setError("");
+      setQueueCategory(null);
       if (transaction) await updateTransaction(transaction.id, input);
       else {
-        const body = JSON.stringify(input);
-        const transactionIntent = nextTransactionCreateIntent(transactionIntentRef.current, body);
-        transactionIntentRef.current = transactionIntent;
-        await createTransaction(input, transactionIntent.key);
+        const payload = buildQuickAddTransactionBody(input, state.travelEventID || null);
+        await submitThroughRuntime("transaction.create", payload);
+        return;
       }
       onSaved();
       onClose();
     } catch (caught) {
-      setError(isAmbiguousTransactionError(caught) ? COPY.ambiguousSave : COPY.saveError);
+      setError(COPY.saveError);
     } finally {
       setSaving(false);
     }
@@ -243,18 +526,33 @@ export function QuickAddSheet({ onClose, onSaved, onAiEntry, onDuplicate, transa
     }
   };
 
-  let validTime=true;
-  try { instantFromLocalDateTime(state.occurredAt,timezone); } catch { validTime=false; }
+  let validTime = true;
+  try { instantFromLocalDateTime(state.occurredAt, timezone); } catch { validTime = false; }
   const transferValid = wallets.some(wallet => wallet.id === transferState.sourceWalletID) && wallets.some(wallet => wallet.id === transferState.destinationWalletID) && transferState.sourceWalletID !== transferState.destinationWalletID && Number.isSafeInteger(Number(transferState.amount)) && Number(transferState.amount) > 0 && (() => { try { instantFromLocalDateTime(transferState.occurredAt, timezone); return true; } catch { return false; } })();
   const valid = mode === "transfer" ? transferValid : wallets.some(wallet => wallet.id === state.walletID) && applicableCategories.some(category => category.id === state.categoryID) && Number.isSafeInteger(Number(state.amount)) && Number(state.amount) > 0 && validTime;
+  const queueLocked = queueCategory === "queued" || queueCategory === "blocked";
+  const fieldsDisabled = saving || loading || queueLocked;
+  const queueText = queueCategory ? queueMessage(mode === "transfer" ? "transfer.create" : "transaction.create", queueCategory) : "";
+  const queueTone: "muted" | "danger" = queueCategory === "conflict" || queueCategory === "rejected" ? "danger" : "muted";
+  const changeState = (next: EditorState) => {
+    if (queueCategory === "conflict" || queueCategory === "rejected") setQueueCategory(null);
+    setState(next);
+  };
+  const changeTransferState = (next: TransferFormState) => {
+    if (queueCategory === "conflict" || queueCategory === "rejected") setQueueCategory(null);
+    setTransferState(next);
+  };
+
   return <BaseBottomSheet presentation="form" closingDisabled={saving} title={transaction ? COPY.editTitle : duplicateFrom ? COPY.duplicateTitle : transferOnly ? "Chuyển tiền đến ví khác" : COPY.addTitle} closeLabel="Hủy" onClose={() => { if (!saving) onClose(); }}
-    footer={<div className="flex gap-3"><BaseButton className="flex-1" size="lg" loading={saving} disabled={loading || !valid} onClick={() => void submit()}>Lưu</BaseButton>{transaction && onDuplicate ? <BaseButton variant="ghost" disabled={saving} aria-label={COPY.duplicate} onClick={onDuplicate}><Copy size={20} /></BaseButton> : null}{transaction ? <BaseButton variant="danger" disabled={saving} aria-label={COPY.delete} onClick={() => void remove()}><Trash2 size={20} /></BaseButton> : !duplicateFrom && onAiEntry ? <BaseButton disabled={saving} aria-label="Nhập bằng AI từ ảnh hoặc nội dung" onClick={onAiEntry}><ImagePlus size={22} /></BaseButton> : null}</div>}>
+    footer={<div className="flex gap-3"><BaseButton className="flex-1" size="lg" loading={saving} disabled={loading || !valid} onClick={() => void submit()}>{queueCategory === "queued" || queueCategory === "blocked" ? COPY.resync : "Lưu"}</BaseButton>{transaction && onDuplicate ? <BaseButton variant="ghost" disabled={saving} aria-label={COPY.duplicate} onClick={onDuplicate}><Copy size={20} /></BaseButton> : null}{transaction ? <BaseButton variant="danger" disabled={saving} aria-label={COPY.delete} onClick={() => void remove()}><Trash2 size={20} /></BaseButton> : !duplicateFrom && onAiEntry ? <BaseButton disabled={saving} aria-label="Nhập bằng AI từ ảnh hoặc nội dung" onClick={onAiEntry}><ImagePlus size={22} /></BaseButton> : null}</div>}>
     <div className="space-y-3">
       {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
+      {queueCategory ? <StatusMessage tone={queueTone}>{queueText}</StatusMessage> : null}
+      {!dataFresh && lastKnownAt !== null ? <StatusMessage>{`${COPY.lastKnownPrefix}${formatLastKnown(lastKnownAt)}${COPY.lastKnownSuffix}`}</StatusMessage> : null}
       {loading ? <StatusMessage>{COPY.loading}</StatusMessage> : null}
       {!loading && wallets.length === 0 ? <StatusMessage variant="plain">{COPY.noWallet}</StatusMessage> : null}
-      {mode === "transfer" && !transaction ? <TransferFields state={transferState} onChange={setTransferState} wallets={wallets} disabled={saving || loading} /> : <TransactionFields state={state} onChange={setState} wallets={wallets} categories={categories} jars={jarOptions} disabled={saving || loading} />}
-      {!transaction && onAiEntry && mode === "transaction" ? <BaseButton variant="ghost" className="w-full" disabled={saving} onClick={onAiEntry}>Nhập bằng AI</BaseButton> : null}
+      {mode === "transfer" && !transaction ? <TransferFields state={transferState} onChange={changeTransferState} wallets={wallets} disabled={fieldsDisabled} /> : <TransactionFields state={state} onChange={changeState} wallets={wallets} categories={categories} jars={jarOptions} travel={!transaction ? { events: travelOptions, value: state.travelEventID ?? "", onChange: changeTravel, hint: travelHint } : undefined} disabled={fieldsDisabled} />}
+      {!transaction && onAiEntry && mode === "transaction" ? <BaseButton variant="ghost" className="w-full" disabled={fieldsDisabled} onClick={onAiEntry}>Nhập bằng AI</BaseButton> : null}
     </div>
   </BaseBottomSheet>;
 }

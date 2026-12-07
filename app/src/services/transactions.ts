@@ -1,6 +1,7 @@
 import { apiRequest, ApiError } from "./api";
 import { getStoredToken } from "./auth";
 import type { AdjustmentDirection } from "./transactionLogic";
+import type { TravelEvent } from "./travel";
 
 export { categoryAppliesToTransaction, signedTransactionAmount } from "./transactionLogic";
 
@@ -99,6 +100,88 @@ export function nextTransactionCreateIntent(current: TransactionCreateIntent | n
 /** A transport failure may have reached the server; retry the same intent. */
 export function isAmbiguousTransactionError(error: unknown): boolean {
   return error instanceof ApiError && (error.code === "NETWORK" || error.status === 0);
+}
+
+/**
+ * A Travel event may receive ordinary rows when it is active, not completed and
+ * not restricted to another wallet. Mirrors native `TravelEventSelectionPolicy`.
+ */
+export function travelEventApplies(event: Pick<TravelEvent, "wallet_id">, walletID: string): boolean {
+  return event.wallet_id === null || event.wallet_id === undefined || event.wallet_id === walletID;
+}
+
+/** Active, unfinished Travel events that apply to the selected wallet. */
+export function activeApplicableTravelEvents(
+  events: readonly TravelEvent[],
+  walletID: string,
+): TravelEvent[] {
+  return events.filter((event) => event.active && !event.completed_at && travelEventApplies(event, walletID));
+}
+
+/**
+ * A new offline draft freezes exactly one applicable active trip, only when it
+ * is unambiguous. Zero or several matches stay unlinked; the user may choose one
+ * explicitly in the form. A later event can never change the frozen intent.
+ */
+export function defaultTravelEventID(
+  events: readonly TravelEvent[],
+  walletID: string,
+): string | null {
+  const matches = activeApplicableTravelEvents(events, walletID);
+  return matches.length === 1 ? matches[0].id : null;
+}
+
+/**
+ * Frozen ordinary-create body for the durable outbox. Travel is always explicit
+ * and auto-linking is disabled before the first POST so replay can never attach
+ * the draft to a different trip that became active later.
+ */
+export function buildQuickAddTransactionBody(
+  input: TransactionInput,
+  travelEventID: string | null,
+): Record<string, unknown> {
+  const note = input.note?.trim() ?? "";
+  const body: Record<string, unknown> = {
+    wallet_id: input.wallet_id,
+    category_id: input.category_id ?? "",
+    jar_id: input.jar_id ?? null,
+    type: input.type,
+    amount: input.amount,
+    occurred_at: input.occurred_at,
+    included_in_reports: input.included_in_reports,
+    travel_event_id: travelEventID,
+    auto_link_travel: false,
+  };
+  if (note) body.note = note;
+  return body;
+}
+
+/** Frozen transfer-create body for the durable outbox. */
+export function buildQuickAddTransferBody(input: TransferInput): Record<string, unknown> {
+  const note = input.note?.trim() ?? "";
+  const body: Record<string, unknown> = {
+    source_wallet_id: input.source_wallet_id,
+    destination_wallet_id: input.destination_wallet_id,
+    amount: input.amount,
+    occurred_at: input.occurred_at,
+  };
+  if (note) body.note = note;
+  return body;
+}
+
+/**
+ * What a queued intent's persisted state is allowed to mean to the UI.
+ * `verified` requires an applied state, which the sender sets only after a valid
+ * receipt. Every other state must stay visibly queued or failed; never saved.
+ */
+export type QuickAddCreateCategory = "verified" | "queued" | "blocked" | "conflict" | "rejected";
+
+export function classifyQuickAddCreateState(state: string | null | undefined): QuickAddCreateCategory {
+  if (state === "applied") return "verified";
+  if (state === "blockedAuth") return "blocked";
+  if (state === "conflict") return "conflict";
+  if (state === "rejected" || state === "cancelled") return "rejected";
+  return "queued";
 }
 
 export function fetchTransactions(): Promise<Transaction[]> {

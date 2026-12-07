@@ -94,6 +94,19 @@ export type QuickAddIntentStatus = {
   updatedAt: number;
 };
 
+export type QuickAddMatchInput = {
+  operation: QuickAddOfflineOperation;
+  /** Compared by canonical content, not key order or instant spelling. */
+  body: Record<string, unknown>;
+};
+
+export type QuickAddReusableIntent = {
+  rowId: string;
+  operation: QuickAddOfflineOperation;
+  idempotencyKey: string;
+  state: OfflineOutboxState;
+};
+
 export type QuickAddDrainReport = {
   status: OfflineSenderResult["status"];
   sent: number;
@@ -128,6 +141,12 @@ export type QuickAddOfflineRuntime = {
   readonly ownerId: string;
   readonly origin: string;
   enqueueCreate: (input: QuickAddCreateInput) => Promise<QuickAddQueueReceipt>;
+  /**
+   * Finds the oldest non-terminal intent with the same operation and canonical
+   * frozen body. Applied/cancelled/rejected/conflict rows are never returned, so
+   * a verified identical entry is never silently coalesced.
+   */
+  findReusableIntent: (input: QuickAddMatchInput) => Promise<QuickAddReusableIntent | null>;
   drain: () => Promise<QuickAddDrainReport>;
   listStatuses: () => Promise<QuickAddIntentStatus[]>;
   /** Logout/account switch: hold this owner's waiting rows. */
@@ -143,6 +162,11 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 type FrozenCreateInput = {
   operation: QuickAddOfflineOperation;
   idempotencyKey: string;
+  body: Readonly<Record<string, unknown>>;
+};
+
+type FrozenMatchInput = {
+  operation: QuickAddOfflineOperation;
   body: Readonly<Record<string, unknown>>;
 };
 
@@ -213,6 +237,46 @@ function freezeCreateInput(input: QuickAddCreateInput): FrozenCreateInput {
     idempotencyKey: input.idempotencyKey.toLowerCase(),
     body: freezeDeep(body),
   });
+}
+
+function freezeMatchInput(input: QuickAddMatchInput): FrozenMatchInput {
+  if (!isRecord(input)) invalid("intent must be an object");
+  if (!(QUICK_ADD_OFFLINE_OPERATIONS as readonly string[]).includes(input.operation as string)) {
+    invalid("unsupported operation");
+  }
+  if (!isRecord(input.body)) invalid("body must be an object");
+  const body = cloneJSON(input.body) as Record<string, unknown>;
+  // Mirrors the outbox freeze: ordinary transactions never auto-link on replay.
+  if (input.operation === "transaction.create") body.auto_link_travel = false;
+  return Object.freeze({
+    operation: input.operation,
+    body: freezeDeep(body),
+  });
+}
+
+function instantMillis(value: unknown): number | null {
+  if (typeof value !== "string") return null;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Canonical form matches the outbox content identity: sorted keys, instants. */
+function canonicalBody(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalBody);
+  if (value && typeof value === "object") {
+    const sorted: Record<string, unknown> = Object.create(null);
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      const item = (value as Record<string, unknown>)[key];
+      const milliseconds = key === "occurred_at" ? instantMillis(item) : null;
+      sorted[key] = milliseconds === null ? canonicalBody(item) : milliseconds;
+    }
+    return sorted;
+  }
+  return value;
+}
+
+function bodyContentKey(body: Record<string, unknown>): string {
+  return JSON.stringify(canonicalBody(body));
 }
 
 function readOwnerSession(): OfflineSenderSession | null {
@@ -355,6 +419,34 @@ export async function openQuickAddOfflineRuntime(
     };
   }
 
+  async function findReusableIntent(input: QuickAddMatchInput): Promise<QuickAddReusableIntent | null> {
+    ensureOpen();
+    const frozen = freezeMatchInput(input);
+    const started = requireOwnedSession();
+    let rows: OfflineOutboxRow[];
+    try {
+      rows = await outbox.list();
+    } catch (error) {
+      throw toRuntimeError(error);
+    }
+    ensureStillOwned(started);
+    const wanted = bodyContentKey(frozen.body as Record<string, unknown>);
+    for (const row of rows) {
+      if (row.operation !== frozen.operation) continue;
+      // Terminal rows are deliberately excluded: a verified identical draft must
+      // become a new ledger entry, never a silent replay of an old receipt.
+      if (!WAITING_STATES.has(row.state)) continue;
+      if (bodyContentKey(row.body as Record<string, unknown>) !== wanted) continue;
+      return {
+        rowId: row.rowId,
+        operation: row.operation,
+        idempotencyKey: row.idempotencyKey,
+        state: row.state,
+      };
+    }
+    return null;
+  }
+
   async function drain(): Promise<QuickAddDrainReport> {
     ensureOpen();
     requireOwnedSession();
@@ -420,5 +512,5 @@ export async function openQuickAddOfflineRuntime(
     }
   }
 
-  return { ownerId, origin, enqueueCreate, drain, listStatuses, blockAuth, resumeAuth, close };
+  return { ownerId, origin, enqueueCreate, findReusableIntent, drain, listStatuses, blockAuth, resumeAuth, close };
 }
