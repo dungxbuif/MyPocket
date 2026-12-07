@@ -15,8 +15,9 @@ shared_fields: [status]
 - Matched the web recurring editor to native positive-integer input and
   same-item in-memory draft behavior. Owner switches, route leave and a
   successful save clear the relevant drafts; pending saves cannot submit twice.
-  Local Chromium tests cover these states; API-backed edit/pause/run-due and
-  deployed-host acceptance are still open.
+  Local Chromium tests cover these states. Disposable real API and Chromium
+  acceptance proves create, edit/pause/resume, exactly one due transaction and
+  delete preserving that ledger row. Deployed-host acceptance remains open.
 - Updated Vite, seroval and source-map-js to patched compatible versions and
   added a high-severity dependency audit to the protected web test job. A clean
   local install, audit, design tests and build pass. The web image serves root,

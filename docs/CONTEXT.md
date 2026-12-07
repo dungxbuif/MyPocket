@@ -36,7 +36,9 @@ authenticated owner. Local Chromium passes keyed and prop-only A/B switches,
 logout during a deferred response, and due execution refreshing back to an
 enabled action. The recurring editor now matches native positive-integer parsing
 and keeps each existing schedule's in-memory draft across Hủy/reopen; Chromium
-proves both. API-backed edit/pause/run-due remain open.
+proves both. A separate disposable real API and Chromium run now proves the
+create/edit/pause/resume/run-due/delete lifecycle, including exactly one ledger
+transaction after two run-due actions. Deployed-host recurring UAT remains open.
 Obligations, credit ledger, notifications, bank imports, account API keys,
 Settings CSV, Months navigation and transaction search are implemented in an
 isolated worktree and have focused tests plus bounded disposable-browser checks.

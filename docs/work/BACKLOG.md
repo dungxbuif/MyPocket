@@ -35,11 +35,13 @@ The local arm64 web image serves root, deep links and assets with a disposable
 by a clean lockfile update; `test:web` now gates release on a clean high-severity
 audit. Protected GitLab tag pipeline and production image smoke remain open.
 Recurring owner isolation, native interval parsing, same-item draft retention
-and run-due pending reset pass real Chromium tests. API-backed edit/pause/run-due
-remain in the parity queue.
+and run-due pending reset pass real Chromium tests. A disposable real API and
+Chromium run proves edit/pause/resume/run-due exactly once and delete preserving
+the generated ledger row. Deployed-host recurring UAT remains in the queue.
 Source branch `codex/mypocket-web-port` is pushed to
-`homelab/mypocket`, not merged. The ops route/deploy contract is pushed to
-`homelab-ops/codex/mypocket-web-release`, not merged or deployed.
+`homelab/mypocket`, not merged. The staged ops manifest and route/deploy
+contract are on `homelab-ops/main`; the web service is still 0/0 and the edge
+route remains unpublished.
 Insider and Portfolio 401 defects found in fixture UAT are fixed locally;
 Portfolio trade history and owner-switch browser checks remain open.
 Offline runtime Slice C foundation is local: the strict capability gate and

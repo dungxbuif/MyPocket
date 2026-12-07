@@ -18,8 +18,11 @@ schedule starts its own draft. Successful save clears that schedule's draft,
 and route leave or authenticated owner switch clears in-memory drafts. The save
 action blocks duplicate submissions while pending. `npm run test:recurring-draft-parity`
 proves these behaviors against the real React
-component in Chromium. API-backed edit/pause/run-due and deployed-host
-acceptance remain open.
+component in Chromium. `npm run test:recurring-real-api` uses a disposable
+PostgreSQL database, Redis, Go API, Vite and Chromium to prove create, reload,
+edit/pause, yearly resume, run-due exactly once, no duplicate on a second run,
+and deletion preserving the generated ledger transaction. Deployed-host
+acceptance remains open.
 
 ## Task 4 ownership boundary
 

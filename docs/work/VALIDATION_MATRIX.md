@@ -6466,3 +6466,7 @@ production.
 | Full backend suite | `go test ./... -p 1` with disposable PostgreSQL and Redis: no failures, 17 skipped (live or private inputs) |
 
 Not proven: notification delivery on a device, offline save of details, place entry in the UI, production.
+
+## Recurring web real-API acceptance — 2026-12-08
+
+- `cd app && npm run test:recurring-real-api`: PASS 1/1 on a disposable PostgreSQL database, Redis, Go API, Vite and Chromium. The browser created and reloaded a monthly schedule, edited and paused it, resumed it yearly with a due instant, ran due twice, saw one generated transaction, then deleted the schedule while the ledger row persisted. The test checks write counts and owner Bearer headers. Coordinator reran independently; disposable database cleanup verified. Public deployed-host acceptance remains open.
