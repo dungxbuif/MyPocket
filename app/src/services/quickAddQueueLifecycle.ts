@@ -327,6 +327,7 @@ export async function openQuickAddQueueLifecycle(
     try {
       await runtime.resumeAuth();
     } catch {
+      setSnapshot({ storageFailed: true });
       stop();
       return;
     }

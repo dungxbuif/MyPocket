@@ -290,6 +290,9 @@ export function FinancePrototypePage() {
           },
         });
       } catch {
+        if (!cancelled && readSession()?.user.id === ownerID) {
+          setQueueSnapshot({ ...emptyQuickAddQueueSnapshot(ownerID), storageFailed: true });
+        }
         return;
       }
       if (cancelled) {
@@ -297,7 +300,11 @@ export function FinancePrototypePage() {
         return;
       }
       queueLifecycleRef.current = opened;
-      void opened.start().catch(() => undefined);
+      void opened.start().catch(() => {
+        if (!cancelled && readSession()?.user.id === ownerID) {
+          setQueueSnapshot({ ...emptyQuickAddQueueSnapshot(ownerID), storageFailed: true });
+        }
+      });
     })();
     return () => {
       cancelled = true;

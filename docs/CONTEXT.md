@@ -34,8 +34,9 @@ assistant storage is implemented. A durable owner-scoped Quick Add read cache
 and offline coordinator now feed the web form. Local Chromium proves queued
 status, one keyed replay after a lost response, and UUID reuse after closing
 and reopening the same pending draft. Page-level wake/logout recovery and a
-persistent queue card now pass focused local Chromium tests. Root-page UAT,
-deployed receipt readback and public acceptance remain open; financial offline parity remains open per
+persistent queue card now pass focused local Chromium tests. The real root page
+also passes local Chromium A/B owner, logout, restart and 30-second retry UAT.
+Deployed receipt readback and public acceptance remain open; financial offline parity remains open per
 [the offline audit](work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md).
 Browser UAT also found and fixed missing Bearer headers in the Money Insider and
 Portfolio clients; both render against the disposable fixture after correction.

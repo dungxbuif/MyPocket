@@ -229,6 +229,30 @@ test("queue lifecycle wakes only a visible owner, schedules bounded retries and 
   }
 });
 
+test("queue lifecycle reports unreadable storage instead of hiding the queue", async () => {
+  const ssr = await createServer({ root: appRoot, server: { middlewareMode: true, hmr: false }, appType: "custom" });
+  try {
+    const { openQuickAddQueueLifecycle } = await ssr.ssrLoadModule("/src/services/quickAddQueueLifecycle.ts");
+    const lifecycle = await openQuickAddQueueLifecycle({
+      ownerId: "owner-a",
+      getSession: () => ({ ownerId: "owner-a", token: "token-a" }),
+      openRuntime: async () => ({
+        ownerId: "owner-a",
+        resumeAuth: async () => { throw new Error("IndexedDB unavailable"); },
+        close: async () => undefined,
+      }),
+      window: null,
+      document: null,
+    });
+    await lifecycle.start();
+    assert.equal(lifecycle.getSnapshot().storageFailed, true);
+    assert.equal(lifecycle.isListening(), false);
+    await lifecycle.close();
+  } finally {
+    await ssr.close();
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Part 2: disposable Chromium + real IndexedDB
 // ---------------------------------------------------------------------------

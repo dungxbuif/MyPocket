@@ -266,3 +266,13 @@ to the status card immediately after enqueue and on final state change, and
 holds the old queue on bootstrap auth failure. The production build, design
 checks and focused browser tests pass. Root-page UAT and disposable deployed
 API receipt readback remain release gates; public offline copy stays unchanged.
+
+Root-page checkpoint: GLM-5.3 added a disposable Chromium test that mounts the
+real router and page with synthetic owner A/B sessions and a local fetch stub.
+It proves the open-sheet queue card, real 30-second retry, one keyed commit,
+verified ledger refresh, logout hold/cache purge, different-owner isolation,
+same-owner resume and cold offline restart. Coordinator review added an
+unreadable-IndexedDB state instead of a silent empty card, and corrected the
+restart assertion to require both the card title and pending count. Local
+root-page browser proof is complete for this slice; deployed API readback,
+transfer/conflict/rejected UI and broader mobile parity remain open.
