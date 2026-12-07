@@ -276,3 +276,13 @@ unreadable-IndexedDB state instead of a silent empty card, and corrected the
 restart assertion to require both the card title and pending count. Local
 root-page browser proof is complete for this slice; deployed API readback,
 transfer/conflict/rejected UI and broader mobile parity remain open.
+
+Real API checkpoint: DeepSeek added a disposable end-to-end test using a fresh
+local PostgreSQL database, isolated Redis, the real Go migration/API, the real
+Vite proxy and Chromium IndexedDB. An offline create stays queued with zero
+ledger rows and unchanged balance. After a fresh no-store capability check,
+the queued UUID/body yields one applied receipt and one ledger row; replaying
+the same key returns the original row without a second balance change. The
+database and child processes are removed in `finally`. This is local real-API
+proof, not public-host acceptance. Transfer-pair lifecycle and broader parity
+remain open.

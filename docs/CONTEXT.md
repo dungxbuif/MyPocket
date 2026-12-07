@@ -36,7 +36,9 @@ status, one keyed replay after a lost response, and UUID reuse after closing
 and reopening the same pending draft. Page-level wake/logout recovery and a
 persistent queue card now pass focused local Chromium tests. The real root page
 also passes local Chromium A/B owner, logout, restart and 30-second retry UAT.
-Deployed receipt readback and public acceptance remain open; financial offline parity remains open per
+Local real-Go-API/PostgreSQL readback now also proves one keyed ledger write
+and no duplicate on replay. Public-host acceptance and broader financial
+offline parity remain open per
 [the offline audit](work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md).
 Browser UAT also found and fixed missing Bearer headers in the Money Insider and
 Portfolio clients; both render against the disposable fixture after correction.
