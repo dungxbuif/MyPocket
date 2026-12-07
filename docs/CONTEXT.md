@@ -61,7 +61,8 @@ receipt validator. Local fake-server tests cover commit-then-lost-response,
 owner switching, capability rollback, error taxonomy and overlapping drains.
 It is not connected to the forms, login lifecycle or visible status yet.
 This web-port checkpoint is committed locally on `codex/mypocket-web-port` at
-`023f2fa0`; it is not pushed, merged or deployed. The public root currently
+`023f2fa0` and pushed to `homelab/mypocket` as
+`codex/mypocket-web-port`; it is not merged or deployed. The public root currently
 returns 404; the API route remains live. The release path must use the single
 protected source tag and the ops promotion pipeline.
 

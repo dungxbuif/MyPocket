@@ -30,8 +30,9 @@ promotion/ops route contracts. Open: full action-by-action fixture/deployed-host
 UAT, durable browser offline writes, receipt validation/read cache, full docs
 reconciliation and protected
 release. Public `/` still returns 404 until the ops rollout and route cutover.
-Local source checkpoint: `codex/mypocket-web-port` at `023f2fa0`; not pushed or
-merged. The ops route/deploy contract remains on an unpushed isolated branch.
+Source checkpoint: `codex/mypocket-web-port` at `023f2fa0` is pushed to
+`homelab/mypocket`, not merged. The ops route/deploy contract remains on an
+unpushed isolated branch.
 Insider and Portfolio 401 defects found in fixture UAT are fixed locally;
 Portfolio trade history and owner-switch browser checks remain open.
 Offline runtime Slice C foundation is local: the strict capability gate and
