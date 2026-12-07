@@ -225,3 +225,10 @@ real-Chromium harness. Coordinator review fixed numeric credit wallet fields
 and added the Travel wallet/completion fields to the browser API type. The
 cache test passes 74/74 checks. It is not connected to Quick Add yet, so it
 does not establish offline Save or a public release.
+
+Coordinator checkpoint: DeepSeek added `quickAddOfflineRuntime.ts` to bind the
+outbox, fresh capability gate and receipt-validating sender to one owner and
+origin. Its disposable Chromium test passes 53/53 checks, including an
+ambiguous committed write with one ledger mutation after replay, a mid-POST
+owner switch, logout hold/recovery and storage failures. The runtime has no
+form or account lifecycle wiring. No queued intent is presented as saved.

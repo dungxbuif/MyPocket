@@ -30,8 +30,10 @@ Obligations, credit ledger, notifications, bank imports, account API keys,
 Settings CSV, Months navigation and transaction search are implemented in an
 isolated worktree and have focused tests plus bounded disposable-browser checks.
 The search URL defect found by browser QA was fixed and retested. Owner-scoped
-assistant storage is implemented; financial offline writes and read cache remain
-open per [the offline audit](work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md).
+assistant storage is implemented. A durable owner-scoped Quick Add read cache
+and offline coordinator pass local Chromium checks, but neither is wired into
+the form; financial offline writes remain open per
+[the offline audit](work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md).
 Browser UAT also found and fixed missing Bearer headers in the Money Insider and
 Portfolio clients; both render against the disposable fixture after correction.
 Ordinary web transaction and transfer creates now keep a stable request key

@@ -27,10 +27,10 @@ Implemented locally: obligations, credit ledger, notifications, bank import
 management, API-key lifecycle, Settings CSV, Months account entry, timezone
 auth fix, owner-scoped assistant pointer, transaction search and the web image
 promotion/ops route contracts. Open: full action-by-action fixture/deployed-host
-UAT, durable browser offline writes, receipt validation/read cache, full docs
+UAT, durable browser offline form wiring, full docs
 reconciliation and protected
 release. Public `/` still returns 404 until the ops rollout and route cutover.
-Source checkpoint: `codex/mypocket-web-port` at `023f2fa0` is pushed to
+Source checkpoint: `codex/mypocket-web-port` at `3bd126bf` is pushed to
 `homelab/mypocket`, not merged. The ops route/deploy contract remains on an
 unpushed isolated branch.
 Insider and Portfolio 401 defects found in fixture UAT are fixed locally;
@@ -40,14 +40,17 @@ owner-bound wake controller pass focused contract tests. A pure create receipt
 validator passes its focused suite. The
 owner/origin-scoped IndexedDB outbox primitive passes real-Chrome storage
 checks. The foreground sender now composes the three primitives and passes
-focused fake-server tests. Next: form/lifecycle wiring, visible
+focused fake-server tests. Owner-scoped read cache and Quick Add offline
+coordinator pass real-Chromium checks, but are not connected to the form.
+Next: form/lifecycle wiring, visible
 status, two-owner browser E2E and production API verification. The
 [runtime design](tickets/WEB-OFFLINE-RUNTIME-20261208-DETAIL_DESIGN.md) records
 the ordered implementation.
 Online transaction/transfer create drafts now send stable idempotency keys and
 retain them across same-form retries; the disposable browser proved an offline
-error, in-form retry and one resulting transaction. A durable queue, receipt
-validation and cross-owner retry proof are still open.
+error, in-form retry and one resulting transaction. Durable queue and receipt
+primitives are local; form wiring and deployed cross-owner retry proof remain
+open.
 Qwen4 owner-switch audit found a shared API refresh-token race. GLM fixed it
 locally with six deferred-response cases (switch/logout/token rotation and
 same-owner concurrency); [bug proof](bugs/WEB-AUTH-REFRESH-OWNER-RACE-20261208.md).
