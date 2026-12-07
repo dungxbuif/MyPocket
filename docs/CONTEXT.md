@@ -29,8 +29,9 @@ workflow inventory in [the web parity matrix](work/tickets/WEB-MOBILE-PARITY-202
 The recurring web panel now binds its state and asynchronous callbacks to the
 authenticated owner. Local Chromium passes keyed and prop-only A/B switches,
 logout during a deferred response, and due execution refreshing back to an
-enabled action. API-backed edit/pause/run-due and strict interval/draft parity
-remain open.
+enabled action. The recurring editor now matches native positive-integer parsing
+and keeps each existing schedule's in-memory draft across Hủy/reopen; Chromium
+proves both. API-backed edit/pause/run-due remain open.
 Obligations, credit ledger, notifications, bank imports, account API keys,
 Settings CSV, Months navigation and transaction search are implemented in an
 isolated worktree and have focused tests plus bounded disposable-browser checks.

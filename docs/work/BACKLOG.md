@@ -30,9 +30,12 @@ promotion/ops route contracts. Open: full action-by-action fixture/deployed-host
 UAT, public-host offline receipt readback, full docs
 reconciliation and protected
 release. Public `/` still returns 404 until the ops rollout and route cutover.
-Recurring owner isolation and run-due pending reset pass a real Chromium test;
-API-backed edit/pause/run-due, strict interval input and same-item draft
-retention remain in the parity queue.
+The local arm64 web image serves root, deep links and assets with a disposable
+`mypocket-api` network alias. Dependency audit still reports three high
+advisories in the build dependency graph; remediate before release.
+Recurring owner isolation, native interval parsing, same-item draft retention
+and run-due pending reset pass real Chromium tests. API-backed edit/pause/run-due
+remain in the parity queue.
 Source branch `codex/mypocket-web-port` is pushed to
 `homelab/mypocket`, not merged. The ops route/deploy contract is pushed to
 `homelab-ops/codex/mypocket-web-release`, not merged or deployed.

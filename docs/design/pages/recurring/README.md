@@ -9,8 +9,17 @@ and save callbacks only refresh the view for the owner that started them. A real
 Chromium test mounts the React panel and covers keyed and prop-only owner
 switches, logout during a deferred response, and due execution returning the
 action to its enabled state after refresh. Run `npm run test:recurring-owner-switch`
-from `app/`. API persistence, strict interval input, and same-item draft
-retention still require separate web acceptance.
+from `app/`. The web editor now follows native `MPFormat.parsePositiveInteger`:
+it trims surrounding whitespace, accepts ASCII digits including leading zeros,
+and requires a positive safe integer. It leaves invalid draft text untouched
+and shows a validation error rather than rewriting a pasted value. An existing
+schedule keeps its draft across Hủy/reopen in the mounted panel; a different
+schedule starts its own draft. Successful save clears that schedule's draft,
+and route leave or authenticated owner switch clears in-memory drafts. The save
+action blocks duplicate submissions while pending. `npm run test:recurring-draft-parity`
+proves these behaviors against the real React
+component in Chromium. API-backed edit/pause/run-due and deployed-host
+acceptance remain open.
 
 ## Task 4 ownership boundary
 
