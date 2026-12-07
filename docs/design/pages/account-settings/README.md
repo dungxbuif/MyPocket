@@ -70,3 +70,420 @@ physical-device layout and VoiceOver acceptance remain open. This remediation
 does not change API, auth, persistence or server schema. See
 [validation](../../../work/VALIDATION_MATRIX.md) and
 [API-key ticket](../../../work/tickets/TICKET-10-01-quan-ly-api-key.md).
+
+## Web port contract — API-key lifecycle (ApiKeysPanel)
+
+Web port of the native API-key surface in `AccountView`
+([source](../../../../mobile-ios/MyPocketIOS/Features/Assistant/AssistantViews.swift))
+against the existing owner-scoped
+[handler](../../../../backend/internal/controller/http/api_key_handler.go).
+Slice source: [WEB-MOBILE-PARITY plan](../../../superpowers/plans/2026-12-08-mypocket-web-port.md) ·
+[detail design](../../../work/tickets/WEB-MOBILE-PARITY-20261208-DETAIL_DESIGN.md) ·
+[design gateway](../../README.md) · [base contracts](../../system/BASE_COMPONENTS.md).
+
+### Route and composition
+
+- Route integration is owned by the coordinator after this slice: the panel is
+  route-ready under the account tab (proposed `/account/api-keys` with an
+  account menu entry), like
+  [ObligationsPanel](../../../../app/src/atomic/organisms/ObligationsPanel.tsx)
+  it takes `{ ownerID, refreshKey?, onChanged? }` and owns fetching, state and
+  composition. This slice does not edit `router.tsx`, `AccountPanel.tsx` or
+  `FinancePrototypePage.tsx`.
+- Files: [panel](../../../../app/src/atomic/organisms/ApiKeysPanel.tsx) ·
+  [client](../../../../app/src/services/apiKeys.ts).
+- Bases: `ScreenHeader`, `SurfaceCard`, `Text`, `Divider`, `StatusMessage`,
+  `BaseButton` (including `danger` for revoke), `FormField` +
+  `BaseTextInput`, `BaseModal` (revoke confirmation). No local colors, radii
+  or raw native controls; `className` is layout-only.
+
+### States
+
+- Loading: `Đang tải API key…` on first load with no rows.
+- Empty: `Chưa có API key.`
+- Error: `Không tải được danh sách API key.` with `Thử lại`; a failed reload
+  keeps previously loaded rows with a danger message above the list.
+- Every key row shows the name, `Toàn quyền tài khoản` and a `Thu hồi` danger
+  button; an `expires_at` row additionally shows `Hết hạn dd/mm/yyyy` or
+  `Đã hết hạn` (web addition; native has no expiry rows in practice).
+- Full-access warning above the list, same copy as native: `API key có toàn
+  quyền đọc và thay đổi dữ liệu tài khoản của bạn. Chỉ chia sẻ với dịch vụ bạn
+  tin tưởng.`
+- Create area (like the native inline editor): `Tên key` input with create and
+  cancel actions.
+- One-time secret block, only in component memory while a created key exists:
+  `Secret chỉ hiển thị một lần`, masked placeholder, `Hiện API key` /
+  `Ẩn API key` toggle, `Sao chép API key` and `Đã sao chép API key.` status.
+- Ambiguous create notice (see below) renders while a create attempt has no
+  confirmed outcome.
+
+### Event → effect
+
+| Event | Effect |
+| --- | --- |
+| Mount, `ownerID` or `refreshKey` change | `GET /api/v1/api-keys` under a generation counter; older-generation responses never paint. On `ownerID` change (including logout) every row, draft, dialog and the one-time secret reset; the secret is never written to storage so an owner switch cannot leak it. |
+| `visibilitychange` to hidden | Re-masks the one-time secret (`revealed = false`); the masked placeholder replaces the secret in the DOM and the accessibility tree. The secret itself stays in transient state until a clear event (owner change, revoke of that key, unmount/navigation). |
+| Create submit | Validates the trimmed name client-side, then `POST /api/v1/api-keys` with `{ name }` only. Success stores the returned secret in component state, masked by default, and reloads the list. HTTP failures (400/401/5xx) keep the draft and show the server message; the user may resubmit. |
+| Ambiguous create (network timeout, no HTTP response) | The backend create is not idempotent, so the panel never retries and never claims the returned secret exists. It shows the notice below, reloads the list and lets the owner decide. |
+| `Hiện API key` / `Ẩn API key` | Toggles presentation only; never persists or refetches the secret. |
+| `Sao chép API key` | Copies the exact in-memory secret once via the async clipboard API; success shows `Đã sao chép API key.` No copy control exists without a secret. |
+| `Thu hồi` | Explicit `BaseModal` confirmation `Thu hồi API key?` — `Ứng dụng đang dùng key này (ví dụ MCP) sẽ mất quyền truy cập ngay và không khôi phục được.` — then `DELETE /api/v1/api-keys/{id}`. Success removes the row and clears the transient secret if it belongs to that key; failure shows `Không thể thu hồi API key.` |
+| Unmount / navigation | State (including the secret) is destroyed with the component; leaving the screen and returning never revives a secret. |
+
+### Secret handling and validation
+
+- The one-time secret, masked placeholder and reveal flag live only in
+  component state. It is never written to `localStorage`,
+  `sessionStorage`, cookies, URLs, `console` output or test output; the
+  loading/generation gate also prevents a stale create response from another
+  owner paint or secret.
+- Masked rendering shows `••••••••••••`; while masked, the secret string is
+  absent from the DOM and the accessibility tree. The revealed value uses
+  `select-none` so ordinary browser selection stays bounded like native, and
+  copy is the supported transfer path.
+- Name validation mirrors the backend: trimmed, non-empty, at most 80 chars
+  (`Nhập tên API key.` otherwise). `GET` metadata never contains a secret;
+  rows with `revoked_at` are filtered out of the active list (raw API history
+  stays).
+- No automatic create retry exists at any layer: the create request carries no
+  `Idempotency-Key` because the backend create has no such contract.
+
+### Ambiguous create policy
+
+When `POST /api/v1/api-keys` fails with a network error (no HTTP response),
+the outcome is unknown. The panel: (1) does not retry, (2) does not pretend a
+secret exists, (3) reloads the list, and (4) shows:
+`Không nhận được phản hồi sau khi tạo API key. Không tự động thử lại vì server không hỗ trợ tạo key idempotent; thử lại có thể tạo thêm key mới. Kiểm tra danh sách bên dưới: nếu key vừa tạo xuất hiện mà bạn không giữ được secret, hãy thu hồi key đó rồi tạo key khác.`
+
+### Copy
+
+`API keys`, `Chưa có API key.`, `Toàn quyền tài khoản`, `Tạo API key`, `Tên key`,
+`Tạo`, `Hủy`, `Thu hồi`, `Thu hồi API key?`, `Ứng dụng đang dùng key này (ví dụ
+MCP) sẽ mất quyền truy cập ngay và không khôi phục được.`, `Không thể thu hồi
+API key.`, `Secret chỉ hiển thị một lần`, `Hiện API key`, `Ẩn API key`, `Sao
+chép API key`, `Đã sao chép API key.`, `Không sao chép được API key.`, `Không
+tạo được API key.` — mirroring the native Vietnamese copy.
+
+### API dependency
+
+Owner-scoped JWT from the stored session read per request; only
+`GET|POST /api/v1/api-keys` and `DELETE /api/v1/api-keys/{id}` are consumed,
+unchanged from [handler](../../../../backend/internal/controller/http/api_key_handler.go).
+Create sends `name` only; `expires_at` is not sent because the native
+`AccountView` create flow does not expose expiry.
+
+### Proof
+
+- `node --test app/scripts/api-keys.test.mjs` — list/revoke path and payload
+  contracts, active filtering, name validation, ambiguous-create detection and
+  no-retry/no-secret-claim policy, no-storage/no-log guarantees for the
+  secret, owner token switch, and rendered masked/revealed/copy/revoke
+  confirmation states.
+- `npm run check:design` and `npm run typecheck` in `app/` (plus `npm run
+  test:design`/`npm run build` when concurrent edits permit).
+
+### Known gaps and platform limits (API-key slice)
+
+- Face ID / remembered-device login, push-device authority, session/token
+  management, and bank-import device tokens are platform-specific with no
+  browser/server contract; they stay out of this slice and are not mimicked.
+- Browser clipboard copy cannot be made local-only with a five-minute expiry
+  like the iOS `UIPasteboard` `expirationDate`; the OS/browser may retain
+  clipboard history. Copy remains explicit and one-shot at the UI level.
+- Expiry input is omitted for native parity even though the backend accepts
+  `expires_at`; existing expiring keys still display their expiry status.
+- Route integration (`router.tsx`, account menu) is the coordinator's
+  follow-up; fixture browser E2E (login, refresh/deep link, 375px, owner
+  switch) and coordinator diff review remain open acceptance gates.
+
+## Web port contract — Settings CSV export (SettingsPanel)
+
+Web port of the native `SettingsView` and `TransactionCSV`
+([native source](../../../../mobile-ios/MyPocketIOS/Features/Secondary/SecondaryFeatureViews.swift),
+`SettingsView` at ~4294 and `TransactionCSV` at ~4237) against the existing
+unpaginated owner ledger
+([ListTransactions](../../../../backend/internal/controller/http/transaction_handler.go):
+`GET /api/v1/transactions` without paging/filter parameters returns the whole
+ledger). Slice source: [WEB-MOBILE-PARITY detail design](../../../work/tickets/WEB-MOBILE-PARITY-20261208-DETAIL_DESIGN.md)
+(settings paragraph) · [design gateway](../../README.md) ·
+[base contracts](../../system/BASE_COMPONENTS.md).
+
+### Route and composition
+
+- Route integration is owned by the coordinator after this slice: the panel is
+  route-ready under the account tab (proposed `/account/settings` with an
+  account menu entry) and takes `{ ownerID: string; refreshKey?: number }`.
+  This slice does not edit `router.tsx`, `AccountPanel.tsx` or
+  `FinancePrototypePage.tsx`. There is no `onChanged` callback: settings
+  performs no writes.
+- Files: [panel](../../../../app/src/atomic/organisms/SettingsPanel.tsx) ·
+  [service](../../../../app/src/services/settingsExport.ts).
+- Bases: `ScreenHeader`, `SurfaceCard`, `Text`, `StatusMessage`, `BaseButton`.
+  No local colors, radii or raw native controls; `className` is layout-only.
+  No dummy switch: the reminder row is static explanatory text only.
+
+### CSV contract (native parity)
+
+- Columns exactly match native `TransactionCSV`:
+  `Ngày, Loại, Ví, Danh mục, Số tiền, Ghi chú, Với, Địa điểm`; rows are a
+  header line plus one line per transaction, joined with `\n` and a trailing
+  `\n`.
+- `Ngày` renders `occurred_at` in the account timezone as `YYYY-MM-DD`
+  (`dateKeyAt`); the filename uses the same account timezone for its date
+  segment: `mypocket-giao-dich-YYYY-MM-DD.csv` (native uses device-local
+  `MPFormat.calendarDateString`; web has no device-local calendar and uses the
+  account timezone from `AccountTimezoneContext`, the same source the native
+  reads from the profile). An unparseable timestamp renders an empty date
+  (native would print the current date; web refuses to fabricate a date in a
+  financial export — documented deviation).
+- `Loại` mirrors native kind labels: `Chuyển ví` when `transfer_id` is set;
+  `Thu`/`Chi`; `adjustment` renders `Điều chỉnh tăng`/`Điều chỉnh giảm` by
+  `adjustment_direction`; unknown types fall back to the raw type.
+- `Ví`/`Danh mục` resolve `wallet_id`/`category_id` through fresh
+  wallet/category name maps fetched per export; unknown ids render empty like
+  native. `Số tiền` is the raw integer amount with no separators.
+- `Với` joins `with` names with `"; "`; `Địa điểm` is `location_label`. Both
+  are optional server fields (S1 schema) and render empty until present.
+- Row order is `occurred_at` descending (native ordering); web breaks exact
+  timestamp ties by `id` descending for determinism.
+- Cell escaping matches native: a cell containing `,`, `"` or a line break is
+  wrapped in double quotes with inner quotes doubled. Two deliberate web
+  hardenings, documented deviations: (1) a lone `\r` also triggers quoting
+  (native would emit a corrupt line); (2) free-text cells (wallet name,
+  category name, note, with-names, location label) that begin with `=`, `+`,
+  `-`, `@`, a tab or CR are prefixed with `'` so spreadsheet applications do
+  not evaluate them as formulas (CSV injection). Date, kind and amount cells
+  never start with those characters and are untouched.
+- Encoding: the downloaded file is UTF-8 with a leading BOM (`\uFEFF`),
+  matching `SettingsView.exportCSV`; MIME type `text/csv;charset=utf-8`.
+
+### Data handling and owner isolation
+
+- Export is on-demand: each click fetches `GET /api/v1/transactions`
+  (unpaginated whole ledger), `GET /api/v1/wallets` and
+  `GET /api/v1/categories` in parallel through the shared `apiRequest`
+  transport with the current stored session token. Nothing is cached or
+  memoized between clicks, so a previous owner's ledger can never be re-used.
+- The CSV exists only in memory: it is never written to `localStorage`,
+  `sessionStorage`, cookies, the URL, `console`, or any test output; no
+  storage path exists in the service or panel.
+- Owner change (account switch, logout) during an export: the panel aborts
+  the in-flight request (`AbortController`), the service discards the
+  response if the signal aborted after the network completed and never builds
+  or downloads the CSV, the panel's generation/owner guard drops the stale
+  result so it cannot paint, and transient status resets. Unmount aborts too.
+- Download path: `Blob` → `URL.createObjectURL` → programmatic
+  `<a download>` click → `URL.revokeObjectURL` immediately after the download
+  starts (deferred one tick so the browser has dereferenced the blob). The
+  object URL never lives in component state and is always revoked.
+
+### States and event → effect
+
+| State / event | Effect |
+| --- | --- |
+| Idle | `Xuất dữ liệu` card with the real-data warning and the `Tạo tệp CSV` button. |
+| Exporting | Button shows `Đang xuất dữ liệu…` (`aria-busy`), is disabled; no spinner-only mystery state. |
+| Success | `Đã tạo N dòng.` status message (native copy, N = ledger size). |
+| Empty ledger | `Chưa có giao dịch để xuất.` and no file is created. Web deviation: native would create a header-only file; web refuses to hand the user an empty "real financial data" download. |
+| Error (network/API failure) | `Không tạo được tệp CSV. Cần kết nối mạng.` (native copy) with a `Thử lại` ghost button that re-runs the same export path. |
+| Owner switch / unmount | Abort + discard + revoke/reset as above; a previous owner's CSV can never download after the switch. |
+
+### Daily reminder platform limit (no dummy toggle)
+
+Native `SettingsView` schedules an iOS local notification
+(`UNCalendarNotificationTrigger`); there is no reliable browser equivalent
+(no trusted scheduling contract for web push), and the web UI may not
+promise one. The web panel therefore renders the native heading
+`Nhắc ghi chi tiêu hằng ngày` with static, beginner-facing copy
+`Tính năng này hiện có trên ứng dụng MyPocket cho iPhone và chưa có trên
+bản web.` plus the retained native privacy sentence `Thông báo chỉ nhắc,
+không chứa số liệu.` QA revision 2026-12-08: the previous copy exposed
+implementation commentary ("công tắc giả", "hợp đồng đáng tin"/"server
+contract") and was replaced; the truthful platform limit (iPhone-only
+availability) and privacy sentence are kept. No `BaseSwitch` fronting a
+no-op handler is allowed in this panel, and a real web equivalent still
+needs a separately designed browser/server contract before any UI promise.
+
+### Copy
+
+`Cài đặt`, `Nhắc ghi chi tiêu hằng ngày`, `Tính năng này hiện có trên ứng dụng
+MyPocket cho iPhone và chưa có trên bản web.`, `Thông báo chỉ nhắc, không chứa số
+liệu.`, `Xuất dữ liệu`, `Tạo tệp CSV gồm toàn bộ giao dịch để lưu hoặc mở bằng
+bảng tính. Tệp chứa số liệu thật của bạn; hãy chỉ chia sẻ cho nơi tin cậy.`,
+`Tạo tệp CSV`, `Đang xuất dữ liệu…`, `Đã tạo N dòng.`, `Chưa có giao dịch
+để xuất.`, `Không tạo được tệp CSV. Cần kết nối mạng.`, `Thử lại` — mirroring
+the native Vietnamese copy.
+
+### API dependency and permissions
+
+- Authenticated owner only; reads require the stored JWT/session token
+  re-read per request (API keys with full-owner authority also work through
+  the unchanged backend policy). No new or changed server contract: the
+  unpaginated `GET /api/v1/transactions`, `GET /api/v1/wallets` and
+  `GET /api/v1/categories` handlers are consumed as-is; `signal` is the only
+  transport addition (forwarded by the shared `apiRequest`).
+- Timezone comes from `AccountTimezoneContext` (initialized from the profile),
+  the web equivalent of the native `api.profile()` read.
+
+### Proof
+
+- `node --test app/scripts/settings-export.test.mjs` — CSV escaping
+  (quote/newline) parity with the native `TransactionCSVTests` expectation,
+  formula-injection defusing, kind labels, account-timezone dates and
+  fallback, descending row order, UTF-8 BOM + filename, empty ledger (no
+  download), API/network errors (no fake success, retry available), fresh
+  uncached fetches, per-request owner token switch, abort + post-response
+  discard with no download, and no-storage/no-log source guards plus
+  blob-URL revoke.
+- `npm run check:design` and `npm run typecheck` in `app/` (plus
+  `npm run test:design`/`npm run build` when concurrent edits permit).
+
+### Known gaps and platform limits (settings slice)
+
+- Route integration, account menu row, deep-link/refresh and 375px browser
+  E2E are the coordinator's follow-up; the panel is route-ready only.
+- `with`/`location_label` columns stay empty until the transaction list
+  payload actually carries the S1 fields (server slice is local, unreleased);
+  the columns are still emitted to keep native header parity.
+- The web daily-reminder equivalent (reliable scheduled notification with a
+  server/browser contract) remains a separate design before any UI promise;
+  this panel intentionally shows a limit explanation instead of a toggle.
+- Large-ledger behavior is bounded by the browser download path; no streaming
+  export contract exists yet (the native flow also builds the full CSV in
+  memory). Real-owner UAT remains open.
+
+## Web port contract — owner-scoped storage foundation (Slice A)
+
+Browser-safe equivalent of the native per-server-URL namespace + accountID
+scoping (`OutboxStore`, `MPReadThroughCache`). Unlike native, the web origin is
+encoded reversibly instead of hashed, which removes hash-collision risk between
+origins. Slice source:
+[offline parity audit](../../../work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md)
+(Slice A) · [plan Task 6](../../../superpowers/plans/2026-12-08-mypocket-web-port.md).
+This slice stores no financial rows and adds no queue/outbox.
+
+### Files
+
+- [helper](../../../../app/src/services/ownerScopedStorage.ts) — namespace,
+  safe read/write/remove, legacy migration, purge.
+- [auth](../../../../app/src/services/auth.ts) — session bootstrap, account
+  switch and logout boundaries.
+- [assistant panel](../../../../app/src/atomic/organisms/FinanceAssistantPanel.tsx)
+  — the only consumer today (conversation pointer).
+- [proof](../../../../app/scripts/owner-scope-storage.test.mjs).
+
+### Namespace contract
+
+- Scoped keys are
+  `mypocket.owner.v1.<origin-segment>.<owner-id>.<kind>`. The origin segment is
+  the normalized server origin (`VITE_API_BASE_URL` origin, or
+  `location.origin` when the API base is relative/empty) passed through
+  `encodeURIComponent`, with `.` escaped. This is a reversible, collision-free
+  encoding: no hashing is involved, so distinct origins can never share a
+  namespace, even if an origin is deliberately crafted to look like another
+  host/path. The owner and kind segments use the same escaping, so separators
+  cannot be forged.
+- Raw path/case variants of the same origin normalize to one segment
+  (`https://A.Example.test/v1` and `https://a.example.test/other` are the same
+  namespace); scheme, host, subdomain and non-default port remain distinct.
+- Kinds are lower-case dotted names; Slice A defines `advisor.conversation`
+  only.
+- `mypocket.auth.session.v1` stays a single unscoped key with its existing
+  `{ token, user, expiresAt, refreshToken, refreshExpiresAt }` shape: it is the
+  login bootstrap, so the owner id is only known after reading it. Token
+  contents, refresh behavior and expiry semantics are unchanged.
+- The session is never used to look up another owner's scoped key; scoped
+  reads always require the caller to pass the owner id it is rendering.
+
+### Event → effect
+
+| Event | Effect |
+| --- | --- |
+| Same-owner login / token refresh | Scoped data is kept; the assistant conversation pointer survives reload and re-login. |
+| Login as a different owner (no explicit logout) | The previous session's owner id is read first, then that owner's scoped keys and legacy pointer are purged before the new session is written. The new owner's own scoped data is untouched. |
+| Login with no trustworthy previous session (first login, externally cleared session) | All scoped namespaces on this origin are purged before the session is written, so an orphaned pointer can never be attributed to the new owner. |
+| Logout (`clearSession`) | Session key removed, then every scoped key and every legacy assistant pointer on this origin is removed. This purge is scoped to pointer data because Slice A stores no queue. A future durable outbox must define an explicit hold-on-logout policy (owner-bound, durable, replayable) and must **not** reuse this blanket purge. |
+| Assistant owner change (`ownerID` prop) | The conversation component is remounted by `key={ownerID}`; prior messages, conversation id and in-flight run state cannot paint under the new owner. |
+| Assistant first send | The returned `conversation_id` is written under the owner + origin namespace, replacing the old unscoped pointer. |
+
+### Purge scope and future durable outbox
+
+Logout, account switch, malformed-session recovery and fresh login currently
+purge owner pointer data only. That is safe because Slice A persists nothing
+that must survive a session. It is **not** a template for durable writes.
+
+If a later slice adds an offline outbox, receipt journal or any queued
+financial mutation, it needs its own explicit hold-on-logout policy: queued
+items must be held for the same owner across a session boundary (or discarded
+only with explicit owner consent), never deleted as a side effect of
+`clearSession()`/`purgeAllOwnerScopes()`. Do not route durable queue keys
+through `mypocket.owner.v1.` and rely on the blanket purge.
+
+### Legacy migration
+
+- Pre-Slice-A pointer keys were `mypocket.advisor.conversation:<ownerID>`. On
+  first read for the **same** owner they are copied into the scoped namespace
+  and deleted. A legacy key that belongs to another owner is never read,
+  migrated or deleted by that call.
+- Logout and fresh-login purges remove every
+  `mypocket.advisor.conversation:*` key, so unvisited legacy pointers do not
+  survive a logout.
+- Only the assistant pointer is migrated. No other unscoped web key exists in
+  this slice.
+- The earlier draft of this slice used a 64-bit FNV-style origin hash. That
+  format is retired; hashed keys are never read. They are unreachable under the
+  new encoded namespace and are removed by the same logout/fresh-login purge,
+  so an upgrade cannot leak an old hashed value into a new origin scope.
+
+### Corrupt / malformed storage
+
+- Invalid JSON in a scoped key is deleted for that owner only and the caller's
+  fallback is returned; the reader never falls through to another key or
+  another owner's value.
+- A corrupt or shape-invalid session (`bad JSON`, missing token, missing
+  `user.id`) is removed and **all** scoped namespaces are purged, because the
+  previous owner is unknown. Re-login is required; choosing data loss over a
+  possible cross-owner read is deliberate.
+- Storage access errors (private mode, quota) are swallowed: reads return
+  `null`/the fallback, writes report failure, and UI state continues in memory.
+  Storage unavailable is not treated as authenticated data.
+
+### Migration limits and non-parity
+
+- Browser `localStorage` is plaintext; there is no Keychain/AES-GCM equivalent.
+  Only a conversation pointer is stored here, never tokens/keys beyond the
+  existing session and never ledger rows.
+- Storage is per browser profile/device. The native cross-device story does not
+  apply; nothing is synced.
+- Changing `VITE_API_BASE_URL` changes the origin segment, so previously scoped
+  data becomes orphaned under the old segment. It stays unreachable by the new
+  scope and logout/fresh login clears it; there is no background re-keying
+  migration.
+- Opening the assistant for an owner is the only lazy legacy migration path;
+  otherwise the pointer is discarded at logout.
+- `api.ts` refresh rotation still writes the session key directly. It never
+  changes owner, so it does not need the purge path, but any future code that
+  writes a session must go through `writeSession` or it can bypass the
+  owner-switch purge.
+- Multi-tab note: the web app keeps one session per origin; a logout in one tab
+  purges scoped data for all tabs on that origin (the shared session is gone
+  too). There is no per-tab owner isolation.
+- Boot-time profile fetch failure already calls `clearSession()`, so a
+  transient authenticated-startup error now also clears scoped pointers and
+  requires a fresh login. That matches the pre-existing token-loss behavior and
+  never leaves data readable.
+
+### Proof
+
+- `node --test app/scripts/owner-scope-storage.test.mjs` — origin + owner key
+  isolation, collision-free and reversible origin segments (distinct origins
+  that share a host/path prefix stay distinct; raw path/case aliases collapse
+  to one namespace), owner-only purge, purge-all scope limits, corrupt JSON
+  fallback without cross-owner read, owner-bound legacy migration,
+  account-switch purge, same-owner re-login preservation, logout purge,
+  malformed-session purge, fresh-login orphan purge, origin normalization and a
+  source guard that the assistant panel uses the helper instead of raw
+  `localStorage`.
+- `npm run typecheck`, `npm run check:design`, `npm run test:design` and
+  `npm run build` in `app/`.
+- Out of scope: outbox, receipts, capability gating, read cache (Slices B–F).

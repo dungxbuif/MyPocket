@@ -1,4 +1,5 @@
 import { apiRequest } from "./api";
+import { getStoredToken } from "./auth";
 
 export type PortfolioAsset = {
   id: string;
@@ -44,9 +45,9 @@ export type PortfolioSummary = {
   total_unrealized_pnl?: number;
 };
 
-export const fetchPortfolioSummary = () => apiRequest<PortfolioSummary>("/api/v1/portfolio/summary");
-export const fetchPortfolioAssets = () => apiRequest<PortfolioAsset[]>("/api/v1/portfolio/assets");
-export const createPortfolioAsset = (input: { symbol: string; name: string }) => apiRequest<PortfolioAsset>("/api/v1/portfolio/assets", { method: "POST", body: JSON.stringify(input) });
-export const updatePortfolioPrice = (assetID: string, latestPrice: number | null) => apiRequest<PortfolioAsset>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}/price`, { method: "PATCH", body: JSON.stringify({ latest_price: latestPrice }) });
-export const createPortfolioTrade = (assetID: string, input: { side: "buy" | "sell"; quantity: string; unit_price: number; fee: number; occurred_at: string; note?: string }) => apiRequest<PortfolioTrade>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}/trades`, { method: "POST", body: JSON.stringify(input) });
-export const fetchPortfolioTrades = (assetID: string) => apiRequest<PortfolioTrade[]>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}/trades`);
+export const fetchPortfolioSummary = () => apiRequest<PortfolioSummary>("/api/v1/portfolio/summary", {}, getStoredToken());
+export const fetchPortfolioAssets = () => apiRequest<PortfolioAsset[]>("/api/v1/portfolio/assets", {}, getStoredToken());
+export const createPortfolioAsset = (input: { symbol: string; name: string }) => apiRequest<PortfolioAsset>("/api/v1/portfolio/assets", { method: "POST", body: JSON.stringify(input) }, getStoredToken());
+export const updatePortfolioPrice = (assetID: string, latestPrice: number | null) => apiRequest<PortfolioAsset>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}/price`, { method: "PATCH", body: JSON.stringify({ latest_price: latestPrice }) }, getStoredToken());
+export const createPortfolioTrade = (assetID: string, input: { side: "buy" | "sell"; quantity: string; unit_price: number; fee: number; occurred_at: string; note?: string }) => apiRequest<PortfolioTrade>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}/trades`, { method: "POST", body: JSON.stringify(input) }, getStoredToken());
+export const fetchPortfolioTrades = (assetID: string) => apiRequest<PortfolioTrade[]>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}/trades`, {}, getStoredToken());

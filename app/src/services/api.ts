@@ -29,6 +29,10 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, tok
   if (method !== "GET" && method !== "HEAD" && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
+  // Session binding: capture which stored session this request belongs to at
+  // request start so a later refresh or retry can never cross into a session
+  // that replaced it (owner switch, logout or token rotation) while in flight.
+  const sessionRefreshToken = authToken ? boundSessionRefreshToken(authToken) : "";
 
   let response: Response;
   try {
@@ -47,11 +51,19 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, tok
   const rawText = await response.text();
   const body = isJson ? parseJsonResponse(rawText) : rawText;
 
-  if (!response.ok && response.status === 401 && path !== API_ROUTES.REFRESH && authToken && !authToken.startsWith("mpk_")) {
-    const refreshed = await refreshAccessToken();
-    if (refreshed) {
-      authToken = refreshed;
-      headers.set("Authorization", `Bearer ${refreshed}`);
+  // Refresh only while the bound session lineage is still the current one;
+  // never refresh or retry a request under another session.
+  if (
+    !response.ok &&
+    response.status === 401 &&
+    path !== API_ROUTES.REFRESH &&
+    sessionRefreshToken &&
+    isSessionLineageCurrent(sessionRefreshToken)
+  ) {
+    const refreshed = await refreshSessionAccessToken(sessionRefreshToken);
+    if (refreshed && isSessionLineageCurrent(refreshed.refreshToken)) {
+      authToken = refreshed.token;
+      headers.set("Authorization", `Bearer ${refreshed.token}`);
       response = await fetch(url, { ...options, headers, credentials: "include", redirect: "follow" });
       const retryContentType = response.headers.get("content-type") ?? "";
       const retryIsJson = retryContentType.includes("application/json") || retryContentType.includes("application/problem+json");
@@ -84,28 +96,50 @@ function throwApiError(response: Response, body: unknown): never {
   throw new ApiError(code, response.status, extractErrorMessage(body), body);
 }
 
-async function refreshAccessToken(): Promise<string | null> {
-	if (refreshPromise) return refreshPromise;
-	refreshPromise = performRefreshAccessToken();
-	try {
-		return await refreshPromise;
-	} finally {
-		refreshPromise = null;
-	}
-}
+type RefreshedSessionLineage = { token: string; refreshToken: string };
 
-let refreshPromise: Promise<string | null> | null = null;
+const refreshPromisesByLineage = new Map<string, Promise<RefreshedSessionLineage | null>>();
 
-async function performRefreshAccessToken(): Promise<string | null> {
-  const raw = localStorage.getItem(STORAGE_KEYS.AUTH_SESSION);
-  if (!raw) return null;
-  let session: Record<string, unknown>;
+function readStoredSession(): Record<string, unknown> | null {
   try {
-    session = JSON.parse(raw) as Record<string, unknown>;
+    const raw = localStorage.getItem(STORAGE_KEYS.AUTH_SESSION);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return null;
+    return parsed as Record<string, unknown>;
   } catch {
     return null;
   }
-  const refreshToken = typeof session.refreshToken === "string" ? session.refreshToken : "";
+}
+
+/** Bind a request Bearer to the stored session it belongs to; empty when the request carries
+ *  no session token (API keys, login flows) or the stored session does not match it. */
+function boundSessionRefreshToken(accessToken: string): string {
+  const session = readStoredSession();
+  if (!session || session.token !== accessToken) return "";
+  return typeof session.refreshToken === "string" && session.refreshToken ? session.refreshToken : "";
+}
+
+/** True only while the given refresh token is still the one in the current stored session. */
+function isSessionLineageCurrent(refreshToken: string): boolean {
+  const session = readStoredSession();
+  return !!session && session.refreshToken === refreshToken;
+}
+
+function refreshSessionAccessToken(refreshToken: string): Promise<RefreshedSessionLineage | null> {
+  const inFlight = refreshPromisesByLineage.get(refreshToken);
+  if (inFlight) return inFlight;
+  const pending = performRefreshAccessToken(refreshToken);
+  refreshPromisesByLineage.set(refreshToken, pending);
+  void pending.finally(() => {
+    if (refreshPromisesByLineage.get(refreshToken) === pending) {
+      refreshPromisesByLineage.delete(refreshToken);
+    }
+  });
+  return pending;
+}
+
+async function performRefreshAccessToken(refreshToken: string): Promise<RefreshedSessionLineage | null> {
   if (!refreshToken) return null;
   try {
     const response = await fetch(`${APP_CONFIG.API_BASE_URL}${API_ROUTES.REFRESH}`, {
@@ -119,14 +153,19 @@ async function performRefreshAccessToken(): Promise<string | null> {
     if (!response.ok || !payload || typeof payload !== "object" || !("data" in payload)) return null;
     const next = (payload as { data: Record<string, unknown> }).data;
     if (typeof next.token !== "string" || typeof next.refresh_token !== "string") return null;
+    // The owner may have switched, logged out or had the session rotated while
+    // the refresh was in flight; never persist over a session that replaced
+    // the requesting one.
+    if (!isSessionLineageCurrent(refreshToken)) return null;
+    const stored = readStoredSession() ?? {};
     localStorage.setItem(STORAGE_KEYS.AUTH_SESSION, JSON.stringify({
-      ...session,
+      ...stored,
       token: next.token,
-      expiresAt: typeof next.expires_at === "string" ? next.expires_at : session.expiresAt,
+      expiresAt: typeof next.expires_at === "string" ? next.expires_at : stored.expiresAt,
       refreshToken: next.refresh_token,
-      refreshExpiresAt: typeof next.refresh_expires_at === "string" ? next.refresh_expires_at : session.refreshExpiresAt,
+      refreshExpiresAt: typeof next.refresh_expires_at === "string" ? next.refresh_expires_at : stored.refreshExpiresAt,
     }));
-    return next.token;
+    return { token: next.token, refreshToken: next.refresh_token };
   } catch {
     return null;
   }

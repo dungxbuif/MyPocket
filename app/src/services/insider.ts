@@ -1,4 +1,5 @@
 import { apiRequest } from "./api";
+import { getStoredToken } from "./auth";
 
 export type InsiderCategoryTotal = { category_id?: string; name: string; amount: number; count: number };
 export type InsiderExpenseRow = { id: string; wallet_id: string; wallet_name?: string; category_id?: string; category_name?: string; amount: number; occurred_at: string; note?: string };
@@ -28,5 +29,5 @@ export const fetchMoneyInsider = (month: string, filters: { walletID?: string; c
   const query = new URLSearchParams({ month });
   if (filters.walletID) query.set("wallet_id", filters.walletID);
   if (filters.categoryID) query.set("category_id", filters.categoryID);
-  return apiRequest<InsiderSummary>(`/api/v1/reports/insider?${query.toString()}`);
+  return apiRequest<InsiderSummary>(`/api/v1/reports/insider?${query.toString()}`, {}, getStoredToken());
 };

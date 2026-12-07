@@ -10,6 +10,41 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: root web restoration — 2026-12-08
+
+- Added web routes for obligations, credit ledger, notifications, bank import
+  review, account API keys and Settings CSV export; restored account navigation
+  to Months and added transaction search with shareable `?search=1` links.
+- Fixed timezone update authorization and credit shell refresh after deletion.
+  Fixed missing Bearer headers for Money Insider and all Portfolio requests.
+  Assistant conversation pointers now use owner-and-server-scoped browser keys
+  and are cleared on logout or account switch.
+- Ordinary web transaction and transfer creates now reuse a stable request key
+  when the same open form is retried after a network error. The form warns when
+  the first write may have succeeded. Closing the form still loses this retry
+  identity; durable offline writes remain open.
+- Fixed a web refresh race where an old request could use or overwrite a newer
+  account's session after an account switch or logout. Same-session concurrent
+  requests still share one token refresh. This fix is unreleased.
+- Added an unreleased, owner-bound sync capability client and browser wake
+  controller as the first offline runtime foundation. They fail closed and do
+  not yet send, queue or persist financial writes.
+- Added an unreleased pure validator for keyed transaction and transfer create
+  receipts. It verifies the owner, key, operation and returned ledger rows
+  against the frozen request; no offline save path uses it yet.
+- Added an unreleased browser IndexedDB outbox primitive for keyed ordinary
+  and transfer creates, scoped by owner and API origin, with leases and auth
+  holds. This storage slice is not connected to forms.
+- Added an unreleased foreground sender that checks capabilities before a keyed
+  POST and verifies the raw receipt before marking an outbox row applied. It
+  has no form or lifecycle wiring yet.
+- Prepared an immutable web image alongside API/worker in the one-tag GitLab
+  promotion path and staged the ops route/deploy contract. No production web
+  image or root route has been deployed yet.
+- Checked focused tests, design/build gates and disposable browser flows.
+  Financial offline writes, full mobile parity and deployed-host acceptance
+  remain open; the PWA install gate alone does not imply offline financial use.
+
 ## App + Server: offline trips (parity S2) — 2026-12-02 (prod-0.0.5)
 
 - Added (app): create, edit, delete, switch on/off and complete/reopen a trip with no connection. Each write is saved on the device in the encrypted outbox (new kinds `travel.create|update|delete|activate|deactivate|complete|reopen`) and sent in order when the network returns. The trip list, trip detail and the transaction form show the trip at once ("Chờ đồng bộ" badge); deleting a trip also unlinks its rows on screen. "+ Thêm sự kiện" in the transaction form works offline, and a queued transaction that uses a trip created offline is sent after that trip.

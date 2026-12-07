@@ -19,8 +19,50 @@ shared_fields:
   - active_phase
   - active_ticket
   - active_bug
-updated: 2026-11-27
+updated: 2026-12-08
 ---
+
+## Root web restoration — in review, 2026-12-08
+
+The root React app is being restored for `money.dungxbuif.com` with the mobile
+workflow inventory in [the web parity matrix](work/tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md).
+Obligations, credit ledger, notifications, bank imports, account API keys,
+Settings CSV, Months navigation and transaction search are implemented in an
+isolated worktree and have focused tests plus bounded disposable-browser checks.
+The search URL defect found by browser QA was fixed and retested. Owner-scoped
+assistant storage is implemented; financial offline writes and read cache remain
+open per [the offline audit](work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md).
+Browser UAT also found and fixed missing Bearer headers in the Money Insider and
+Portfolio clients; both render against the disposable fixture after correction.
+Ordinary web transaction and transfer creates now keep a stable request key
+while an open draft is unchanged. A network failure preserves the form and shows
+an uncertain-write warning; local Chromium offline-then-online retry produced
+one transaction. This is online retry protection, not a durable offline outbox.
+Owner-switch QA then found an API refresh race: an old request could read or
+overwrite a newer account's session. The shared web API client now binds
+refresh and retry to the request's starting session; six deterministic race
+cases pass. The fix is local and unreleased.
+The first offline-runtime foundation now has a strict owner-bound
+`/sync/capabilities` client and browser wake triggers. It fetches fresh before
+each proposed drain and fails closed on unsupported contracts, network errors
+or a session change, including while the response body is being read. This
+module now feeds the sender, but the web still has no user-facing offline
+financial write capability. See the [runtime design](work/tickets/WEB-OFFLINE-RUNTIME-20261208-DETAIL_DESIGN.md).
+The create receipt validator also checks keyed transaction/transfer responses
+against a frozen owner, body and row shape. It is used by the sender; its
+local contract suite passes.
+The browser IndexedDB storage primitive now keeps owner/API-origin-scoped
+transaction and transfer intents, with a stable key/body, FIFO lease and
+blocked-auth state. A disposable real-Chrome run passes 60 checks including
+reopen, two-adapter claim, lease recovery and storage failure. The sender uses
+the store, but no app form calls the sender; this is not offline Save availability.
+The foreground sender now composes the outbox, fresh capability gate and raw
+receipt validator. Local fake-server tests cover commit-then-lost-response,
+owner switching, capability rollback, error taxonomy and overlapping drains.
+It is not connected to the forms, login lifecycle or visible status yet.
+Nothing from this web port is committed or deployed. The public root currently
+returns 404; the API route remains live. The release path must use the single
+protected source tag and the ops promotion pipeline.
 
 ## Money Lover parity — 2026-12-02
 

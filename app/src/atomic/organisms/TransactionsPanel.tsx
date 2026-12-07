@@ -1,6 +1,7 @@
 import { MoreHorizontal } from "lucide-react";
 import { BaseCheckbox } from "../atoms/BaseCheckbox";
 import { BaseModal } from "../atoms/BaseModal";
+import { BaseSelect, BaseTextInput, FormField } from "../atoms/FormField";
 import { Divider } from "../atoms/Divider";
 import { DateField } from "../molecules/DateField";
 import { useEffect, useMemo, useState } from "react";
@@ -22,6 +23,7 @@ import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 import { ScreenHeader } from "../molecules/ScreenHeader";
 import { LedgerPeriodSelector, type LedgerPeriodMode } from "../molecules/LedgerPeriodSelector";
 import { filterLedgerTransactions, ledgerRangeForWallet } from "../../services/transactionLedger";
+import { searchTransactions } from "../../services/transactionSearch";
 import { WalletDetailPanel } from "./SavingsWalletPanel";
 import { WalletAdjustmentSheet } from "./WalletAdjustmentSheet";
 import { WalletScopeSelector } from "../molecules/WalletScopeSelector";
@@ -29,10 +31,24 @@ import { CreditWalletPanel } from "./CreditWalletPanel";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { transactionsSearch, walletIDFromTransactionsSearch } from "../../services/walletNavigation";
 
-const COPY = { title: "Giao dịch", loading: "Đang tải giao dịch...", empty: "Chưa có giao dịch. Dùng nút + để ghi khoản thu hoặc chi đầu tiên.", noMatch: "Không có giao dịch trong phạm vi đã chọn.", error: "Không thể tải giao dịch.", retry: "Thử lại" } as const;
+const COPY = { title: "Giao dịch", loading: "Đang tải giao dịch...", empty: "Chưa có giao dịch. Dùng nút + để ghi khoản thu hoặc chi đầu tiên.", noMatch: "Không có giao dịch trong phạm vi đã chọn.", error: "Không thể tải giao dịch.", retry: "Thử lại", searchField: "Từ khóa tìm kiếm", searchType: "Loại", searchCategory: "Danh mục", searchAll: "Tất cả", searchPrompt: "Tìm giao dịch", searchPromptDetail: "Nhập từ khóa hoặc chọn loại/danh mục trong phạm vi đang chọn.", searchEmpty: "Không có kết quả", searchEmptyDetail: "Không có giao dịch nào khớp trong phạm vi đang chọn.", searchClear: "Xóa tìm kiếm", searchClose: "Đóng" } as const;
 
 type TransactionGroup = { key: string; label: string; rows: Transaction[] };
 type BulkResult = { succeeded: string[]; failed: string[] };
+
+// `search=1` in the URL opens search mode (deep link/refresh reopens it, and
+// the header navigates with the same flag). The raw value may still carry the
+// JSON quotes an older build serialized (`?search=%221%22`), so strip one
+// surrounding quote pair before comparing. Mirrors the router's
+// `normalizeTransactionsSearchFlag` without importing the router (the router
+// imports this panel tree and a circular import would risk stale module state).
+export function transactionsSearchOpen(searchString: string): boolean {
+  const raw = new URLSearchParams(searchString.startsWith("?") ? searchString.slice(1) : searchString).get("search");
+  if (raw === null) return false;
+  const trimmed = raw.trim();
+  const unquoted = trimmed.length >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"") ? trimmed.slice(1, -1) : trimmed;
+  return unquoted === "1";
+}
 
 function groupLabel(key: string, timezone:string): string {
   const today = todayDateKey(timezone);
@@ -45,7 +61,7 @@ function groupLabel(key: string, timezone:string): string {
   return new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, day, 12)));
 }
 
-export function TransactionsPanel({ refreshKey = 0, onChanged }: { refreshKey?: number; onChanged: () => void }) {
+export function TransactionsPanel({ refreshKey = 0, ownerID = "", onChanged }: { refreshKey?: number; ownerID?: string; onChanged: () => void }) {
   const navigate = useNavigate();
   const location = useLocation();
   const timezone=useAccountTimezone();
@@ -55,6 +71,9 @@ export function TransactionsPanel({ refreshKey = 0, onChanged }: { refreshKey?: 
   const [periodMode, setPeriodMode] = useState<LedgerPeriodMode>("week");
   const [weekOffset, setWeekOffset] = useState(0);
   const [walletFilter, setWalletFilter] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchType, setSearchType] = useState("");
+  const [searchCategoryID, setSearchCategoryID] = useState("");
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -102,13 +121,30 @@ export function TransactionsPanel({ refreshKey = 0, onChanged }: { refreshKey?: 
   const periodRange = periodMode === "week" ? weekDateRange(todayDateKey(timezone), weekOffset) : { start: from, end: to };
   const effectiveRange = ledgerRangeForWallet(selectedWallet?.type, periodRange);
   const visible = useMemo(() => filterLedgerTransactions(transactions, walletFilter, effectiveRange, timezone), [transactions, walletFilter, effectiveRange?.start, effectiveRange?.end, timezone]);
+  // Search mode is URL-driven (`search=1`) so a deep link or refresh reopens it.
+  const searchOpen = transactionsSearchOpen(location.searchStr);
+  const searchAvailable = searchOpen && !selectionMode && !isGoalWallet && !isCreditWallet;
+  const trimmedQuery = searchQuery.trim();
+  const hasSearchFilter = !!trimmedQuery || !!searchType || !!searchCategoryID;
+  // Pure local search over the already loaded owner-scoped rows for the current
+  // wallet/period scope; the period summary above stays unfiltered, like native.
+  const searchResults = useMemo(
+    () => searchAvailable ? searchTransactions(visible, { query: searchQuery, type: searchType, categoryID: searchCategoryID, ownerID: ownerID || null }, { categories, wallets }) : [],
+    [searchAvailable, visible, searchQuery, searchType, searchCategoryID, ownerID, categories, wallets],
+  );
+  const searchScopeLabel = `${walletFilter ? walletNames.get(walletFilter) ?? "Ví đã chọn" : "Tổng cộng"} · ${periodRange.start || "…"} → ${periodRange.end || "…"}`;
+  const clearSearch = () => { setSearchQuery(""); setSearchType(""); setSearchCategoryID(""); };
+  const closeSearch = () => {
+    clearSearch();
+    if (searchOpen) void navigate({ to: "/transactions", search: { ...transactionsSearch(walletFilter) } });
+  };
   const openCustomPeriod = () => { setDraftFrom(from); setDraftTo(to); setPeriod(true); };
   const selectPeriodMode = (mode: LedgerPeriodMode) => {
     if (mode === "custom") { openCustomPeriod(); return; }
     setWeekOffset(0);
     setPeriodMode("week");
   };
-  const selectWallet = (id: string) => { setWalletFilter(id); setWeekOffset(0); setPeriodMode("week"); void navigate({ to: "/transactions", search: transactionsSearch(id) }); };
+  const selectWallet = (id: string) => { setWalletFilter(id); setWeekOffset(0); setPeriodMode("week"); void navigate({ to: "/transactions", search: { ...transactionsSearch(id), ...(searchOpen ? { search: "1" } : {}) } }); };
   const toggleSelected = (id: string) => setSelectedIDs(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
   const leaveSelectionMode = () => { setSelectionMode(false); setSelectedIDs([]); setBulkError(""); };
   const bulkDelete = async () => {
@@ -128,13 +164,14 @@ export function TransactionsPanel({ refreshKey = 0, onChanged }: { refreshKey?: 
     } finally { setBulkDeleting(false); }
   };
   const groups = useMemo<TransactionGroup[]>(() => {
+    const rows = searchAvailable ? searchResults : visible;
     const byDate = new Map<string, Transaction[]>();
-    visible.forEach((transaction) => {
+    rows.forEach((transaction) => {
       const key = byCategory ? transaction.category_id ?? transaction.type : dateKeyAt(transaction.occurred_at,timezone);
       byDate.set(key, [...(byDate.get(key) ?? []), transaction]);
     });
     return [...byDate.entries()].map(([key, rows]) => ({ key, label: byCategory ? categoryByID.get(key)?.name ?? (key === "income" ? "Khoản thu" : "Khoản chi") : groupLabel(key,timezone), rows }));
-  }, [visible, byCategory, categoryByID,timezone]);
+  }, [searchAvailable, searchResults, visible, byCategory, categoryByID,timezone]);
   const transactionLabel = (id: string) => {
     const transaction = transactions.find(item => item.id === id);
     if (!transaction) return id;
@@ -146,6 +183,7 @@ export function TransactionsPanel({ refreshKey = 0, onChanged }: { refreshKey?: 
       <ScreenHeader title={COPY.title} action={<BaseButton variant="chip" size="sm" aria-label="Tùy chọn giao dịch" onClick={() => setMenu(true)}><MoreHorizontal size={20} /></BaseButton>} />
       <WalletScopeSelector wallets={wallets} selectedID={walletFilter || null} onSelect={id => selectWallet(id ?? "")} onAdd={() => void navigate({ to: "/account/wallets" })} onEdit={() => void navigate({ to: "/account/wallets" })} />
       {!isGoalWallet && !isCreditWallet ? <LedgerPeriodSelector mode={periodMode} range={periodRange} weekOffset={weekOffset} onModeChange={selectPeriodMode} onPreviousWeek={() => setWeekOffset(value => value - 1)} onNextWeek={() => setWeekOffset(value => Math.min(value + 1, 0))} onEditCustom={openCustomPeriod} /> : null}
+      {searchAvailable ? <SurfaceCard tone="form" padding="md"><div className="space-y-3"><FormField label={COPY.searchField}><BaseTextInput aria-label={COPY.searchField} value={searchQuery} placeholder="Tên danh mục, ghi chú, người, ví, hũ hoặc số tiền" onChange={(event) => setSearchQuery(event.target.value)} /></FormField><FormField label={COPY.searchType}><BaseSelect aria-label={COPY.searchType} value={searchType} onChange={(event) => setSearchType(event.target.value)}><option value="">{COPY.searchAll}</option><option value="expense">Khoản chi</option><option value="income">Khoản thu</option><option value="adjustment">Điều chỉnh số dư</option></BaseSelect></FormField><FormField label={COPY.searchCategory}><BaseSelect aria-label={COPY.searchCategory} value={searchCategoryID} onChange={(event) => setSearchCategoryID(event.target.value)}><option value="">{COPY.searchAll}</option>{categories.filter(category => category.is_active !== false).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</BaseSelect></FormField><Text size="xs" tone="secondary">Phạm vi: {searchScopeLabel}. Tìm kiếm chỉ chạy trên dữ liệu đã tải, không gọi máy chủ.</Text><div className="flex justify-between gap-2"><BaseButton variant="ghost" size="sm" disabled={!hasSearchFilter} onClick={clearSearch}>{COPY.searchClear}</BaseButton><BaseButton variant="ghost" size="sm" onClick={closeSearch}>{COPY.searchClose}</BaseButton></div></div></SurfaceCard> : null}
       {selectionMode ? <SurfaceCard tone="form" padding="sm"><div className="flex items-center justify-between gap-3"><Text size="sm">Đã chọn {selectedIDs.length}/100</Text><div className="flex gap-2"><BaseButton variant="ghost" size="sm" disabled={bulkDeleting} onClick={leaveSelectionMode}>Hủy</BaseButton><BaseButton size="sm" loading={bulkDeleting} disabled={selectedIDs.length === 0 || selectedIDs.length > 100} onClick={() => void bulkDelete()}>Xóa</BaseButton></div></div>{bulkError ? <StatusMessage tone="danger">{bulkError}</StatusMessage> : <Text size="xs" tone="secondary" className="mt-1">Không thể chọn giao dịch chuyển ví hoặc điều chỉnh số dư.</Text>}</SurfaceCard> : null}
       {bulkResult ? <StatusMessage tone={bulkResult.failed.length > 0 ? "danger" : "muted"}>{bulkResult.succeeded.length > 0 ? `Đã xử lý ${bulkResult.succeeded.length} giao dịch: ${bulkResult.succeeded.map(transactionLabel).join(" · ")}.` : `Chưa xóa được ${bulkResult.failed.length} giao dịch: ${bulkResult.failed.map(transactionLabel).join(" · ")}.`}</StatusMessage> : null}
       {loading ? <StatusMessage>{COPY.loading}</StatusMessage> : null}
@@ -153,7 +191,8 @@ export function TransactionsPanel({ refreshKey = 0, onChanged }: { refreshKey?: 
       {isGoalWallet && !loading && !error && selectedWallet ? <WalletDetailPanel embedded wallet={selectedWallet} transactions={transactions} categories={categories} onBack={() => selectWallet("")} onChanged={() => { setLocalRefresh(value => value + 1); onChanged(); }} /> : null}
       {isCreditWallet && !loading && !error && selectedWallet ? <CreditWalletPanel wallet={selectedWallet} wallets={wallets} categories={categories} onChanged={() => { setLocalRefresh(value => value + 1); onChanged(); }} /> : null}
       {!isGoalWallet && !isCreditWallet && !loading && !error && transactions.length > 0 ? <SurfaceCard tone="form" padding="md"><div className="flex justify-between"><Text>Tiền vào</Text><Text tone="action" numeric>{formatVND(visible.filter(item => item.type === "income").reduce((sum, item) => sum + item.amount, 0))}</Text></div><div className="mt-3 flex justify-between"><Text>Tiền ra</Text><Text tone="danger" numeric>{formatVND(visible.filter(item => item.type === "expense").reduce((sum, item) => sum + item.amount, 0))}</Text></div></SurfaceCard> : null}
-      {!isGoalWallet && !isCreditWallet && !loading && !error && visible.length === 0 ? <StatusMessage variant="plain">{transactions.length === 0 ? COPY.empty : COPY.noMatch}</StatusMessage> : null}
+      {!isGoalWallet && !isCreditWallet && !loading && !error && !searchAvailable && visible.length === 0 ? <StatusMessage variant="plain">{transactions.length === 0 ? COPY.empty : COPY.noMatch}</StatusMessage> : null}
+      {searchAvailable && !loading && !error ? (!hasSearchFilter ? <StatusMessage variant="plain">{COPY.searchPrompt}: {COPY.searchPromptDetail}</StatusMessage> : searchResults.length === 0 ? <StatusMessage variant="plain">{COPY.searchEmpty}: {COPY.searchEmptyDetail}</StatusMessage> : <Text size="sm" tone="secondary">{searchResults.length} kết quả</Text>) : null}
       {!isGoalWallet && !isCreditWallet && !loading && !error ? groups.map((group) => {
         const total = group.rows.reduce((sum, transaction) => sum + signedTransactionAmount(transaction), 0);
         return <SurfaceCard key={group.key} tone="form" padding="md"><div className="mb-3 flex items-center justify-between gap-2"><div className="flex items-center gap-3">{!byCategory ? <Text size="4xl" weight="bold">{Number(group.key.slice(8))}</Text> : null}<div><Text size="sm" tone="secondary">{byCategory ? group.label : new Intl.DateTimeFormat("vi-VN", { weekday: "long", timeZone:"UTC" }).format(new Date(`${group.key}T12:00:00Z`))}</Text><Text size="xs" tone="secondary">{byCategory ? `${group.rows.length} giao dịch` : new Intl.DateTimeFormat("vi-VN", { month: "long", year: "numeric", timeZone:"UTC" }).format(new Date(`${group.key}T12:00:00Z`))}</Text></div></div><Text numeric weight="bold">{formatVND(total)}</Text></div><Divider /><div className="mt-3 space-y-2">{group.rows.map((transaction) => {
@@ -165,7 +204,7 @@ export function TransactionsPanel({ refreshKey = 0, onChanged }: { refreshKey?: 
           return selectionMode ? <div key={transaction.id} className="flex items-center gap-2"><BaseCheckbox label={`Chọn ${title}`} checked={selectedIDs.includes(transaction.id)} disabled={immutable || bulkDeleting} onChange={() => toggleSelected(transaction.id)}><span className="sr-only">{title}</span></BaseCheckbox><div className="min-w-0 flex-1">{row}</div></div> : <div key={transaction.id}>{row}</div>;
         })}</div></SurfaceCard>;
       }) : null}
-      {menu ? <BaseModal label="Tùy chọn giao dịch" onClose={() => setMenu(false)}><div className="space-y-2">{!isGoalWallet && !isCreditWallet ? <><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); openCustomPeriod(); }}>Khoảng thời gian</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setByCategory(!byCategory); setMenu(false); }}>{byCategory ? "Xem theo ngày" : "Xem theo nhóm"}</BaseButton></> : null}<BaseButton className="w-full" variant="chip" onClick={() => { setLocalRefresh(v => v + 1); setMenu(false); }}>Tải lại giao dịch</BaseButton>{!isCreditWallet ? <><BaseButton className="w-full" variant="chip" disabled={visible.length === 0} onClick={() => { setMenu(false); setSelectionMode(true); setSelectedIDs([]); setBulkError(""); }}>Xóa nhiều giao dịch</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); setCreatingTransfer(true); }}>Chuyển tiền đến ví khác</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); setCreatingAdjustment(true); }}>Điều chỉnh số dư</BaseButton></> : null}<BaseButton className="w-full" variant="chip" disabled>Đồng bộ ví</BaseButton><Text size="xs" tone="secondary">Giao dịch chuyển ví và điều chỉnh số dư cần thao tác riêng để bảo toàn số dư.</Text><BaseButton variant="ghost" onClick={() => setMenu(false)}>Đóng</BaseButton></div></BaseModal> : null}
+      {menu ? <BaseModal label="Tùy chọn giao dịch" onClose={() => setMenu(false)}><div className="space-y-2">{!isGoalWallet && !isCreditWallet ? <><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); openCustomPeriod(); }}>Khoảng thời gian</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setByCategory(!byCategory); setMenu(false); }}>{byCategory ? "Xem theo ngày" : "Xem theo nhóm"}</BaseButton></> : null}<BaseButton className="w-full" variant="chip" onClick={() => { setLocalRefresh(v => v + 1); setMenu(false); }}>Tải lại giao dịch</BaseButton>{!isCreditWallet ? <><BaseButton className="w-full" variant="chip" disabled={visible.length === 0} onClick={() => { setMenu(false); setSelectionMode(true); setSelectedIDs([]); setBulkError(""); if (searchOpen) closeSearch(); }}>Xóa nhiều giao dịch</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); setCreatingTransfer(true); }}>Chuyển tiền đến ví khác</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); setCreatingAdjustment(true); }}>Điều chỉnh số dư</BaseButton></> : null}<BaseButton className="w-full" variant="chip" disabled>Đồng bộ ví</BaseButton><Text size="xs" tone="secondary">Giao dịch chuyển ví và điều chỉnh số dư cần thao tác riêng để bảo toàn số dư.</Text><BaseButton variant="ghost" onClick={() => setMenu(false)}>Đóng</BaseButton></div></BaseModal> : null}
       {period ? <BaseModal label="Khoảng thời gian" onClose={() => setPeriod(false)}><DateField label="Từ ngày" value={draftFrom} stepper={false} onChange={setDraftFrom} /><DateField label="Đến ngày" value={draftTo} stepper={false} onChange={setDraftTo} />{draftFrom && draftTo && draftTo < draftFrom ? <StatusMessage tone="danger">Ngày kết thúc phải sau ngày bắt đầu.</StatusMessage> : null}<div className="flex gap-2"><BaseButton variant="ghost" onClick={() => { setFrom(""); setTo(""); setWeekOffset(0); setPeriodMode("week"); setPeriod(false); }}>Tuần này</BaseButton><BaseButton disabled={!!(draftFrom && draftTo && draftTo < draftFrom)} onClick={() => { setFrom(draftFrom); setTo(draftTo); setPeriodMode(draftFrom || draftTo ? "custom" : "week"); if (!draftFrom && !draftTo) setWeekOffset(0); setPeriod(false); }}>Xong</BaseButton></div></BaseModal> : null}
       {editing ? <QuickAddSheet transaction={editing} onClose={() => setEditing(null)} onDuplicate={editing.type !== "adjustment" && !editing.transfer_id && !editing.credit_kind ? () => { setEditing(null); setDuplicating(editing); } : undefined} onSaved={() => { setLocalRefresh((value) => value + 1); onChanged(); }} /> : null}
       {duplicating ? <QuickAddSheet duplicateFrom={duplicating} onClose={() => setDuplicating(null)} onSaved={() => { setDuplicating(null); setLocalRefresh((value) => value + 1); onChanged(); }} /> : null}

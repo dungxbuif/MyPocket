@@ -15,8 +15,41 @@ ai_fields:
 shared_fields:
   - queue_items
   - status
-updated: 2026-11-27
+updated: 2026-12-08
 ---
+
+## Root web restoration — active, 2026-12-08
+
+[Plan](../superpowers/plans/2026-12-08-mypocket-web-port.md) ·
+[mobile matrix](tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md) ·
+[offline audit](tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md).
+Implemented locally: obligations, credit ledger, notifications, bank import
+management, API-key lifecycle, Settings CSV, Months account entry, timezone
+auth fix, owner-scoped assistant pointer, transaction search and the web image
+promotion/ops route contracts. Open: full action-by-action fixture/deployed-host
+UAT, durable browser offline writes, receipt validation/read cache, full docs
+reconciliation and protected
+release. Public `/` still returns 404 until the ops rollout and route cutover.
+Insider and Portfolio 401 defects found in fixture UAT are fixed locally;
+Portfolio trade history and owner-switch browser checks remain open.
+Offline runtime Slice C foundation is local: the strict capability gate and
+owner-bound wake controller pass focused contract tests. A pure create receipt
+validator passes its focused suite. The
+owner/origin-scoped IndexedDB outbox primitive passes real-Chrome storage
+checks. The foreground sender now composes the three primitives and passes
+focused fake-server tests. Next: form/lifecycle wiring, visible
+status, two-owner browser E2E and production API verification. The
+[runtime design](tickets/WEB-OFFLINE-RUNTIME-20261208-DETAIL_DESIGN.md) records
+the ordered implementation.
+Online transaction/transfer create drafts now send stable idempotency keys and
+retain them across same-form retries; the disposable browser proved an offline
+error, in-form retry and one resulting transaction. A durable queue, receipt
+validation and cross-owner retry proof are still open.
+Qwen4 owner-switch audit found a shared API refresh-token race. GLM fixed it
+locally with six deferred-response cases (switch/logout/token rotation and
+same-owner concurrency); [bug proof](bugs/WEB-AUTH-REFRESH-OWNER-RACE-20261208.md).
+Browser owner-switch acceptance and release remain open. Advisor SSE token
+expiry still lacks a same-owner refresh/resume path.
 
 ## Money Lover parity: server design and MCP M0 — 2026-12-02
 

@@ -17,4 +17,8 @@ export const API_ROUTES = {
 
 export const STORAGE_KEYS = {
   AUTH_SESSION: "mypocket.auth.session.v1",
+  /** Root for `ownerScopedStorage` keys: encoded origin + owner id + kind. */
+  OWNER_SCOPE_ROOT: "mypocket.owner.v1.",
+  /** Pre-Slice-A unscoped assistant pointer, migrated only for its own owner. */
+  LEGACY_ADVISOR_CONVERSATION: "mypocket.advisor.conversation",
 } as const;

@@ -13,8 +13,33 @@ ai_fields:
 shared_fields:
   - matrix_rows
   - validation_status
-updated: 2026-11-27
+updated: 2026-12-08
 ---
+
+## Root web restoration — local evidence, 2026-12-08
+
+| Gate | Result |
+| --- | --- |
+| Web design/PWA | PASS: `npm run check:design`, `test:design`, `test:release-gate`; PWA gate checks shell installation only, not offline financial writes. |
+| Web parity contracts | PASS: 181/181 focused tests across the CI `test:web` list, including owner storage, session refresh races, search URL, Insider/Portfolio Bearer paths, capability gate, receipt validation and foreground sender. Vite dependency scan was disabled in the three new harnesses; the rerun emitted zero scan warnings. |
+| Backend | PASS: `CGO_ENABLED=0 go test ./... -count=1` on the isolated app worktree. |
+| Web promotion | PASS: promotion contract against disposable local Git remotes; protected app tags and masked/protected promotion token verified in GitLab. The app CI was linted before the latest one-line test-list addition; current `.gitlab-ci.yml` parses with PyYAML, while `glab` CI lint against project 9 returned 404 from this CLI identity. Server CI lint must be repeated before release. |
+| Ops release/route | PASS: 30 focused Python tests with `jsonschema` and `pyyaml`; ops changes are on an unpushed isolated branch. |
+| Transaction search | PASS on disposable browser fixture: direct `?search=1`, header click, refresh, accent-blind hit, miss state, unchanged cashflow, 375 px viewport. |
+| Online create retry | PASS: `node --test scripts/quick-add-idempotency.test.mjs` (8/8) covers keyed ordinary/transfer POST, fail-closed UUID generation, changed-draft rotation and fake-server commit-then-lost-response replay with one transaction or one transfer pair. Disposable Chromium: offline Save showed uncertain-write copy and retained the draft; online retry closed the sheet and read-only PostgreSQL found exactly one 12,345 VND transaction. `npm run test:transfer:e2e` passed transfer save/persistence/cleanup. Durable retry after closing the sheet and production replay remain open. |
+| Owner-scoped pointer | PASS: storage/auth/typecheck contracts; browser account-switch proof still open. |
+| Web auth refresh isolation | PASS locally: `node scripts/auth-refresh.test.mjs` (6/6 deterministic cases) and `node scripts/auth.test.mjs`. RED old code failed 4 race cases while preserving one-shot and same-owner concurrency; GREEN stops stale refresh/session write/retry on owner switch, logout or completed rotation. Deployed-host owner-switch acceptance remains open. |
+| Offline sync foundation | PASS locally: `sync-capabilities.test.mjs` (22/22) exercises strict v1/operation/travel contract, fresh no-store owner Bearer check, failed-check cooldown, 404/network/malformed/disabled fail-closed behavior, owner/token changes during fetch and body read, and browser wake/cleanup. A new body-read race test failed RED and passed after the post-body session guard. This module is not connected to a durable outbox; all offline financial release gates remain open. |
+| Keyed create receipt validator | PASS locally: `offline-receipts.test.mjs` (12/12, RED permissive stub then GREEN) checks raw Go `{data,meta}` responses against frozen owner/key/operation/body, exact applied receipt, one ordinary row or a paired transfer, semantic date equality and malformed/mismatched rejection. `check:design`, `test:design`, `test:release-gate` and `build` pass. The validator is not wired to a sender; browser and production receipt gates remain open. |
+| Browser outbox storage primitive | PASS locally: `npm run test:offline-outbox` uses a disposable Chrome profile and real IndexedDB (60/60 checks after coordinator review). It covers durable reopen, frozen intent/key, same-key conflict, FIFO and concurrent lease claim, expired lease replay, stale-lease CAS refusal, owner/origin isolation, logout hold/same-owner resume and storage failure. `npm run build` passes after the category requirement and canonical object fixes. No form/sender integration or deployed-browser proof; this local browser test is not in Alpine `test:web` CI. |
+| Foreground offline sender | PASS locally: `offline-sender.test.mjs` 14/14 after coordinator RED/GREEN review. A fake server commits then drops the first response; retry preserves key/body and one ledger write. Capability 404/disabled sends zero POST; owner switch during POST/body, 401, 409, 503, invalid receipt and overlapping drains are covered. Storage read/auth-hold failures now reject instead of reporting a false drained/blocked state. No form/lifecycle wiring or real browser offline→online send proof. |
+| Insider/Portfolio auth | PASS locally: focused active/rotated Bearer tests. Browser fixture Overview/Reports rendered Insider without 401; Portfolio list/create/price update persisted after reload. Trade history and deployed-host checks remain open. |
+| Obligations repayment | PASS on disposable browser fixture: direct 30,000 VND repayment reduced a 100,000 VND debt to 70,000 VND; read-only PostgreSQL confirmed one transaction and one link. Unlink preserved the transaction and restored the outstanding 100,000 VND; relink restored 70,000 VND without a second transaction. |
+| Notifications | PASS on disposable browser fixture: synthetic owner notification appeared unread, mark-read moved it to the read section, and reload preserved the read state. |
+| Bank notification imports | PASS on disposable browser fixture: approved 20,000 VND import yielded one transaction; rejected 25,000 VND import yielded none, confirmed by read-only PostgreSQL. Full account numbers stayed masked in import and mapping views; mapping create/reload/delete returned to empty state. Ambiguous retry and owner switch remain open. |
+| Other fixture workflows | PASS locally: category create/edit, 100,000 VND jar allocation and reload, 100,000 VND budget using a 50,000 VND expense, recurring rule and reload, active trip plus read-only PostgreSQL confirmation of auto-linked transaction. Remaining per-row checks are in the web parity matrix. |
+| Production root | OPEN: `https://money.dungxbuif.com/` currently returns HTTP 404; no web deploy or route cutover has occurred. |
+| Whole-app mobile parity | OPEN: see the matrix for remaining action and platform-specific gates; no offline financial parity claim. |
 
 ## Portfolio correction read-model — 2026-11-27
 

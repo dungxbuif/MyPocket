@@ -1,6 +1,7 @@
 import { API_ROUTES, APP_ROUTES, STORAGE_KEYS } from "../config/app";
 import { DEFAULT_ACCOUNT_TIMEZONE, resolveClientTimezone } from "./accountTime";
 import { apiRequest } from "./api";
+import { purgeAllOwnerScopes, purgeOwnerScope } from "./ownerScopedStorage";
 
 export type UserProfile = {
   id: string;
@@ -36,33 +37,78 @@ export type AuthSession = {
   refreshExpiresAt: string;
 };
 
-export function readSession(): AuthSession | null {
-  const raw = localStorage.getItem(STORAGE_KEYS.AUTH_SESSION);
-  if (!raw) {
-    return null;
-  }
+function readRawSession(): string | null {
   try {
-    const parsed = JSON.parse(raw) as Partial<AuthSession>;
-    if (!parsed || typeof parsed.token !== "string" || typeof parsed.user?.id !== "string") return null;
-    return {
-      token: parsed.token,
-      user: parsed.user as UserProfile,
-      expiresAt: typeof parsed.expiresAt === "string" ? parsed.expiresAt : "",
-      refreshToken: typeof parsed.refreshToken === "string" ? parsed.refreshToken : "",
-      refreshExpiresAt: typeof parsed.refreshExpiresAt === "string" ? parsed.refreshExpiresAt : "",
-    };
+    return localStorage.getItem(STORAGE_KEYS.AUTH_SESSION);
   } catch {
-    localStorage.removeItem(STORAGE_KEYS.AUTH_SESSION);
     return null;
   }
+}
+
+function removeRawSession(): void {
+  try {
+    localStorage.removeItem(STORAGE_KEYS.AUTH_SESSION);
+  } catch {
+    // Private mode can reject storage access; there is nothing else to clear.
+  }
+}
+
+/**
+ * The stored session is the login bootstrap and therefore cannot itself be
+ * owner-namespaced (the owner id is only known by reading it). Its token shape
+ * and key stay unchanged; the owner-scoped namespaces are derived from it.
+ */
+export function readSession(): AuthSession | null {
+  const raw = readRawSession();
+  if (raw === null) {
+    return null;
+  }
+  let parsed: Partial<AuthSession> | null = null;
+  try {
+    parsed = JSON.parse(raw) as Partial<AuthSession>;
+  } catch {
+    parsed = null;
+  }
+  if (!parsed || typeof parsed.token !== "string" || typeof parsed.user?.id !== "string" || !parsed.user.id) {
+    // Malformed session: the previous owner is unknown, so no owner-scoped
+    // value may remain readable for the next login. Purge, then re-login.
+    removeRawSession();
+    purgeAllOwnerScopes();
+    return null;
+  }
+  return {
+    token: parsed.token,
+    user: parsed.user as UserProfile,
+    expiresAt: typeof parsed.expiresAt === "string" ? parsed.expiresAt : "",
+    refreshToken: typeof parsed.refreshToken === "string" ? parsed.refreshToken : "",
+    refreshExpiresAt: typeof parsed.refreshExpiresAt === "string" ? parsed.refreshExpiresAt : "",
+  };
 }
 
 export function writeSession(session: AuthSession): void {
-  localStorage.setItem(STORAGE_KEYS.AUTH_SESSION, JSON.stringify(session));
+  const previousOwnerID = readSession()?.user.id ?? "";
+  if (previousOwnerID && previousOwnerID !== session.user.id) {
+    // Account switch without an explicit logout: drop the previous owner's
+    // assistant pointers/caches before the new identity is persisted.
+    purgeOwnerScope(previousOwnerID);
+  } else if (!previousOwnerID) {
+    // No trustworthy previous identity (first login, externally cleared
+    // session, or corrupt session already purged): orphaned scopes cannot be
+    // attributed safely, so start the new login clean.
+    purgeAllOwnerScopes();
+  }
+  try {
+    localStorage.setItem(STORAGE_KEYS.AUTH_SESSION, JSON.stringify(session));
+  } catch {
+    // Storage unavailable: keep the caller's in-memory login working.
+  }
 }
 
 export function clearSession(): void {
-  localStorage.removeItem(STORAGE_KEYS.AUTH_SESSION);
+  removeRawSession();
+  // Logout is the hard isolation boundary: every owner namespace and legacy
+  // assistant pointer is removed so no other account can read it.
+  purgeAllOwnerScopes();
 }
 
 export function getStoredToken(): string {

@@ -73,7 +73,9 @@ Tests and builds were intentionally not run for this implementation pass.
 
 The page consumes `/api/v1/portfolio/*` only. Portfolio data never changes
 wallet balances, transaction reports, budgets, or jars. Quantity is a decimal
-string and the backend stores eight fixed-point decimal places.
+string and the backend stores eight fixed-point decimal places. The API is
+owner-authenticated, so every web service call reads the current stored session
+token with `getStoredToken()` at call time and sends it as the Bearer token.
 
 Native position/valuation data comes from `/portfolio/summary`; immutable
 history loads from `/portfolio/assets/{id}/trades` because the summary

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, ImagePlus, Trash2 } from "lucide-react";
 
 import { BaseButton } from "../atoms/BaseButton";
@@ -19,10 +19,14 @@ import {
   createTransfer,
   createTransaction,
   deleteTransaction,
+  isAmbiguousTransactionError,
+  nextTransactionCreateIntent,
   updateTransaction,
   type Transaction,
+  type TransactionCreateIntent,
   type TransactionInput,
   type TransactionType,
+  type TransferInput,
 } from "../../services/transactions";
 
 type EditorState = TransactionFormState;
@@ -46,6 +50,8 @@ const COPY = {
   loadError: "Không thể tải Ví và Nhóm. Vui lòng thử lại.",
   validationError: "Hãy chọn ví và nhập số tiền nguyên lớn hơn 0.",
   saveError: "Không thể lưu giao dịch. Dữ liệu bạn nhập vẫn được giữ lại.",
+  ambiguousSave: "Không rõ giao dịch đã được lưu hay chưa. Hãy thử lại với nội dung giữ nguyên để tránh tạo khoản trùng.",
+  ambiguousTransfer: "Không rõ chuyển ví đã được lưu hay chưa. Hãy thử lại với nội dung giữ nguyên để tránh tạo cặp chuyển ví trùng.",
   deleteError: "Không thể xóa giao dịch. Vui lòng thử lại.",
   confirmDelete: "Xóa giao dịch này? Số dư ví và báo cáo sẽ được tính lại.",
   duplicateTitle: "Nhân bản giao dịch",
@@ -89,6 +95,9 @@ export function QuickAddSheet({ onClose, onSaved, onAiEntry, onDuplicate, transa
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  // One retry identity per create draft; edit/delete stay online-only and unkeyed.
+  const transactionIntentRef = useRef<TransactionCreateIntent | null>(null);
+  const transferIntentRef = useRef<TransactionCreateIntent | null>(null);
 
   const transactionMonth = state.occurredAt.slice(0, 7);
   useEffect(() => {
@@ -162,11 +171,15 @@ export function QuickAddSheet({ onClose, onSaved, onAiEntry, onDuplicate, transa
       try {
         setSaving(true);
         setError("");
-        await createTransfer({ source_wallet_id: transferState.sourceWalletID, destination_wallet_id: transferState.destinationWalletID, amount, occurred_at: occurredAt, note: transferState.note.trim() || undefined });
+        const input: TransferInput = { source_wallet_id: transferState.sourceWalletID, destination_wallet_id: transferState.destinationWalletID, amount, occurred_at: occurredAt, note: transferState.note.trim() || undefined };
+        const body = JSON.stringify(input);
+        const transferIntent = nextTransactionCreateIntent(transferIntentRef.current, body);
+        transferIntentRef.current = transferIntent;
+        await createTransfer(input, transferIntent.key);
         onSaved();
         onClose();
-      } catch {
-        setError("Không thể tạo chuyển ví. Dữ liệu bạn nhập vẫn được giữ lại.");
+      } catch (caught) {
+        setError(isAmbiguousTransactionError(caught) ? COPY.ambiguousTransfer : "Không thể tạo chuyển ví. Dữ liệu bạn nhập vẫn được giữ lại.");
       } finally { setSaving(false); }
       return;
     }
@@ -200,11 +213,16 @@ export function QuickAddSheet({ onClose, onSaved, onAiEntry, onDuplicate, transa
       setSaving(true);
       setError("");
       if (transaction) await updateTransaction(transaction.id, input);
-      else await createTransaction(input);
+      else {
+        const body = JSON.stringify(input);
+        const transactionIntent = nextTransactionCreateIntent(transactionIntentRef.current, body);
+        transactionIntentRef.current = transactionIntent;
+        await createTransaction(input, transactionIntent.key);
+      }
       onSaved();
       onClose();
-    } catch {
-      setError(COPY.saveError);
+    } catch (caught) {
+      setError(isAmbiguousTransactionError(caught) ? COPY.ambiguousSave : COPY.saveError);
     } finally {
       setSaving(false);
     }
