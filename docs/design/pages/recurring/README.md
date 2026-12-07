@@ -1,5 +1,17 @@
 # Native recurring transactions
 
+## Web owner boundary — 2026-12-08
+
+The `/account/recurring` web panel is keyed by authenticated owner and clears
+rows, editor, messages, and pending state on owner change. Each load discards
+responses after a newer load, owner switch, or unmount. Due execution, deletion,
+and save callbacks only refresh the view for the owner that started them. A real
+Chromium test mounts the React panel and covers keyed and prop-only owner
+switches, logout during a deferred response, and due execution returning the
+action to its enabled state after refresh. Run `npm run test:recurring-owner-switch`
+from `app/`. API persistence, strict interval input, and same-item draft
+retention still require separate web acceptance.
+
 ## Task 4 ownership boundary
 
 The native implementation remains in

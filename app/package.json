@@ -26,6 +26,7 @@
     "test:quick-add-queue-lifecycle": "node --test scripts/quick-add-queue-lifecycle.test.mjs",
     "test:quick-add-root-page": "node --test scripts/quick-add-root-page.test.mjs",
     "test:quick-add-real-api": "node --test scripts/quick-add-real-api.test.mjs",
+    "test:recurring-owner-switch": "node --test scripts/recurring-owner-switch.test.mjs",
     "test:ai-history": "node --test scripts/ai-advisor-history.test.ts",
     "test:ai-advisor": "npm run test:ai-history && node scripts/ai-advisor-markdown.test.mjs",
     "test:wallet-scope": "node scripts/wallet-scope-navigation.test.mjs",

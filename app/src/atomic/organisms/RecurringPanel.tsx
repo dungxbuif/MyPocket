@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BaseButton } from "../atoms/BaseButton";
 import { BaseSelect, BaseTextInput, FormField } from "../atoms/FormField";
 import { BaseBottomSheet } from "../molecules/BaseBottomSheet";
@@ -19,7 +19,7 @@ import { categoryAppliesToTransaction } from "../../services/transactionLogic";
 type Draft = { name: string; walletID: string; categoryID: string; type: "income" | "expense"; amount: string; note: string; frequency: RecurringFrequency; interval: string; nextRunAt: string; endsAt: string; active: boolean };
 const frequencies: Array<{ value: RecurringFrequency; label: string }> = [{ value: "daily", label: "Hàng ngày" }, { value: "weekly", label: "Hàng tuần" }, { value: "monthly", label: "Hàng tháng" }, { value: "yearly", label: "Hàng năm" }];
 
-export function RecurringPanel({ refreshKey = 0, onChanged }: { refreshKey?: number; onChanged: () => void }) {
+export function RecurringPanel({ ownerID, refreshKey = 0, onChanged }: { ownerID: string; refreshKey?: number; onChanged: () => void }) {
   const timezone = useAccountTimezone();
   const [rows, setRows] = useState<RecurringSchedule[]>([]);
   const [wallets, setWallets] = useState<Wallet[]>([]);
@@ -30,19 +30,76 @@ export function RecurringPanel({ refreshKey = 0, onChanged }: { refreshKey?: num
   const [runMessage, setRunMessage] = useState("");
   const [running, setRunning] = useState(false);
 
-  const load = () => { setLoading(true); Promise.all([fetchRecurring(), fetchWallets(), fetchCategories()]).then(([nextRows, nextWallets, nextCategories]) => { setRows(nextRows); setWallets(nextWallets.filter(wallet => wallet.type !== "credit")); setCategories(nextCategories); setError(""); }).catch(() => setError("Không thể tải lịch định kỳ.")).finally(() => setLoading(false)); };
-  useEffect(() => { load(); }, [refreshKey]);
-  const walletNames = useMemo(() => new Map(wallets.map(wallet => [wallet.id, wallet.name])), [wallets]);
-  const runDue = async () => { if (running) return; try { setRunning(true); const result = await runDueRecurring(); setRunMessage(`Đã tạo ${result.created} giao dịch đến hạn.`); load(); onChanged(); } catch { setRunMessage("Không thể chạy lịch đến hạn."); } finally { setRunning(false); } };
+  // Generation guard: responses from an abandoned load (owner switch, refresh,
+  // logout) never paint, mirroring the native loadGeneration contract.
+  const generationRef = useRef(0);
+  const ownerEpochRef = useRef(0);
+  const ownerRef = useRef(ownerID);
 
+  useEffect(() => () => { ++ownerEpochRef.current; }, [ownerID]);
+
+  const load = useCallback(async () => {
+    const generation = ++generationRef.current;
+    setLoading(true);
+    try {
+      const [nextRows, nextWallets, nextCategories] = await Promise.all([fetchRecurring(), fetchWallets(), fetchCategories()]);
+      if (generationRef.current !== generation) return;
+      setRows(nextRows);
+      setWallets(nextWallets.filter(wallet => wallet.type !== "credit"));
+      setCategories(nextCategories);
+      setError("");
+    } catch {
+      if (generationRef.current !== generation) return;
+      setError("Không thể tải lịch định kỳ.");
+    } finally {
+      if (generationRef.current === generation) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const ownerChanged = ownerRef.current !== ownerID;
+    ownerRef.current = ownerID;
+    if (ownerChanged) {
+      // Reset every view, draft and dialog so no previous-owner row can repaint.
+      setRows([]);
+      setWallets([]);
+      setCategories([]);
+      setEditor(null);
+      setError("");
+      setRunMessage("");
+      setRunning(false);
+    }
+    void load();
+    return () => { ++generationRef.current; };
+  }, [ownerID, refreshKey, load]);
+  const walletNames = useMemo(() => new Map(wallets.map(wallet => [wallet.id, wallet.name])), [wallets]);
+  const runDue = async () => {
+    if (running) return;
+    const ownerEpoch = ownerEpochRef.current;
+    try {
+      setRunning(true);
+      const result = await runDueRecurring();
+      if (ownerEpochRef.current !== ownerEpoch) return;
+      setRunMessage(`Đã tạo ${result.created} giao dịch đến hạn.`);
+      void load();
+      onChanged();
+    } catch {
+      if (ownerEpochRef.current !== ownerEpoch) return;
+      setRunMessage("Không thể chạy lịch đến hạn.");
+    } finally {
+      if (ownerEpochRef.current === ownerEpoch) setRunning(false);
+    }
+  };
+
+  const renderedOwnerEpoch = ownerEpochRef.current;
   if (loading) return <StatusMessage>Đang tải lịch định kỳ...</StatusMessage>;
   return <>
     <SurfaceCard padding="md"><div className="flex items-center justify-between gap-3"><div><Text size="xl" weight="bold">Giao dịch định kỳ</Text><Text size="sm" tone="secondary" className="mt-1">Lịch bật sẽ sinh giao dịch thường, mỗi kỳ chỉ một lần.</Text></div><BaseButton size="sm" onClick={() => setEditor("new")}>Thêm</BaseButton></div><div className="mt-3 flex gap-2"><BaseButton variant="chip" size="sm" loading={running} onClick={() => void runDue()}>Chạy đến hạn</BaseButton>{runMessage ? <Text size="xs" tone="secondary" className="self-center">{runMessage}</Text> : null}</div></SurfaceCard>
     {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
     {rows.length === 0 ? <StatusMessage variant="plain">Chưa có lịch định kỳ.</StatusMessage> : <div className="space-y-2">{rows.map(row => <SurfaceCard key={row.id} padding="md"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><Text weight="bold" className="truncate">{row.name}</Text><Text size="xs" tone="secondary">{row.type === "expense" ? "Khoản chi" : "Khoản thu"} · {frequencyLabel(row.frequency, row.interval)} · {walletNames.get(row.wallet_id) ?? "Ví đã xóa"}</Text><Text size="sm" numeric className="mt-2">{formatVND(row.amount)} · lần tới {new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short", timeZone: timezone }).format(new Date(row.next_run_at))}</Text></div><StatusBadge label={row.active ? "Đang bật" : "Tạm dừng"} tone={row.active ? "success" : "muted"} /></div><div className="mt-3 flex gap-2"><BaseButton variant="chip" size="sm" onClick={() => setEditor(row)}>Sửa</BaseButton><BaseButton variant="ghost" size="sm" onClick={() => void remove(row)}>Xóa</BaseButton></div></SurfaceCard>)}</div>}
-    {editor ? <RecurringSheet schedule={editor === "new" ? undefined : editor} wallets={wallets} categories={categories} timezone={timezone} onClose={() => setEditor(null)} onSaved={() => { setEditor(null); load(); onChanged(); }} /> : null}
+    {editor ? <RecurringSheet schedule={editor === "new" ? undefined : editor} wallets={wallets} categories={categories} timezone={timezone} onClose={() => setEditor(null)} onSaved={() => { if (ownerEpochRef.current !== renderedOwnerEpoch) return; setEditor(null); void load(); onChanged(); }} /> : null}
   </>;
-  async function remove(row: RecurringSchedule) { if (!window.confirm(`Xóa lịch “${row.name}”? Các giao dịch đã tạo vẫn giữ nguyên.`)) return; try { await deleteRecurring(row.id); load(); onChanged(); } catch { setError("Không thể xóa lịch định kỳ."); } }
+  async function remove(row: RecurringSchedule) { if (!window.confirm(`Xóa lịch “${row.name}”? Các giao dịch đã tạo vẫn giữ nguyên.`)) return; const ownerEpoch = ownerEpochRef.current; try { await deleteRecurring(row.id); if (ownerEpochRef.current !== ownerEpoch) return; void load(); onChanged(); } catch { if (ownerEpochRef.current !== ownerEpoch) return; setError("Không thể xóa lịch định kỳ."); } }
 }
 
 function RecurringSheet({ schedule, wallets, categories, timezone, onClose, onSaved }: { schedule?: RecurringSchedule; wallets: Wallet[]; categories: Category[]; timezone: string; onClose: () => void; onSaved: () => void }) {

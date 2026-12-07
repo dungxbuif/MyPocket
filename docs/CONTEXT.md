@@ -26,6 +26,11 @@ updated: 2026-12-08
 
 The root React app is being restored for `money.dungxbuif.com` with the mobile
 workflow inventory in [the web parity matrix](work/tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md).
+The recurring web panel now binds its state and asynchronous callbacks to the
+authenticated owner. Local Chromium passes keyed and prop-only A/B switches,
+logout during a deferred response, and due execution refreshing back to an
+enabled action. API-backed edit/pause/run-due and strict interval/draft parity
+remain open.
 Obligations, credit ledger, notifications, bank imports, account API keys,
 Settings CSV, Months navigation and transaction search are implemented in an
 isolated worktree and have focused tests plus bounded disposable-browser checks.
