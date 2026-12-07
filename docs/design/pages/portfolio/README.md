@@ -7,8 +7,12 @@ owner change also clears old summary and form drafts, starts a new load, and
 ignores late responses or write callbacks from the previous owner. A failed
 load clears the old summary before showing its error. Run
 `npm run test:portfolio-owner-switch` in `app/` for disposable Chromium
-A/B, logout, 401 and empty-state coverage. Per-trade history and deployed-host
-acceptance remain open.
+A/B, logout, 401 and empty-state coverage. Per-asset trade history now loads
+from the owner-scoped `/trades` endpoint and renders chronological buy/sell,
+quantity, unit price, fee and account-timezone date. Creating a trade refreshes
+the summary and history. `npm run test:portfolio-trade-history` checks readback,
+duplicate submit blocking, old-owner response isolation and history 401 in
+Chromium. Trade correction and deployed-host acceptance remain open.
 
 ## Native list/detail redesign — 2026-11-26
 

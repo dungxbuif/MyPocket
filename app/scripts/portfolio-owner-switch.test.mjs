@@ -4,8 +4,7 @@
 // component (effects included) in a disposable headless Chromium profile;
 // the only seam is `window.fetch`, mocked at the browser boundary.
 //
-// Proven scenarios (backlog: "Portfolio trade history and owner-switch
-// browser checks remain open"):
+// Proven scenarios: owner switch, logout, 401, empty state and scoped history.
 //   1. Prop-only owner switch (A -> B): a reused React instance receives the
 //      new `ownerID` prop while an owner-A request remains in flight. A deferred owner-A
 //      `GET /portfolio/summary` is in flight while B's reload starts; B
@@ -163,6 +162,12 @@ window.fetch = async function (input, init = {}) {
   }
   if (pathName === "/api/v1/portfolio/summary" && method === "GET") {
     return new Promise((resolve) => state.pending.push({ owner: owner, resolve: resolve, resolved: false }));
+  }
+  if (method === "GET" && /^\/api\/v1\/portfolio\/assets\/[^/]+\/trades$/.test(pathName)) {
+    const assetID = pathName.split("/")[5];
+    const fixture = FIXTURES[owner]?.summary;
+    if (!fixture?.assets.some((asset) => asset.id === assetID)) return json({ error: "not found" }, 404);
+    return json({ data: fixture.trades.filter((trade) => trade.asset_id === assetID) });
   }
   if (!owner) return json({ error: "unauthorized" }, 401);
   return json({ error: "unsupported" }, 404);
@@ -523,23 +528,20 @@ test("PortfolioPanel owner isolation: real Chromium against the real component",
       await assertCleanConsole("empty owner switch");
     });
 
-    await t.test("trade-history scope: no cross-owner trade text, no per-trade surface without scoped assertions", async () => {
+    await t.test("trade-history scope: B reads only its own asset and trade", async () => {
       await evaluate("window.__h.reset()");
       await evaluate("window.__h.mount('owner-b', false)");
       await waitForPending("owner-b");
       await evaluate("window.__h.resolveSummary('owner-b')");
       await waitForText("HSAB", "owner B's asset");
 
+      await waitForText("Mua 2", "owner B's trade history");
       const body = await text();
       assert.ok(body.includes("Tài sản của chủ B"), "B's own view is painted");
-      assert.ok(!body.includes("Lịch sử giao dịch của chủ A"), "owner A's trade-history note must never reach B's DOM");
-      assert.ok(!body.includes("Lịch sử giao dịch của chủ B"), "B's own trade history is not rendered by the current UI either");
-
-      // The current UI exposes no per-trade history surface. If that changes,
-      // this guard fails so the new surface gets explicit owner-scope
-      // assertions (switch, logout, 401, empty) instead of silent coverage.
-      const tradeReads = (await requestSummary()).filter((entry) => /^GET .*\/trades($|\?)/.test(entry));
-      assert.equal(tradeReads.length, 0, "PortfolioPanel must not read per-asset trade history without an owner-scoped acceptance covering it");
+      assert.ok(body.includes("Mua 2"), "owner B's trade is rendered");
+      assert.ok(!body.includes("Mua 5"), "owner A's trade is absent");
+      const tradeReads = (await requestSummary()).filter((entry) => entry.startsWith("GET /api/v1/portfolio/assets/") && entry.includes("/trades "));
+      assert.deepEqual(tradeReads, ["GET /api/v1/portfolio/assets/asset-b/trades Bearer token-owner-b"]);
       await assertCleanConsole("trade-history scope probe");
     });
   } finally {

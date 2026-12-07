@@ -57,7 +57,10 @@ Browser UAT also found and fixed missing Bearer headers in the Money Insider and
 Portfolio clients; both render against the disposable fixture after correction.
 Portfolio now keys its panel by authenticated owner and rejects stale loads and
 write callbacks. Chromium owner-switch acceptance passes 7/7, including a late
-owner-A response and B's 401; per-trade history UI and deployed-host UAT remain open.
+owner-A response and B's 401. Per-asset trade history displays buy/sell,
+quantity, VND price, fee and account-timezone date; Chromium history acceptance
+passes 5/5, including post-create readback and an A/B write-lock race. Trade
+correction and deployed-host UAT remain open.
 Ordinary web transaction and transfer creates now keep a stable request key
 while an open draft is unchanged. A network failure preserves the form and shows
 an uncertain-write warning; local Chromium offline-then-online retry produced

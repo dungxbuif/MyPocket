@@ -14,7 +14,9 @@ shared_fields: [status]
 
 - Bound Portfolio loads, form state and write callbacks to the authenticated
   owner. A delayed old-owner response and a new-owner 401 cannot reveal the
-  previous owner's assets; Chromium owner-switch acceptance passes 7/7.
+  previous owner's assets; Chromium owner-switch acceptance passes 7/7. Added
+  per-asset trade history with account-timezone dates and post-create readback;
+  Chromium history acceptance passes 5/5.
 - Matched the web recurring editor to native positive-integer input and
   same-item in-memory draft behavior. Owner switches, route leave and a
   successful save clear the relevant drafts; pending saves cannot submit twice.
