@@ -12,6 +12,10 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added disposable real-API Chromium Credit acceptance for entry, refund,
+  paired payment, exact-key receipt replay, real UI 409 and deletion with SQL
+  balance/readback checks (1/1). Browser lost-response retry and deployed-host
+  UAT remain open.
 - Hid prior-owner Notifications rows/actions in the first account-switch frame
   and fenced late list/mark-read completions. A 375 px Chromium suite passes
   5/5 after 4 cases failed against the previous panel. Real-API and

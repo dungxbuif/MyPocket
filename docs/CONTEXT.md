@@ -81,7 +81,10 @@ The Credit wallet panel now ignores a save or delete that completes after its
 owner component unmounts. A Chromium owner-switch test first reproduced a late
 owner-A delete that read A's statement with B's token; after the fix, 375 px
 and desktop checks pass 5/5, including first-frame privacy, late reads, B 401
-and mutation completion. Deployed-host Credit UAT remains open.
+and mutation completion. Disposable Go API/PostgreSQL/Redis/Chromium
+acceptance passes 1/1 at 375 px for entry/refund/payment/delete, exact-key
+receipt replay, a real 409 preserving draft, paired payment SQL readback and
+zero ordinary transaction writes. Deployed-host Credit UAT remains open.
 The ops web identity is enrolled
 on `homelab-ops/main`; live web remains 0/0 and public `/` still returns 404.
 The recurring web panel now binds its state and asynchronous callbacks to the

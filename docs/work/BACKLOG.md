@@ -59,8 +59,11 @@ responses, B wallet scope and error state at 375 px and desktop widths.
 Deployed-host Reports UAT remains open.
 Credit owner-switch Chromium checks pass 5/5 at 375 px and desktop. A late
 owner-A delete previously reloaded A's statement with B's token; the wallet
-panel now discards save/delete completions after unmount. Deployed-host Credit
-UAT and real-API payment/entry/delete acceptance remain open.
+panel now discards save/delete completions after unmount. Disposable real Go
+API/PostgreSQL/Redis/Chromium acceptance passes 1/1 for entry/refund/payment
+and delete, exact-key receipt replay, a real 409 draft, paired-leg SQL readback
+and no ordinary transaction write. Browser lost-response retry and deployed-host
+Credit UAT remain open.
 Sổ nợ now binds the two-request direct repayment to one owner token and hides
 A's data on the first B render. Chromium owner-switch checks pass 4/4 at 375 px
 on macOS and root Linux, including late repayment/archive completion without

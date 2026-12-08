@@ -175,5 +175,14 @@ Slice: [WEB-MOBILE-PARITY Task 3](../../../superpowers/plans/2026-12-08-mypocket
   A delete issuing an A wallet read under B's token; save/delete callbacks now
   stop after the wallet panel unmounts. This fixture test uses an owner-scoped
   HTTP boundary.
-- Open gaps: disposable real-API statement, entry/payment, ambiguous retry
-  and delete acceptance; deployed-host mobile/desktop UAT.
+- `npm run test:credit-real-api` passes 1/1 against disposable PostgreSQL,
+  Redis, real Go API and Chromium at 375 px. It drives the root `/account/credit`
+  route through entry/refund/payment/delete, verifies statement and wallet
+  balances plus the paired payment legs in read-only SQL, replays exact
+  key/body for entry and payment with no duplicate rows, checks a real 409
+  retains the entry draft, and confirms Credit UI issues no ordinary
+  transaction write. This local test needs PostgreSQL, Redis, Go and Chrome;
+  it is a manual release check, outside the protected browser CI job.
+- Open gaps: a browser lost-response retry using the same credit intent,
+  deployed-host mobile/desktop UAT and account-switch acceptance on the
+  deployed host.
