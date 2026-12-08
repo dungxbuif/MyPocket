@@ -2,7 +2,7 @@
 artifact_type: release_note
 version: 0.0.9
 date: 2026-12-08
-status: draft
+status: blocked
 source_tag: prod-0.0.9
 ---
 
@@ -39,10 +39,17 @@ See the [changelog](CHANGELOG.md),
 
 ## Production acceptance
 
-Pending protected app and ops pipeline receipts, immutable image digests,
-public route checks and authenticated deployed-host UAT. Record the shipped
-source commit and digests here after promotion. Release approval remains with
-the human owner.
+Source commit `810ec0383f72e9c98e667db224af02fa61ef474d` passed protected
+app pipeline [#169](https://gitlab.dungxbuif.com/homelab/mypocket/-/pipelines/169).
+The browser job passed on one retry after a transient Chrome profile cleanup
+`ENOTEMPTY`. Ops pipeline
+[#170](https://gitlab.dungxbuif.com/homelab/homelab-ops/-/pipelines/170)
+failed twice at the worker runtime-spec comparison. The first attempt verified
+a pre-migration backup and isolated restore, then upgraded production from
+clean schema 61 to 63. Both attempts restored the previous API and worker
+service specs and reported them healthy/running; the web service was not
+updated. The second attempt found schema 63 already current. This tag was
+**not deployed**. See the [ops diagnostic](https://gitlab.dungxbuif.com/homelab/homelab-ops/-/merge_requests/13).
 
 ## Known issues
 
