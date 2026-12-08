@@ -82,6 +82,25 @@ at 1440 px, owner-B empty-list/404 isolation with Bearer separation, and no
 overflow or fatal console error. Test only; authenticated deployed-host UAT
 remains open.
 
+Jars now has a disposable Go API/PostgreSQL/Redis/Vite/Chromium acceptance
+(`npm run test:jars-real-api`, 1/1) at 375 px and 1440 px. Owner A creates a
+fixed jar through the real month sheet (exactly one POST), edits December to
+150,000 VND through `Sửa tháng này` (exactly one PUT for `2026-12`), reloads,
+then switches to `2027-01` through the real `Chọn tháng cho hũ` selector. The
+server copies December's 150,000 VND configuration into January under the same
+stable jar ID; editing only January to 25% (exactly one PUT for `2027-01`) is
+proven by API, read-only SQL and a reopened sheet to leave December's fixed
+150,000 VND snapshot intact. Both deep links reload and read back; the run has
+exactly one jar POST, two monthly PUTs and no DELETE; both 1440 px month views
+and the enabled `Sửa tháng này` action are reachable without horizontal
+overflow. Owner B is a fresh browser document (honestly not a same-instance
+handoff): B sees no A jar or stable ID, and B's report plus cross-owner
+December/January PUTs return real 404s with A's rows unchanged. Bearer
+separation holds and no token/password appears in URLs, console or captured API
+output. Test only; remove-from-month, manual/AI assignment, cumulative-history
+UI, same-instance handoff and authenticated deployed-host `/jars` UAT remain
+open.
+
 Notifications now has a disposable Go API/PostgreSQL/Redis/Chromium acceptance
 run (1/1) at 375 px. It proves real list/mark-read, persisted state, a real
 404 rollback, timezone dates and two-owner isolation. The goal-wallet

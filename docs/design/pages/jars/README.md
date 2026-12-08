@@ -116,6 +116,24 @@ Implementation update: `/jars` now uses the authenticated APIs for month totals,
 
 Automated proof: PostgreSQL tests cover timezone rebucketing, empty-array response contracts, concurrent one-time copy of active config, and owner isolation; UI tests cover expense-only selection, hidden income/transfer-out controls, and account-local month derivation. Browser UAT must still verify create/edit/remove, month copy, manual and AI assignment, and cumulative history with owner-approved test data. No mock data, carryover, notifications, or AI inference is in scope.
 
+Real-API browser acceptance (2026-12-08): `npm run test:jars-real-api`
+(1/1) drives the real `/jars` route through disposable Go
+API/PostgreSQL/Redis/Vite/Chromium at 375 px and 1440 px. Owner A creates a
+fixed-allocation jar through the real month sheet (exactly one POST), edits the
+same stable jar to 150,000 VND through `Sửa tháng này` (exactly one PUT for
+`2026-12`) and reloads. Switching to `2027-01` through `Chọn tháng cho hũ`
+proves the server copies December's 150,000 VND configuration under the same
+stable jar ID; editing only January to 25% (exactly one PUT for `2027-01`)
+leaves December's fixed 150,000 VND snapshot intact. API and read-only SQL
+readback confirm both month rows; both deep links reload; the whole run has one
+jar POST, two monthly PUTs and no DELETE; both 1440 px views and the action are
+reachable without horizontal overflow. Owner B is a fresh browser session (not
+a same-instance handoff): B sees no A jar/stable ID and B's report and
+cross-owner month PUTs return real 404s. `check:design`, `test:design`,
+`typecheck`, `build` and `git diff --check` pass. Remove-from-month, manual/AI
+transaction assignment, cumulative-history UI, same-instance owner handoff and
+authenticated deployed-host UAT remain open.
+
 ## Organization reference composition — 2026-10-26
 
 The monthly jar list is one shared grouped surface with `MPGroupedRow` and
