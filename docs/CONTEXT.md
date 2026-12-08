@@ -33,6 +33,20 @@ separate hostname `money-web.dungxbuif.com` is not declared. Authenticated
 deployed-host UAT and remaining parity-matrix rows are open. Browser reminder
 client work remains blocked in Draft MR !17 and is excluded from this tag.
 
+Manual transaction–jar assignment now has a disposable real-API acceptance
+(`npm run test:transaction-jar-real-api`, 1/1). At 375 px the existing Quick Add
+expense editor saves exactly one keyed create carrying the December `jar_id`;
+API/read-only SQL confirm one linked row and jar monthly `spent` +45,000 with
+zero unassigned. A full reload reopens the link, the 1440 px sheet stays
+reachable without overflow, and clearing it sends exactly one `PATCH` with
+`jar_id:null` and no second create while API/SQL confirm the link/spend are
+cleared. Income and the system transfer-out category hide/clear the jar, an
+invalid draft stays recoverable with no write, direct API ineligible-jar writes
+return real 400s without persistence, and a fresh-document owner B sees none of
+A's values with a real 404 cross-owner PATCH. `test:transaction-jars`,
+`check:design`, `test:design` and `build` pass; no product source changed.
+Authenticated deployed-host transaction UAT remains open.
+
 Protected `prod-0.0.9` and `prod-0.0.10` app pipelines passed but ops rolled
 back service images. The first attempt safely backed up and migrated schema
 61→63. The next diagnostic receipt revealed that the new worker exited because

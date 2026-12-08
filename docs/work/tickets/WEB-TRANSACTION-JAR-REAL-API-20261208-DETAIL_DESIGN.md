@@ -1,7 +1,7 @@
 ---
 artifact_type: ticket_detail_design
 id: WEB-TRANSACTION-JAR-REAL-API-20261208
-status: ready
+status: done
 owner: shared
 updated: 2026-12-08
 approval: parent implementation plan approved by owner
@@ -29,3 +29,57 @@ The alternative of extending only the SSR form test is rejected because it canno
 ## Verification and reconciliation
 
 Run the focused real-API browser test, `npm run test:transaction-jars`, `npm run check:design`, `npm run test:design`, and `npm run build` from `app/`. Record exact outcomes in this ticket and `docs/work/VALIDATION_MATRIX.md`; update the parity row and transaction page proof text. Update `docs/CONTEXT.md`, `docs/work/BACKLOG.md`, and release notes for any changed user behavior. Review requirements/architecture/API/ERD/ADRs: no changes expected for test-only proof; if a product fix changes their contract, reconcile it before merge. Browser UAT is local; authenticated deployed-host UAT remains open.
+
+## Execution evidence — 2026-12-08
+
+- Added `app/scripts/transaction-jar-real-api.test.mjs` and
+  `npm run test:transaction-jar-real-api`. It starts a unique disposable
+  PostgreSQL database, isolated loopback Redis, real Go migration/API binaries,
+  the real Vite root app and headless Chromium. Two synthetic owners,
+  the wallet, the expense/income categories and the December jar are created
+  only through supported development auth/API; the browser creates and edits
+  the linked expense.
+- `cd app && npm run test:transaction-jar-real-api` → **PASS 1/1** (~6.2 s).
+  At 375 px with the clock pinned to an account-local December instant
+  (`2026-12-08T03:00:00Z`, browser timezone `Asia/Ho_Chi_Minh`), the real Quick
+  Add sheet lists the December jar by name, selects it, and issues exactly one
+  keyed `POST /api/v1/transactions` with `jar_id`, the synthetic wallet,
+  category, amount, note, `included_in_reports=true` and
+  `auto_link_travel=false`. API and read-only SQL confirm one row carries that
+  jar id; `GET /api/v1/jars?month=2026-12` and SQL confirm the jar monthly
+  `spent` rose by 45,000 and `unassigned_spent` stayed 0.
+- A full document reload of `/transactions?wallet_id=...` reopens the persisted
+  jar link in the real edit sheet; at 1440 px the same reloaded sheet exposes
+  the selected option, is horizontally reachable and has no overflow.
+- Clearing the jar in the real 375 px edit sheet sends exactly one
+  `PATCH /api/v1/transactions/{id}` with `jar_id:null` and no second POST.
+  API/SQL confirm the same single row is now unlinked, jar `spent` is 0 and
+  `unassigned_spent` equals the amount.
+- The real editor hides and clears the jar when switching to income and when
+  selecting the system `expense_transfer_out` category. An invalid amount keeps
+  the draft/note recoverable, keeps Save disabled and issues no write; the same
+  draft becomes saveable after correction and is then cancelled without a
+  write. Direct API create attempts (income, transfer-out, unknown jar) are all
+  real HTTP 400s with the expected Vietnamese detail, and no row/spend is
+  persisted.
+- Owner B is a fresh browser document (A's boot script removed, only B's
+  stored session): the scoped ledger paints the empty state with none of A's
+  note, jar or category; B's API ledger and December jar list are empty; B's
+  cross-owner PATCH is a real 404; every switch request uses B's Bearer and no
+  token/password appears in URLs. The whole flow has exactly one browser
+  transaction POST, one removal PATCH, no transaction DELETE, no fatal browser
+  error, no JavaScript dialog and no horizontal overflow.
+- Correction runs before green covered only harness timing/measurement: waiting
+  for the reloaded sheet's real December config instead of the intentional
+  "đã gỡ khỏi tháng" loading fallback label, using the viewport/content box for
+  the 1440 px scrollbar, and excluding the unrelated auth-profile PATCH from
+  the transaction-write audit. No product defect was reproduced and no
+  production source changed.
+- `cd app && npm run test:transaction-jars` → PASS (existing SSR markup proof
+  unchanged). `npm run check:design` and `npm run test:design` → PASS
+  (all design guards, 7/7 check-design tests and all base contracts).
+  `npm run build` → PASS (`tsc --noEmit` plus Vite production build).
+- Residual limits: the test needs local PostgreSQL/Redis/Go/Chromium and is a
+  local gate, not a protected CI job. Authenticated deployed-host UAT of the
+  web editor remains open. No API, schema, accounting, deployment or ADR
+  contract changed; no release note is required for unchanged user behavior.

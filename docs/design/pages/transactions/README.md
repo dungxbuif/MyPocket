@@ -436,7 +436,50 @@ unit test are recorded in the [validation matrix](../../../work/VALIDATION_MATRI
 
 ## Proof and residual gaps
 
-Automated proof covers backend owner scope, positive amount/type validation, wallet ownership, category kind and wallet applicability, report flag, optional jar-link validation, and frontend design/build guardrails. `npm run test:transaction-jars` renders the real form and verifies jar selection for ordinary expenses while hiding it for income/transfer-out. Manual UAT still needs to cover create/edit/delete, jar assignment/clear, and refreshed wallet totals.
+Automated proof covers backend owner scope, positive amount/type validation, wallet ownership, category kind and wallet applicability, report flag, optional jar-link validation, and frontend design/build guardrails. `npm run test:transaction-jars` renders the real form and verifies jar selection for ordinary expenses while hiding it for income/transfer-out. Manual UAT still needs to cover create/edit/delete and refreshed wallet totals.
+
+## Web manual transaction–jar real API — 2026-12-08
+
+[WEB-TRANSACTION-JAR-REAL-API-20261208](../../../work/tickets/WEB-TRANSACTION-JAR-REAL-API-20261208-DETAIL_DESIGN.md)
+adds `app/scripts/transaction-jar-real-api.test.mjs` /
+`npm run test:transaction-jar-real-api`, a disposable real
+Go API/PostgreSQL/Redis/Vite/Chromium acceptance for the existing Quick Add
+expense editor. It seeds two synthetic owners, a wallet, expense/income
+categories and a fixed December jar only through supported auth/API, then acts
+only through the real UI to create and edit the expense.
+
+- At 375 px, with the clock pinned to an account-local December instant and the
+  browser on the account timezone, the editor lists the December jar by name
+  and saves exactly one keyed `POST /api/v1/transactions` carrying the selected
+  `jar_id`, wallet, category, amount, note, `included_in_reports=true` and
+  `auto_link_travel=false`. API and read-only SQL confirm one stored linked row
+  and the jar monthly `spent` rising by the amount with `unassigned_spent` 0.
+- A full document reload of `/transactions?wallet_id=...` selects the persisted
+  jar again. At 1440 px the reloaded edit sheet keeps the selected option
+  reachable with no horizontal overflow.
+- Clearing the jar in the real 375 px edit sheet sends exactly one
+  `PATCH /api/v1/transactions/{id}` with `jar_id:null`, no second create and no
+  DELETE. API/SQL confirm the same single row is unlinked, jar `spent` returns
+  to 0 and `unassigned_spent` equals the amount.
+- Switching the draft to income or to the system `expense_transfer_out`
+  category hides and clears the jar. An invalid amount keeps the note/draft
+  recoverable, keeps Save disabled and issues no write; correcting it makes the
+  same draft saveable and cancelling still writes nothing. Direct API creates
+  with a jar on income, on transfer-out or with an unknown jar return real HTTP
+  400s with the expected detail and persist nothing.
+- Owner B is a fresh browser document: B's scoped ledger is empty with none of
+  A's note/jar/category, B's API ledger and December jar list are empty, B's
+  cross-owner PATCH is a real 404, and every switch request uses only B's
+  Bearer. The whole run has no fatal browser error, JavaScript dialog or
+  token/password in URLs.
+
+The run passed 1/1; `npm run test:transaction-jars`, `npm run check:design`,
+`npm run test:design` and `npm run build` also pass. Pre-green corrections were
+harness-only (wait for the reloaded month configuration instead of its
+intentional "đã gỡ khỏi tháng" loading fallback, tolerate the desktop scrollbar
+content box, exclude the unrelated auth-profile PATCH); no product source
+changed. The test needs local services and is a local gate. Authenticated
+deployed-host transaction UAT and refreshed wallet-total UAT remain open.
 
 2026-09-24 weekly-ledger proof: `test:calendar` covers Monday–Sunday and year boundaries in account-local time; `test:transactions` covers wallet + week predicate at UTC boundary; the SSR period-selector fixture covers tab labels/range/future-week disable. Chrome on the local preview showed All → 21–27/9 → 14–20/9 with cashflow/list updates, empty state, next-week disable, and custom-dialog cancel preserving week. Build/design checks pass. Owner mobile visual acceptance remains open. [User guide](../../../guides/transactions.md).
 
