@@ -39,7 +39,7 @@ Use `Tổng kết tháng`, `Đã hoàn tất` / `Đang diễn ra`, `Ghi chú c�
 
 Implementation update: `/months/{YYYY-MM}` is connected to the real report/note APIs. It shows account-local period boundaries, live totals, category and jar context, and explicit note save/discard/delete; edits remain available after a month is complete.
 
-Automated proof covers month boundary/completion, PostgreSQL note owner-isolation/clear behavior, date navigation helpers, design guards and production build. Runtime/browser proof for persisted total recalculation and the note editor remains; owner UAT is pending. AI-generated monthly narrative, events/travel context, and freeze/close behavior are not implemented here.
+Automated proof covers month boundary/completion, PostgreSQL note owner-isolation/clear behavior, date navigation helpers, design guards and production build. A disposable real Go API/PostgreSQL/Redis/Vite/Chromium acceptance (`npm run test:months-real-api`) now also proves API-derived totals, category and jar context, the inclusive local date range with the account-timezone disclosure, note PUT/DELETE through the real editor, dirty month-change cancel/confirm, full reloads, two-owner isolation and 375 px/1440 px layout. Authenticated deployed-host owner UAT remains pending. AI-generated monthly narrative, events/travel context, and freeze/close behavior are not implemented here.
 
 Native iOS parity proof (2026-10-08): the simulator UI test adds one expense to
 a disposable wallet, verifies the owner-scoped month API aggregate delta, and

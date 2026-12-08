@@ -78,6 +78,21 @@ delete completions after switching to B, B draft isolation, dirty-note month
 confirmation, first transition-frame snapshots, and a 375px no-horizontal-overflow check. It also asserts the page
 invocation passes both `ownerID` and a per-owner `key`.
 
+Real-stack proof:
+
+```sh
+cd app
+npm run test:months-real-api
+```
+
+The disposable Go API/PostgreSQL/Redis/Vite/Chromium test seeds owner A through
+supported APIs, proves API-derived December income/expense/net/count, category
+and jar context, the inclusive `01/12/2026 – 31/12/2026` account-timezone range,
+note PUT/DELETE with API/read-only-SQL/reload readback, dirty month-change
+cancel/confirm, January's separate summary, owner-B fresh-document empty/zero
+isolation with Bearer separation, and 375 px/1440 px layout. It needs local
+services and is a local gate, not a protected CI job.
+
 Supporting checks:
 
 ```sh
@@ -89,6 +104,7 @@ npm run test:design
 npm run build
 ```
 
-Known gaps: owner visual UAT for the web month screen remains pending. This
-contract covers owner isolation and the note/month interactions above; it does
-not add web AI monthly narrative, travel context, or freeze/close behavior.
+Known gaps: authenticated deployed-host UAT for the web month screen remains
+pending. This contract covers owner isolation, the note/month interactions and
+the local real-stack acceptance above; it does not add web AI monthly narrative,
+travel context, or freeze/close behavior.

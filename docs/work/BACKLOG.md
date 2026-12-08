@@ -175,9 +175,14 @@ held-POST form lock and owner isolation at 375 px on macOS and root Linux.
 Disposable Go API/PostgreSQL/Redis/Chromium acceptance passes 1/1 for a settled
 buy after a lost response, exact-key receipt replay, sell and portfolio-only
 trade with no wallet ledger rows.
-Months owner/month binding and first-frame privacy now pass 10/10 Chromium
+Months owner/month binding and first-frame privacy pass 10/10 Chromium
 checks on macOS and root Linux at 375 px, including deferred reads and late
-save/delete completions. Deployed-host Months UAT remains open.
+save/delete completions. Disposable real Go API/PostgreSQL/Redis/Vite/Chromium
+acceptance passes 1/1 after a RED date-disclosure failure: API-derived
+December totals/categories/jar, the inclusive `01/12/2026 – 31/12/2026`
+account-timezone range, one note PUT/DELETE with API/SQL/reload readback,
+dirty month-change cancel/confirm, fresh-document owner-B isolation and
+375 px/1440 px layout. Authenticated deployed-host Months UAT remains open.
 Reports owner/month/wallet isolation passes 7/7 Chromium checks on macOS and
 root Linux, including the first transition render, late A report/Insider/wallet
 responses, B wallet scope and error state at 375 px and desktop widths.

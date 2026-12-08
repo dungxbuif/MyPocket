@@ -12,6 +12,23 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Fixed the web `/months/{YYYY-MM}` report range to show the inclusive
+  account-local calendar dates (`01/12/2026 – 31/12/2026`) with the short
+  `theo múi giờ tài khoản` disclosure instead of a time-of-day, the raw IANA
+  timezone identifier and the exclusive next-start date. Added
+  `app/scripts/months-real-api.test.mjs` and
+  `npm run test:months-real-api`, a disposable Go API/PostgreSQL/Redis/Vite/
+  Chromium acceptance that went RED on the old date copy and then passed 1/1.
+  It seeds owner A only through supported APIs so instants straddle the
+  `Asia/Ho_Chi_Minh` December boundary, then proves API-derived income,
+  expense, net, count, category and jar context; exactly one note PUT and one
+  DELETE with API/read-only-SQL/reload readback; dirty month-change
+  cancel/confirm into January's separate summary and empty note; 1440 px
+  layout; and fresh-document owner-B zero/empty isolation with Bearer
+  separation. No token/password appears in URLs, console or captured API
+  output. No API, database, authentication, runtime or dependency change;
+  authenticated deployed-host Months UAT remains open.
+
 - Corrected the API reference for the live web-root/API split and added a
   Vietnamese [web guide](../guides/web.md) with navigation, honest offline
   status and a compact route/API table for AI agents. Documentation only; no
