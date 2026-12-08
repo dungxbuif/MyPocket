@@ -73,6 +73,7 @@ import { RouterProvider } from "@tanstack/react-router";
 const SESSION_KEY = "mypocket.auth.session.v1";
 const TOKEN_PREFIX = "Bearer token-";
 const now = new Date().toISOString();
+const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
 
 const profileFor = (id) => ({
   id,
@@ -156,7 +157,7 @@ window.fetch = async function (input, init = {}) {
     const body = init.body ? JSON.parse(init.body) : {};
     const id = body.email === OWNERS["owner-a"].email ? "owner-a" : body.email === OWNERS["owner-b"].email ? "owner-b" : "";
     if (!id) return json({ error: "email hoặc mật khẩu không đúng" }, 401);
-    return json({ token: "token-" + id, expires_at: "2027-06-01T00:00:00Z", refresh_token: "refresh-" + id, refresh_expires_at: "2027-06-01T00:00:00Z", user: profileFor(id) });
+    return json({ token: "token-" + id, expires_at: expiresAt, refresh_token: "refresh-" + id, refresh_expires_at: expiresAt, user: profileFor(id) });
   }
   if (method === "POST" && pathName === "/api/v1/auth/refresh") return json({ error: "fixture session revoked" }, 401);
   if (!owner || !OWNERS[owner]) return json({ error: "unauthorized" }, 401);
@@ -180,9 +181,9 @@ function writeStoredSession(owner) {
   localStorage.setItem(SESSION_KEY, JSON.stringify({
     token: "token-" + owner,
     user: profileFor(owner),
-    expiresAt: "2027-06-01T00:00:00Z",
+    expiresAt,
     refreshToken: "refresh-" + owner,
-    refreshExpiresAt: "2027-06-01T00:00:00Z",
+    refreshExpiresAt: expiresAt,
   }));
 }
 
