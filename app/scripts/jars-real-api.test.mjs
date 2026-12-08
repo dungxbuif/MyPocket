@@ -25,9 +25,14 @@
 //    150,000 VND.
 // 6. Reloads both deep links and reads the two month configurations back through
 //    the API and read-only SQL; the stable jar identity is never replaced.
-// 7. At 1440 px, checks both month views and that "Sửa tháng này" is reachable
-//    without horizontal overflow or a hidden monthly write.
-// 8. Proves owner B (a FRESH browser document with only B's stored session, not a
+// 7. After those monthly assertions, seeds a 30,000 VND December linked expense,
+//    a 200,000 VND January income and a 50,000 VND January linked expense through
+//    supported APIs, then proves the real cumulative selector/report to January
+//    (80,000 VND spend, 200,000 VND allocation) and to December (30,000 VND,
+//    no January amounts) with API/read-only-SQL agreement at 375 px.
+// 8. At 1440 px, checks both month views, the cumulative card and that
+//    "Sửa tháng này" is reachable without horizontal overflow or a hidden write.
+// 9. Proves owner B (a FRESH browser document with only B's stored session, not a
 //    same-instance handoff) sees no owner-A jar in the browser or owner API,
 //    cannot read/edit owner A's stable jar ID (real 404), and that A's rows are
 //    unchanged. It does not claim first-frame same-instance handoff proof.
@@ -141,6 +146,11 @@ const pathnameOf = (url) => {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const formatVND = (value) => `${value.toLocaleString("vi-VN")} đ`;
+const monthLabel = (value) => {
+  const [year, month] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, 1, 12));
+  return new Intl.DateTimeFormat("vi-VN", { month: "long", year: "numeric", timeZone: "UTC" }).format(date);
+};
 
 const HARNESS_HTML = `<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>jars real api</title></head><body><div id='root'></div><script type='module' src='/@id/__x00__virtual:jars-real-api'></script></body></html>`;
 
@@ -240,6 +250,12 @@ window.__h = {
       bodyScrollWidth: document.body ? document.body.scrollWidth : -1,
     };
   },
+  sectionText(label) {
+    const heading = Array.prototype.slice.call(document.querySelectorAll("h1, h2, h3"))
+      .find((item) => (item.textContent || "").trim() === label);
+    const section = heading ? heading.closest("section") : null;
+    return section ? section.innerText : "";
+  },
   consoleEntries() { return (window.__consoleEntries || []).slice(); },
 };
 
@@ -293,7 +309,7 @@ async function findMissingPrerequisites() {
   return missing;
 }
 
-test("real-API jars acceptance: form create, one monthly PUT edit, January copy then percent edit, December snapshot, reloads, owner isolation, 375 px/1440 px", { timeout: 900_000 }, async (t) => {
+test("real-API jars acceptance: form create, one monthly PUT edit, January copy then percent edit, December snapshot, cumulative history to January/December, reloads, owner isolation, 375 px/1440 px", { timeout: 900_000 }, async (t) => {
   const missing = await findMissingPrerequisites();
   if (missing.length > 0) {
     const message = `BLOCKED: real-API jars E2E prerequisites are unavailable: ${missing.join("; ")}`;
@@ -317,6 +333,16 @@ test("real-API jars acceptance: form create, one monthly PUT edit, January copy 
   const createdAllocation = 100_000;
   const editedAllocation = 150_000;
   const januaryPercent = 25;
+  const decemberExpenseAmount = 30_000;
+  const januaryIncomeAmount = 200_000;
+  const januaryExpenseAmount = 50_000;
+  const januaryCalculatedAllocation = januaryIncomeAmount * januaryPercent / 100;
+  const cumulativeThroughJanuarySpent = decemberExpenseAmount + januaryExpenseAmount;
+  const cumulativeThroughJanuaryAllocated = editedAllocation + januaryCalculatedAllocation;
+  const cumulativeThroughJanuaryVariance = cumulativeThroughJanuaryAllocated - cumulativeThroughJanuarySpent;
+  const decemberExpenseInstant = "2026-12-15T12:00:00+07:00";
+  const januaryIncomeInstant = "2027-01-05T09:00:00+07:00";
+  const januaryExpenseInstant = "2027-01-10T12:00:00+07:00";
 
   const sqlLiteral = (value) => `'${String(value).replaceAll("'", "''")}'`;
 
@@ -441,6 +467,8 @@ test("real-API jars acceptance: form create, one monthly PUT edit, January copy 
       const matches = rows.filter((row) => row[1] === `${month}-01`);
       return matches;
     };
+    const transactionRows = (ownerID) => sqlRows(`SELECT coalesce(jar_id::text, ''), type, amount::text, included_in_reports::text, to_char(occurred_at AT TIME ZONE ${sqlLiteral(accountTimezone)}, 'YYYY-MM') FROM transactions WHERE owner_id = ${sqlLiteral(ownerID)} ORDER BY occurred_at, id`);
+    const jarSpendByMonth = (ownerID, jarID) => sqlRows(`SELECT to_char(date_trunc('month', t.occurred_at AT TIME ZONE ${sqlLiteral(accountTimezone)}), 'YYYY-MM'), SUM(t.amount)::text FROM transactions t LEFT JOIN categories c ON c.id = t.category_id WHERE t.owner_id = ${sqlLiteral(ownerID)} AND t.jar_id = ${sqlLiteral(jarID)} AND t.type = 'expense' AND t.included_in_reports = true AND COALESCE(c.system_key, '') <> 'expense_transfer_out' GROUP BY 1 ORDER BY 1`);
 
     const emptyDecA = await apiA(`/jars?month=${december}`);
     assert.equal(emptyDecA.status, 200, "owner A can read the empty December month");
@@ -603,9 +631,12 @@ test("real-API jars acceptance: form create, one monthly PUT edit, January copy 
 
     const assertNoOverflow = async (label, width) => {
       const metrics = await layout();
-      assert.equal(metrics.clientWidth, width, `${label}: the route lays out at a ${width} px client width`);
-      assert.ok(metrics.scrollWidth <= width, `${label}: document scrollWidth ${metrics.scrollWidth} must fit ${width}px`);
-      assert.ok(metrics.bodyScrollWidth <= width, `${label}: body scrollWidth ${metrics.bodyScrollWidth} must fit ${width}px`);
+      // A taller page can show a desktop vertical scrollbar, which reduces
+      // clientWidth by its width without introducing horizontal overflow.
+      const verticalScrollbarInset = width >= 1440 ? 20 : 0;
+      assert.ok(metrics.clientWidth <= width && metrics.clientWidth >= width - verticalScrollbarInset, `${label}: the route lays out inside a ${width} px viewport (clientWidth ${metrics.clientWidth})`);
+      assert.ok(metrics.scrollWidth <= metrics.clientWidth, `${label}: document scrollWidth ${metrics.scrollWidth} must fit clientWidth ${metrics.clientWidth}px`);
+      assert.ok(metrics.bodyScrollWidth <= metrics.clientWidth, `${label}: body scrollWidth ${metrics.bodyScrollWidth} must fit clientWidth ${metrics.clientWidth}px`);
     };
 
     const browserApiRequests = () => networkRequests.filter((request) => request.url.startsWith(`${webOrigin}/api/`));
@@ -917,6 +948,181 @@ test("real-API jars acceptance: form create, one monthly PUT edit, January copy 
     assert.equal((await jarRows(ownerA.id)).length, 1);
 
     // ------------------------------------------------------------------
+    // Phase 6b — seed three supported-API transactions AFTER the monthly
+    // configuration assertions: a 30,000 VND December expense linked to the
+    // stable jar, a 200,000 VND January income that drives the 25% allocation,
+    // and a 50,000 VND January expense linked to the same stable jar.
+    // ------------------------------------------------------------------
+    const walletResponse = await apiA("/wallets", {
+      method: "POST",
+      body: { name: `Ví cộng dồn ${suffix}`, type: "basic", opening_balance: 0, is_in_total: true },
+    });
+    assert.equal(walletResponse.status, 201, `the synthetic cumulative wallet creation failed with HTTP ${walletResponse.status}: ${walletResponse.text}`);
+    const cumulativeWallet = walletResponse.json.data;
+    assert.match(cumulativeWallet.id, UUID_RE, "the synthetic cumulative wallet has a UUID");
+
+    const expenseCategoryResponse = await apiA("/categories", {
+      method: "POST",
+      body: { name: `Chi cộng dồn ${suffix}`, kind: "expense", wallet_ids: [cumulativeWallet.id], icon_key: "coffee" },
+    });
+    assert.equal(expenseCategoryResponse.status, 201, `the synthetic expense category creation failed with HTTP ${expenseCategoryResponse.status}: ${expenseCategoryResponse.text}`);
+    const cumulativeExpenseCategory = expenseCategoryResponse.json.data;
+
+    const incomeCategoryResponse = await apiA("/categories", {
+      method: "POST",
+      body: { name: `Thu cộng dồn ${suffix}`, kind: "income", wallet_ids: [cumulativeWallet.id], icon_key: "briefcase" },
+    });
+    assert.equal(incomeCategoryResponse.status, 201, `the synthetic income category creation failed with HTTP ${incomeCategoryResponse.status}: ${incomeCategoryResponse.text}`);
+    const cumulativeIncomeCategory = incomeCategoryResponse.json.data;
+
+    const createCumulativeTransaction = async (body, label) => {
+      const response = await apiA("/transactions", { method: "POST", body });
+      assert.equal(response.status, 201, `${label} creation failed with HTTP ${response.status}: ${response.text}`);
+      return response.json.data;
+    };
+    await createCumulativeTransaction({
+      wallet_id: cumulativeWallet.id,
+      category_id: cumulativeExpenseCategory.id,
+      jar_id: stableJarID,
+      type: "expense",
+      amount: decemberExpenseAmount,
+      occurred_at: decemberExpenseInstant,
+      note: `jars-cumulative-december-${suffix}`,
+      included_in_reports: true,
+    }, "the December linked expense");
+    await createCumulativeTransaction({
+      wallet_id: cumulativeWallet.id,
+      category_id: cumulativeIncomeCategory.id,
+      type: "income",
+      amount: januaryIncomeAmount,
+      occurred_at: januaryIncomeInstant,
+      note: `jars-cumulative-january-income-${suffix}`,
+      included_in_reports: true,
+    }, "the January income");
+    await createCumulativeTransaction({
+      wallet_id: cumulativeWallet.id,
+      category_id: cumulativeExpenseCategory.id,
+      jar_id: stableJarID,
+      type: "expense",
+      amount: januaryExpenseAmount,
+      occurred_at: januaryExpenseInstant,
+      note: `jars-cumulative-january-${suffix}`,
+      included_in_reports: true,
+    }, "the January linked expense");
+
+    assert.deepEqual(await transactionRows(ownerA.id), [
+      [stableJarID, "expense", String(decemberExpenseAmount), "true", december],
+      ["", "income", String(januaryIncomeAmount), "true", january],
+      [stableJarID, "expense", String(januaryExpenseAmount), "true", january],
+    ], "SQL confirms the three supported-API transactions and their account-local months");
+    assert.deepEqual(
+      await jarSpendByMonth(ownerA.id, stableJarID),
+      [[december, String(decemberExpenseAmount)], [january, String(januaryExpenseAmount)]],
+      "SQL confirms the jar-linked spend per account-local month",
+    );
+    assert.equal(await jarCount(ownerA.id), 1, "the seeded transactions added no stable jar");
+
+    // ------------------------------------------------------------------
+    // Phase 6c — 375 px cumulative history through the real
+    // "Chọn hũ xem cộng dồn" selector: to 2027-01 the API-derived totals are
+    // 80,000 VND spend and 200,000 VND allocation with the December/January
+    // breakdown and no-carryover copy.
+    // ------------------------------------------------------------------
+    marker = networkRequests.length;
+    await navigate(`/jars?month=${january}`);
+    await waitForBody(jarName);
+    await waitFor(async () => !(await hasText("Đang tải hũ tháng này...")), "the seeded January jar month to finish loading", 20_000);
+    await waitFor(async () => !(await hasText("Đang tải báo cáo cộng dồn...")), "the January cumulative report to finish loading", 30_000);
+    await waitForBody("2026-12 – 2027-01. Không cộng dồn số dư.");
+    assert.equal(await getField("Chọn hũ xem cộng dồn"), stableJarID, "the cumulative selector is bound to the stable jar identity");
+    assert.equal(await setField("Chọn hũ xem cộng dồn", stableJarID), stableJarID, "the real cumulative selector accepts the stable jar");
+    assert.equal(await monthSelectValue(), january, "the seeded January deep link keeps the month selector");
+    await assertNoOverflow("375 px January cumulative history", 375);
+    const januaryCumulativeReads = networkRequests.slice(marker).filter((request) => request.method === "GET" && pathnameOf(request.url) === `/api/v1/jars/${stableJarID}/report` && new URL(request.url, webOrigin).searchParams.get("to") === january);
+    assert.ok(januaryCumulativeReads.length >= 1, "the cumulative selector issued a real January report GET");
+    assert.equal(januaryCumulativeReads[0].headers.authorization, `Bearer ${tokenA}`, "the January cumulative report GET uses owner A's Bearer");
+    assertBearerWindow(networkRequests.slice(marker), tokenA, "owner A seeded January cumulative history");
+
+    let cumulativeText = await evaluate(`window.__h.sectionText("Cộng dồn")`);
+    let cumulativeLines = cumulativeText.split("\n").map((line) => line.trim()).filter(Boolean);
+    assert.ok(cumulativeText.includes("2026-12 – 2027-01. Không cộng dồn số dư."), "the January cumulative card paints the API's inclusive range and no-carryover copy");
+    assert.ok(cumulativeLines.includes(formatVND(cumulativeThroughJanuarySpent)), "the January cumulative card paints the API's 80,000 VND total spend");
+    assert.ok(cumulativeLines.includes(formatVND(cumulativeThroughJanuaryAllocated)), "the January cumulative card paints the API's 200,000 VND total allocation");
+    assert.ok(cumulativeLines.includes(formatVND(decemberExpenseAmount)), "the January cumulative breakdown paints December's 30,000 VND spend");
+    assert.ok(cumulativeLines.includes(formatVND(januaryExpenseAmount)), "the January cumulative breakdown paints January's 50,000 VND spend");
+
+    const januaryCumulative = await apiA(`/jars/${stableJarID}/report?to=${january}`);
+    assert.equal(januaryCumulative.status, 200, "owner A can read the real January cumulative report");
+    const januaryCumulativeData = januaryCumulative.json.data;
+    assert.equal(januaryCumulativeData.jar_id, stableJarID, "the January cumulative report keeps the stable jar identity");
+    assert.equal(januaryCumulativeData.name, jarName);
+    assert.equal(januaryCumulativeData.from_month, december, "the January cumulative report starts at the first configured month");
+    assert.equal(januaryCumulativeData.to_month, january);
+    assert.equal(januaryCumulativeData.total_spent, cumulativeThroughJanuarySpent, "the API cumulative spend is 80,000 VND");
+    assert.equal(januaryCumulativeData.total_allocated, cumulativeThroughJanuaryAllocated, "the API cumulative allocation is 200,000 VND (December fixed 150,000 + January 25% of 200,000)");
+    assert.equal(januaryCumulativeData.allocation_months, 2, "both cumulative months carry an allocation");
+    assert.equal(januaryCumulativeData.months_in_range, 2, "the inclusive range spans December and January");
+    assert.equal(januaryCumulativeData.allocation_variance, cumulativeThroughJanuaryVariance, "the API cumulative variance is 120,000 VND");
+    assert.deepEqual(januaryCumulativeData.months, [
+      { month: december, name: jarName, spent: decemberExpenseAmount, calculated_allocation: editedAllocation, allocation_covered: true },
+      { month: january, name: jarName, spent: januaryExpenseAmount, calculated_allocation: januaryCalculatedAllocation, allocation_covered: true },
+    ], "the January cumulative API returns the exact December/January breakdown");
+
+    // ------------------------------------------------------------------
+    // Phase 6d — switch to December through the real month selector: the
+    // cumulative to-month becomes 2026-12 and the January amounts disappear.
+    // ------------------------------------------------------------------
+    const decemberCumulativeResponseMarker = networkResponses.length;
+    marker = networkRequests.length;
+    assert.equal(await setField("Chọn tháng cho hũ", december), december, "the real month selector switches the cumulative view to 2026-12");
+    await waitFor(async () => (await pathValue()) === `/jars?month=${december}`, `the December route after the cumulative switch`, 20_000);
+    await waitForJarMonthResponse(december, decemberCumulativeResponseMarker);
+    await waitFor(async () => !(await hasText("Đang tải hũ tháng này...")), "the December jar month to finish loading", 20_000);
+    await waitFor(async () => !(await hasText("Đang tải báo cáo cộng dồn...")), "the December cumulative report to finish loading", 30_000);
+    await waitForBody("2026-12 – 2026-12. Không cộng dồn số dư.");
+    assert.equal(await monthSelectValue(), december, "the month selector holds 2026-12 for the cumulative proof");
+    assert.equal(await getField("Chọn hũ xem cộng dồn"), stableJarID, "the December cumulative selector keeps the stable jar identity");
+    await assertNoOverflow("375 px December cumulative history", 375);
+    const decemberCumulativeReads = networkRequests.slice(marker).filter((request) => request.method === "GET" && pathnameOf(request.url) === `/api/v1/jars/${stableJarID}/report` && new URL(request.url, webOrigin).searchParams.get("to") === december);
+    assert.ok(decemberCumulativeReads.length >= 1, "switching to December issued a real December report GET");
+    assertBearerWindow(networkRequests.slice(marker), tokenA, "owner A seeded December cumulative history");
+
+    cumulativeText = await evaluate(`window.__h.sectionText("Cộng dồn")`);
+    cumulativeLines = cumulativeText.split("\n").map((line) => line.trim()).filter(Boolean);
+    assert.ok(cumulativeText.includes("2026-12 – 2026-12. Không cộng dồn số dư."), "the December cumulative card stops at December");
+    assert.ok(cumulativeLines.includes(formatVND(decemberExpenseAmount)), "the December cumulative card paints December's 30,000 VND spend");
+    assert.ok(cumulativeLines.includes(formatVND(editedAllocation)), "the December cumulative card paints December's 150,000 VND allocation");
+    assert.equal(cumulativeText.includes(january), false, "the December cumulative card has no January month key");
+    assert.equal(cumulativeText.includes(monthLabel(january)), false, "the December cumulative breakdown has no January row");
+    assert.equal(cumulativeLines.includes(formatVND(januaryExpenseAmount)), false, "the December cumulative breakdown has no January 50,000 VND row");
+    assert.equal(cumulativeLines.includes(formatVND(januaryIncomeAmount)), false, "the December cumulative card has no January income amount");
+
+    const decemberCumulative = await apiA(`/jars/${stableJarID}/report?to=${december}`);
+    assert.equal(decemberCumulative.status, 200, "owner A can read the real December cumulative report");
+    assert.deepEqual(
+      {
+        from: decemberCumulative.json.data.from_month,
+        to: decemberCumulative.json.data.to_month,
+        spent: decemberCumulative.json.data.total_spent,
+        allocated: decemberCumulative.json.data.total_allocated,
+        allocationMonths: decemberCumulative.json.data.allocation_months,
+        monthsInRange: decemberCumulative.json.data.months_in_range,
+        variance: decemberCumulative.json.data.allocation_variance,
+      },
+      { from: december, to: december, spent: decemberExpenseAmount, allocated: editedAllocation, allocationMonths: 1, monthsInRange: 1, variance: editedAllocation - decemberExpenseAmount },
+      "the December cumulative API stops at December with no January amounts",
+    );
+    assert.deepEqual(decemberCumulative.json.data.months, [
+      { month: december, name: jarName, spent: decemberExpenseAmount, calculated_allocation: editedAllocation, allocation_covered: true },
+    ], "the December cumulative API returns only the December breakdown row");
+    assert.deepEqual(
+      await jarSpendByMonth(ownerA.id, stableJarID),
+      [[december, String(decemberExpenseAmount)], [january, String(januaryExpenseAmount)]],
+      "SQL confirms both seeded ledger months remain factual while the report stops at December",
+    );
+    assert.equal(await jarCount(ownerA.id), 1, "the cumulative proof never duplicated the stable jar");
+
+    // ------------------------------------------------------------------
     // Phase 7 — 1440 px: both month views and "Sửa tháng này" reachability
     // without horizontal overflow.
     // ------------------------------------------------------------------
@@ -939,6 +1145,12 @@ test("real-API jars acceptance: form create, one monthly PUT edit, January copy 
       await openEditSheet(expectedMode, expectedValue);
       await closeEditSheet();
       assert.equal(networkRequests.slice(marker).filter((request) => request.method === "PUT").length, 0, `the 1440 px ${label} action check issued no monthly write`);
+      await waitFor(async () => !(await hasText("Đang tải báo cáo cộng dồn...")), `the 1440 px ${label} cumulative report to finish loading`, 30_000);
+      assert.equal(await getField("Chọn hũ xem cộng dồn"), stableJarID, `the 1440 px ${label} cumulative selector keeps the stable jar identity`);
+      const cumulativeLines1440 = (await evaluate(`window.__h.sectionText("Cộng dồn")`)).split("\n").map((line) => line.trim()).filter(Boolean);
+      const expectedCumulativeSpent = month === january ? cumulativeThroughJanuarySpent : decemberExpenseAmount;
+      assert.ok(cumulativeLines1440.includes(`2026-12 – ${month}. Không cộng dồn số dư.`), `the 1440 px ${label} cumulative card paints the inclusive API range`);
+      assert.ok(cumulativeLines1440.includes(formatVND(expectedCumulativeSpent)), `the 1440 px ${label} cumulative card paints the API total spend`);
       assertBearerWindow(networkRequests.slice(marker), tokenA, `owner A 1440 px ${label} jar month`);
     }
 
@@ -1046,7 +1258,7 @@ test("real-API jars acceptance: form create, one monthly PUT edit, January copy 
       assert.equal(finalStoredSession.includes(secret), false, "the B browser session does not keep owner A's password or access token");
     }
 
-    console.log("PASS: real-API jars acceptance — owner A created a fixed jar through the real sheet (one POST) at 375 px, edited December to 150,000 VND (one PUT for 2026-12), reloaded, changed to 2027-01 through the real month selector where the server copied December's 150,000 VND, edited only January to 25% (one PUT for 2027-01) without mutating December, reloaded both deep links with API/read-only-SQL readback, checked both month views and action reachability at 1440 px with no overflow, and proved owner-B fresh-session no-read/no-write isolation with Bearer separation; no token/password in URLs, console or captured API output.");
+    console.log("PASS: real-API jars acceptance — owner A created a fixed jar through the real sheet (one POST) at 375 px, edited December to 150,000 VND (one PUT for 2026-12), reloaded, changed to 2027-01 through the real month selector where the server copied December's 150,000 VND, edited only January to 25% (one PUT for 2027-01) without mutating December, reloaded both deep links with API/read-only-SQL readback, then seeded a 30,000 VND December linked expense, a 200,000 VND January income and a 50,000 VND January linked expense through supported APIs and proved the real cumulative selector/report to January (80,000 VND spend, 200,000 VND allocation, December/January breakdown, no-carryover copy) and to December (30,000 VND with no January amounts) with API/read-only-SQL agreement; checked both month views, the cumulative card and action reachability at 1440 px with no overflow, and proved owner-B fresh-session no-read/no-write isolation with Bearer separation; no token/password in URLs, console or captured API output.");
 
   } finally {
     try { socket?.close(); } catch { /* already closed */ }

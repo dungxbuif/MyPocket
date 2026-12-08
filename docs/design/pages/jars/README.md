@@ -129,9 +129,21 @@ readback confirm both month rows; both deep links reload; the whole run has one
 jar POST, two monthly PUTs and no DELETE; both 1440 px views and the action are
 reachable without horizontal overflow. Owner B is a fresh browser session (not
 a same-instance handoff): B sees no A jar/stable ID and B's report and
-cross-owner month PUTs return real 404s. `check:design`, `test:design`,
-`typecheck`, `build` and `git diff --check` pass. Remove-from-month, manual/AI
-transaction assignment, cumulative-history UI, same-instance owner handoff and
+cross-owner month PUTs return real 404s. After the monthly assertions the same
+disposable run seeds a 30,000 VND December linked expense, a 200,000 VND January
+income and a 50,000 VND January linked expense only through supported APIs;
+read-only SQL confirms the rows and account-local months. The real
+`Chọn hũ xem cộng dồn` control requests
+`GET /api/v1/jars/{id}/report?to=2027-01` with A's Bearer and paints 80,000 VND
+cumulative spend, 200,000 VND cumulative allocation (December fixed 150,000 +
+January 25% of 200,000), the December/January breakdown and the no-carryover
+copy; the API returns the exact totals/breakdown and variance 120,000.
+Switching to `2026-12` through the real month selector requests `to=2026-12`,
+paints 30,000 VND and omits all January amounts, while both deep links reload
+with the stable identity. The cumulative card and `Sửa tháng này` remain
+reachable at 1440 px without horizontal overflow. `check:design`,
+`test:design`, `typecheck`, `build` and `git diff --check` pass. Remove-from-
+month, AI transaction assignment, same-instance owner handoff and
 authenticated deployed-host UAT remain open.
 
 ## Organization reference composition — 2026-10-26
