@@ -33,6 +33,7 @@
     "test:portfolio-trade-history": "node --test scripts/portfolio-trade-history.test.mjs",
     "test:portfolio-correction-service": "node --test scripts/portfolio-correction-service.test.mjs",
     "test:portfolio-correction-ui": "node --test scripts/portfolio-correction-ui.test.mjs",
+    "test:portfolio-correction-real-api": "node --test scripts/portfolio-correction-real-api.test.mjs",
     "test:ai-history": "node --test scripts/ai-advisor-history.test.ts",
     "test:ai-advisor": "npm run test:ai-history && node scripts/ai-advisor-markdown.test.mjs",
     "test:wallet-scope": "node scripts/wallet-scope-navigation.test.mjs",

@@ -18,7 +18,10 @@ shared_fields: [status]
 - Added typed Portfolio trade-correction preview and commit calls, forwarding
   the caller's stable idempotency key. History rows now open replace/void
   editors with reviewed before/after state, frozen retry identity and owner
-  isolation. Chromium acceptance passes 8/8; real API acceptance remains open.
+  isolation. Chromium acceptance passes 8/8 in macOS and root Linux Docker;
+  disposable real API/PostgreSQL acceptance passes 1/1 for preview, replace,
+  void, exact-key replay and zero wallet ledger side effects. Deployed-host
+  acceptance remains open.
 - Bound Portfolio loads, form state and write callbacks to the authenticated
   owner. A delayed old-owner response and a new-owner 401 cannot reveal the
   previous owner's assets; Chromium owner-switch acceptance passes 7/7. Added
