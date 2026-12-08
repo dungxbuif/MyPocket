@@ -106,7 +106,7 @@ export function WalletManagementPanel({ onChanged, refreshKey = 0 }: { onChanged
         {choosingType ? <WalletTypePicker value={form.type} onSelect={(type) => { setForm({ ...form, type }); setChoosingType(false); }} /> : <div className="space-y-3">{error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}<WalletCreateForm state={form} onChange={setForm} saving={saving} onSelectType={() => setChoosingType(true)} onSubmit={() => void save()} /></div>}
       </BaseBottomSheet> : null}
       {loading ? <StatusMessage>{COPY.loading}</StatusMessage> : null}
-      {!loading ? <WalletSelectionList wallets={wallets} selectedID={selectedID} editing={editingList} onAdd={() => { setEditingID(null); setError(""); setForm(EMPTY_WALLET_FORM); }} onSelect={(id) => { if (editingList && id) { const wallet = wallets.find(item => item.id === id); if (wallet) { setError(""); setEditingID(id); setForm(toForm(wallet)); } } else { setSelectedID(id); void navigate({ to: "/transactions", search: transactionsSearch(id) }); } }} /> : null}
+      {!loading ? <WalletSelectionList wallets={wallets} selectedID={selectedID} editing={editingList} onDetail={(id) => { void navigate({ to: "/account/wallets/$walletId", params: { walletId: id } }); }} onAdd={() => { setEditingID(null); setError(""); setForm(EMPTY_WALLET_FORM); }} onSelect={(id) => { if (editingList && id) { const wallet = wallets.find(item => item.id === id); if (wallet) { setError(""); setEditingID(id); setForm(toForm(wallet)); } } else { setSelectedID(id); void navigate({ to: "/transactions", search: transactionsSearch(id) }); } }} /> : null}
     </section>
   );
 }

@@ -28,8 +28,12 @@ Notifications now has a disposable Go API/PostgreSQL/Redis/Chromium acceptance
 run (1/1) at 375 px. It proves real list/mark-read, persisted state, a real
 404 rollback, timezone dates and two-owner isolation. The goal-wallet
 notification preference was inspected only; delivery and deployed-host UAT
-remain open. Next web implementation slice: the missing dedicated wallet
-detail route and action from the wallet list.
+remain open. The web wallet list now has a separate detail action and an
+owner-scoped `/account/wallets/$walletId` route for basic/goal/credit wallets;
+the main row still opens the scoped ledger. Fixture Chromium and navigation
+checks pass 13/13 at 375 px and desktop, including deep link, owner change,
+401 and edit refresh. Disposable real-API and deployed-host wallet UAT remain
+open.
 
 The root React app is being restored for `money.dungxbuif.com` with the mobile
 workflow inventory in [the web parity matrix](work/tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md).

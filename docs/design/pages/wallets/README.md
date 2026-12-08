@@ -109,6 +109,17 @@ existing scoped-ledger navigation stays intact. Acceptance needs real-browser
 create → detail → scoped ledger → edit/activate, 375 px and desktop layout,
 deep-link reload, owner switch/401 and deployed-host UAT.
 
+Implemented locally: the wallet list now has an accessible trailing `Chi tiết`
+button per wallet. The main row still opens the scoped transaction ledger.
+`/account/wallets/$walletId` resolves the wallet from the authenticated
+owner's list, reuses `WalletDetailPanel` for basic/goal and
+`CreditWalletPanel` for credit, and returns to `/account/wallets`. Missing,
+foreign and 401 targets show an unavailable/error state. Owner-scoped
+generation guards prevent prior-account reads or late mutation callbacks from
+painting or refreshing the new account. Browser fixture checks pass 13/13 for
+mobile/desktop layout, deep links, reload, edit refresh and owner switching;
+disposable real-API and deployed-host UAT remain open.
+
 Task 4 verification plan: run the focused Wallets, Categories/Recurring, and
 Jars/Months reference tests; the native base/project guards; and a Release
 simulator build. Categories, jars, recurring, and credit implementation remains

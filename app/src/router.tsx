@@ -58,6 +58,7 @@ const groupsRoute = createRoute({ getParentRoute: () => rootRoute, path: "accoun
 const groupNewRoute = createRoute({ getParentRoute: () => rootRoute, path: "account/groups/new" });
 const groupEditRoute = createRoute({ getParentRoute: () => rootRoute, path: "account/groups/$categoryId/edit" });
 const walletsRoute = createRoute({ getParentRoute: () => rootRoute, path: "account/wallets" });
+const walletDetailRoute = createRoute({ getParentRoute: () => rootRoute, path: "account/wallets/$walletId" });
 const feedbackRoute = createRoute({ getParentRoute: () => rootRoute, path: "account/feedback" });
 const recurringRoute = createRoute({ getParentRoute: () => rootRoute, path: "account/recurring" });
 const obligationsRoute = createRoute({ getParentRoute: () => rootRoute, path: "account/obligations" });
@@ -86,6 +87,7 @@ const routeTree = rootRoute.addChildren([
   groupNewRoute,
   groupEditRoute,
   walletsRoute,
+  walletDetailRoute,
   feedbackRoute,
   recurringRoute,
   obligationsRoute,

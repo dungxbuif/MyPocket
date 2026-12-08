@@ -12,6 +12,10 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added a separate `Chi tiết` action to each web wallet row and an
+  owner-scoped `/account/wallets/$walletId` route for basic, goal and credit
+  detail. The main row still opens the scoped ledger. Local browser checks pass
+  13/13; disposable real-API and deployed-host UAT remain open.
 - Added disposable real-API Chromium Notifications acceptance for inbox order,
   local-midnight dates, read-state persistence, real 404 rollback and two-owner
   isolation at 375 px (1/1). Controlled rows are seeded only in a disposable

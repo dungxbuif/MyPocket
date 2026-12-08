@@ -33,8 +33,11 @@ release. Public `/` still returns 404 until the ops rollout and route cutover.
 Notifications now passes disposable real-API/Chromium acceptance at 375 px:
 two-owner list and mark-read isolation, persisted read state, account-timezone
 dates and real 404 rollback. Goal preference delivery and deployed-host UAT
-remain open. The next implementation slice is the missing web wallet detail
-action and `/account/wallets/$walletId` route.
+remain open. The web wallet detail action and `/account/wallets/$walletId`
+route are now implemented locally with 13/13 fixture navigation/Chromium
+checks for basic, goal and credit wallets, edit refresh, owner isolation, deep
+link and responsive layout. The next proof is a disposable real-API wallet
+lifecycle, followed by deployed-host UAT.
 Bank Imports now passes a disposable real-API/Chromium acceptance run at 375 px:
 shortcut-seeded review, lost committed response and identical-key retry with
 one SQL ledger row, reject with none, mapping mask/delete and two-owner scope.
