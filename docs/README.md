@@ -10,6 +10,11 @@ shared_fields: [status, links]
 
 # MyPocket Docs Guide
 
+Web: [hướng dẫn MyPocket trên trình duyệt](guides/web.md) gồm điều hướng,
+trạng thái khi mất mạng và bảng route/API cho AI agent. Host root và API đã
+được xác minh ở release `prod-0.0.11`; UAT có đăng nhập cho toàn bộ parity vẫn
+đang mở.
+
 Proposed Finance Assistant reliability upgrade:
 [Vietnamese specification](superpowers/specs/2026-10-20-advisor-reliability-design.md)
 and [technical implementation plan](superpowers/plans/2026-10-20-advisor-reliability.md).
@@ -40,7 +45,13 @@ Machine-readable API contracts are checked in at [`backend/docs/swagger.json`](.
 
 This is the documentation entry point for MyPocket. Start with [requirements/SPEC.md](requirements/SPEC.md), [requirements/BUSINESS_RULES.md](requirements/BUSINESS_RULES.md), and [requirements/REPORTS.md](requirements/REPORTS.md) for the product under review.
 
-Product design is currently being reviewed as a whole, with [business tickets grouped into parents and children](work/tickets/README.md). These are draft business scopes and acceptance criteria; no implementation phase has been scheduled. Existing reference designs and framework examples are not the current product contract. Reusable artifact templates remain available for actual implementation work when requested.
+The [web parity plan](superpowers/plans/2026-12-08-mypocket-web-port.md) is
+active after the protected web release; authenticated production UAT and some
+workflow checks remain. [Business tickets grouped into parents and children](work/tickets/README.md)
+include draft scopes as well as implemented work; check each ticket and the
+[validation matrix](work/VALIDATION_MATRIX.md) before treating a proposed
+behavior as shipped. Existing reference designs and framework examples are not
+the current product contract. Reusable artifact templates remain available.
 
 ## Document Format
 
