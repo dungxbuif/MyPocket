@@ -128,7 +128,7 @@ function FinanceAssistantConversation({ ownerID, masked }: { ownerID: string; ma
 
   return <div className="flex min-h-[calc(100vh-8rem)] flex-col gap-3 p-4 pb-24">
     <div className="flex items-start justify-between gap-3">
-      <div><Heading as="h1" size="screen">Finance Assistant</Heading><Text tone="secondary" size="xs">Hỏi đáp trên dữ liệu tài chính thật · đọc và đề xuất có xác nhận</Text></div>
+      <div><Heading as="h2" size="section">Finance Assistant</Heading><Text tone="secondary" size="xs">Hỏi đáp trên dữ liệu tài chính thật · đọc và đề xuất có xác nhận</Text></div>
       {messages.length ? <div className="flex items-center gap-2">{hasOlder ? <BaseButton variant="ghost" size="sm" loading={loadingOlder} onClick={() => void loadOlder()}>Tải tin cũ</BaseButton> : null}<BaseButton variant="ghost" size="sm" onClick={() => void reloadHistory()}>Tải lại lịch sử</BaseButton></div> : null}
     </div>
     {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}

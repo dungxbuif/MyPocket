@@ -76,6 +76,10 @@ checks on the deployed host are still open; this ticket stays `in_review`.
 - Changed user-facing screen: yes — `docs/design/pages/finance-assistant/README.md`
   and `docs/design/pages/budgets/README.md` reconciled; the account row reuses
   `AccountMenuRow` and `PageBackHeader`.
+- Coordinator review kept the Quick Add queue card outside immersive Assistant
+  and changed its conversation heading to `h2`, leaving the shared Back header
+  as the single `h1`. The Chromium suite was red on two `h1` elements, then
+  passed 3/3 after the correction at 375 px and 1440 px.
 - Durable decision changed: no — this implements the existing native authority;
   no ADR is required.
 - `docs/CONTEXT.md` updated: yes.

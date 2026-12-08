@@ -240,6 +240,7 @@ async function assertAssistantImmersive(label) {
   assert.equal(await evaluate("window.__h.headerExists()"), false, `${label}: shell header is not in the DOM`);
   assert.equal(await evaluate("window.__h.feedbackExists()"), false, `${label}: Feedback bubble is not in the DOM`);
   assert.equal(await evaluate("window.__h.installPromptExists()"), false, `${label}: install prompt is not in the DOM`);
+  assert.equal(await evaluate("document.querySelectorAll('h1').length"), 1, `${label}: Assistant has one page-level heading`);
   const back = await evaluate("window.__h.backInfo()");
   assert.ok(back, `${label}: a visible Back action must exist`);
   assert.equal(back.tag, "A", `${label}: Back reuses the shared link/button base`);

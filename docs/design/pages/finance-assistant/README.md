@@ -206,7 +206,10 @@ The `/assistant` route is immersive: it hides the shell header, bottom
 navigation, Feedback bubble and install prompt while active, and renders the
 shared `PageBackHeader` with `backTo="/account"`. Back therefore returns to
 Account on every state, including a loading/error state or a direct deep link;
-browser Back may still follow prior history. The route and conversation
+browser Back may still follow prior history. The shell's Quick Add queue status
+is also kept outside the Assistant view. The back header owns the single
+page-level heading; the conversation heading is a subordinate section heading.
+The route and conversation
 persistence are unchanged. This section supersedes the earlier “Assistant tab /
 four shell items” prose above and in the 2026-10-14/2026-11-01 history.
 

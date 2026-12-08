@@ -352,7 +352,7 @@ export function FinancePrototypePage() {
         immersive={tab === "assistant"}
         showHeader={tab !== "assistant" && location.pathname !== "/jars" && !location.pathname.startsWith("/months/") && !location.pathname.startsWith("/account/groups") && !location.pathname.startsWith("/account/wallets")}
       >
-        <QuickAddQueueStatus snapshot={queueSnapshot} onRetry={() => { void queueLifecycleRef.current?.retryNow(); }} />
+        {tab === "assistant" ? null : <QuickAddQueueStatus snapshot={queueSnapshot} onRetry={() => { void queueLifecycleRef.current?.retryNow(); }} />}
         {location.pathname === "/" ? <OverviewPanel masked={masked} refreshKey={transactionRefresh} /> : null}
         {location.pathname === "/jars" ? <JarManagementPanel masked={masked} refreshKey={transactionRefresh} /> : null}
         {/\/months\/[^/]+$/.test(location.pathname) ? <MonthDetailPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} month={decodeURIComponent(location.pathname.split("/").at(-1) ?? "")} masked={masked} refreshKey={transactionRefresh} /> : null}
