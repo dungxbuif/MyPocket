@@ -6473,8 +6473,12 @@ Not proven: notification delivery on a device, offline save of details, place en
 
 ## Portfolio web owner isolation — 2026-12-08
 
-- `cd app && npm run test:portfolio-owner-switch`: initial real Chromium run RED 4/7 (late owner-A response and new-owner 401 exposed A under B); after binding PortfolioPanel to owner and clearing stale data, coordinator reran GREEN 7/7. Covers prop-only A/B switch, production keyed remount, logout/unmount, 401 refresh failure, empty B and current absence of a per-trade surface. Per-trade history UI and deployed-host UAT remain open.
+- `cd app && npm run test:portfolio-owner-switch`: initial real Chromium run RED 4/7 (late owner-A response and new-owner 401 exposed A under B); after binding PortfolioPanel to owner and clearing stale data, coordinator reran GREEN 7/7. Covers prop-only A/B switch, production keyed remount, logout/unmount, 401 refresh failure, empty B and B-only trade history reads after the later history slice. Trade correction and deployed-host UAT remain open.
 
 ## Portfolio web trade-history acceptance — 2026-12-08
 
 - `cd app && npm run test:portfolio-trade-history`: PASS 5/5 in disposable Chromium against the real React panel and owner-scoped fixture API. Covers chronological buy/sell rows, quantity, VND unit price and fee, account-timezone date changes, create POST once despite rapid clicks, summary/history readback, delayed A history after B switch, B history 401, and A write completion while B write lock is active. `npm run test:portfolio-owner-switch`: PASS 7/7 after replacing the obsolete no-history assertion with B-only history read and Bearer check. The tests do not prove production-host acceptance or trade correction.
+
+## Protected web browser release gate — 2026-12-08
+
+- `test:web:browser` is restricted to the existing protected `prod-<semver>` source-tag rule. It installs Debian Chromium and runs the recurring owner/draft and Portfolio owner/history suites before `build:web:image`. Local YAML parsing verified the rule and `needs` edge; `scripts/mypocket-promotion-contract.test.sh` passed. The same four suites passed 23/23 in a disposable root Linux Docker container with Chromium 156 and 23/23 on macOS. The Linux root launch uses `--no-sandbox` and `--disable-dev-shm-usage`; a root Chromium launch without the flags was observed to fail. Live GitLab tag pipeline and production route remain unverified.

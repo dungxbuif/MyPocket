@@ -12,6 +12,9 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added a protected-tag Chromium gate before web image build. Four recurring
+  and Portfolio owner/browser suites pass 23/23 in root Linux Docker and macOS;
+  the protected GitLab pipeline is still awaiting its first source tag.
 - Bound Portfolio loads, form state and write callbacks to the authenticated
   owner. A delayed old-owner response and a new-owner 401 cannot reveal the
   previous owner's assets; Chromium owner-switch acceptance passes 7/7. Added

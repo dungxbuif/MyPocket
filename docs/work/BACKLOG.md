@@ -33,7 +33,9 @@ release. Public `/` still returns 404 until the ops rollout and route cutover.
 The local arm64 web image serves root, deep links and assets with a disposable
 `mypocket-api` network alias. The three high dependency advisories were cleared
 by a clean lockfile update; `test:web` now gates release on a clean high-severity
-audit. Protected GitLab tag pipeline and production image smoke remain open.
+audit. A new `test:web:browser` job gates web image build on four Chromium
+suites; root-Linux Docker and macOS passed 23/23 locally. Protected GitLab tag
+pipeline and production image smoke remain open.
 Recurring owner isolation, native interval parsing, same-item draft retention
 and run-due pending reset pass real Chromium tests. A disposable real API and
 Chromium run proves edit/pause/resume/run-due exactly once and delete preserving

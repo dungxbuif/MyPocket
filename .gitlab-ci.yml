@@ -87,6 +87,26 @@ test:web:
       scripts/settings-months-navigation.test.mjs
     - npm run build
 
+test:web:browser:
+  stage: test
+  image: node:24-bookworm
+  rules:
+    - *production_ref
+    - when: never
+  variables:
+    CHROME_BIN: /usr/bin/chromium
+  script:
+    - apt-get update
+    - apt-get install -y chromium
+    - chromium --version
+    - cd app
+    - npm ci
+    - >-
+      node --test scripts/portfolio-owner-switch.test.mjs
+      scripts/portfolio-trade-history.test.mjs
+      scripts/recurring-owner-switch.test.mjs
+      scripts/recurring-draft-parity.test.mjs
+
 build:image:
   stage: build
   image: docker:27.5.1-cli
@@ -147,6 +167,7 @@ build:web:image:
     - when: never
   needs:
     - job: test:web
+    - job: test:web:browser
   script:
     - |
       set -eu
