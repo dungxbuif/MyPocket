@@ -54,6 +54,10 @@ worker.
 Independent public checks returned 200 for `/`, `/transactions`, `/account`,
 `/assistant`, both referenced assets, `/api/v1/health` with `status=ok`, the
 Swagger UI and its live `doc.json`, which includes the daily reminder route.
+The manifest and service worker returned 200; real Chromium at 375 px retained
+the login shell after an offline reload with an active service-worker
+controller, no horizontal overflow and no console errors. This is app-shell
+proof only; authenticated offline financial behavior remains unverified.
 The declared `money-web` router serves the canonical
 `money.dungxbuif.com` host; `money-web.dungxbuif.com` is not a declared host.
 Authenticated deployed-host UAT is still pending. Human release approval is
