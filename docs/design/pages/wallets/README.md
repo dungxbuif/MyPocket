@@ -105,9 +105,10 @@ for credit without introducing a second financial write path. The route must
 load the wallet from the authenticated owner's list, show a useful unavailable
 state for a missing or foreign ID, and clear previous-owner content before a
 new owner's read resolves. Back returns to `/account/wallets`; the row's
-existing scoped-ledger navigation stays intact. Acceptance needs real-browser
-create → detail → scoped ledger → edit/activate, 375 px and desktop layout,
-deep-link reload, owner switch/401 and deployed-host UAT.
+existing scoped-ledger navigation stays intact. Local acceptance now covers
+real-browser create → detail → scoped ledger → edit/activate, 375 px and
+desktop layout, deep-link reload and owner isolation; deployed-host UAT remains
+open.
 
 Implemented locally: the wallet list now has an accessible trailing `Chi tiết`
 button per wallet. The main row still opens the scoped transaction ledger.
@@ -121,7 +122,14 @@ mobile/desktop layout, deep links, reload, edit refresh and owner switching;
 disposable real-API acceptance now passes 1/1 for API-created basic/goal/credit
 wallets, distinct detail and scoped-ledger actions, one real edit with SQL
 readback, deep-link reload, two-owner isolation, real 401 and 375 px/desktop
-layout. Full create/activate UI lifecycle and deployed-host UAT remain open.
+layout. A second disposable lifecycle acceptance (`npm run
+test:wallet-lifecycle-real-api`) passes 1/1 twice starting from zero wallets:
+it creates basic/goal/credit through the real create sheet, proves the invalid
+goal draft cannot POST, verifies API/SQL metadata, includes a previously
+excluded goal in the aggregate through the edit sheet with one PATCH, keeps
+a non-empty wallet and its ledger row through a real 409 delete conflict, and
+reloads the list/detail/scoped-ledger routes with owner-B no-read isolation at
+375 px and desktop. Deployed-host UAT remains open.
 The wallet management list now keys and fences state by authenticated owner:
 the first transition frame hides prior-owner rows/actions, late reads cannot
 repaint the new owner and late writes cannot trigger a new-owner refresh.
