@@ -23,6 +23,42 @@ The editor keeps its draft on 409 and clears it on owner switch. Chromium
 dates in the account timezone. A disposable real API acceptance and deployed
 host UAT remain open.
 
+## Web asset metadata parity — 2026-12-08
+
+The web panel now matches the native `Sửa tên và mã` overflow action and the
+unused-asset delete contract in `SecondaryFeatureViews.swift`:
+
+- `app/src/services/portfolio.ts` types and sends the owner-authenticated
+  `PATCH /api/v1/portfolio/assets/{id}` metadata body (`symbol`, `name`) and the
+  bodyless `DELETE /api/v1/portfolio/assets/{id}` call described by
+  `portfolio_handler.go`. Both read `getStoredToken()` at call time; PATCH
+  returns the updated asset and DELETE accepts the empty 204 response.
+- Each asset card exposes `Sửa tên và mã`, which opens the shared
+  `BaseBottomSheet` form with the current symbol/name prefilled. Empty values
+  and values over the server's 32/160 character limits are rejected before any
+  request; the draft stays editable and the editor shows the validation or a
+  409 duplicate-symbol message. Only a server-confirmed PATCH closes the editor
+  and reloads the owner-scoped summary plus trade history; there is no
+  optimistic rename.
+- `Xóa tài sản` is rendered only after that asset's owner-scoped `/trades` read
+  succeeded with zero rows, so traded assets (and assets whose history failed
+  or is still loading) never show a destructive action. Confirmation is an
+  explicit shared `BaseModal`; the card stays painted while DELETE is pending
+  and is removed only by the reloaded summary after a 204. A 409 keeps the card
+  and history, shows the trade-history refusal, and reloads so the delete action
+  reconciles away instead of hiding history.
+- A prop-only or keyed owner switch, logout or panel unmount clears the rename
+  draft, delete confirmation and their errors, invalidates pending PATCH/DELETE
+  callbacks, and prevents a late response from painting or reloading for the
+  previous owner. Busy state blocks repeat submission and dismissal while a
+  metadata write is in flight.
+- Focused proofs: `npm run test:portfolio-asset-metadata-service` covers the
+  typed PATCH/DELETE contract, token rotation, id encoding, 204 and 409
+  propagation; `npm run test:portfolio-asset-metadata-ui` drives the real panel
+  in disposable Chromium at 375px through delete success, rename success,
+  duplicate 409, delete 409 and pending-edit/pending-delete owner switches.
+  Deployed-host UAT remains open.
+
 ## Native list/detail redesign — 2026-11-26
 
 Supersedes the card layout described below where they differ.

@@ -83,6 +83,7 @@ test:web:
       scripts/owner-scope-storage.test.mjs
       scripts/insider-auth.test.mjs scripts/portfolio-auth.test.mjs
       scripts/portfolio-correction-service.test.mjs
+      scripts/portfolio-asset-metadata-service.test.mjs
       scripts/account-credit-notifications-navigation.test.mjs
       scripts/account-budgets-navigation.test.mjs
       scripts/settings-months-navigation.test.mjs
@@ -106,6 +107,7 @@ test:web:browser:
       node --test --test-concurrency=1 scripts/portfolio-owner-switch.test.mjs
       scripts/portfolio-trade-history.test.mjs
       scripts/portfolio-correction-ui.test.mjs
+      scripts/portfolio-asset-metadata-ui.test.mjs
       scripts/recurring-owner-switch.test.mjs
       scripts/recurring-draft-parity.test.mjs
 

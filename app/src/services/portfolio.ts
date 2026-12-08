@@ -46,6 +46,12 @@ export type PortfolioSummary = {
   total_unrealized_pnl?: number;
 };
 
+/** Metadata PATCH only changes identity fields; trades and history stay append-only. */
+export type PortfolioAssetUpdate = {
+  symbol?: string;
+  name?: string;
+};
+
 export type PortfolioTradeCorrectionReplacement = {
   side: "buy" | "sell";
   quantity: string;
@@ -76,6 +82,10 @@ export const fetchPortfolioSummary = () => apiRequest<PortfolioSummary>("/api/v1
 export const fetchPortfolioAssets = () => apiRequest<PortfolioAsset[]>("/api/v1/portfolio/assets", {}, getStoredToken());
 export const createPortfolioAsset = (input: { symbol: string; name: string }) => apiRequest<PortfolioAsset>("/api/v1/portfolio/assets", { method: "POST", body: JSON.stringify(input) }, getStoredToken());
 export const updatePortfolioPrice = (assetID: string, latestPrice: number | null) => apiRequest<PortfolioAsset>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}/price`, { method: "PATCH", body: JSON.stringify({ latest_price: latestPrice }) }, getStoredToken());
+/** Renames an asset in place. The server keeps the same id, version history and trades. */
+export const updatePortfolioAsset = (assetID: string, input: PortfolioAssetUpdate) => apiRequest<PortfolioAsset>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}`, { method: "PATCH", body: JSON.stringify(input) }, getStoredToken());
+/** Deletes an unused asset. The API answers 409 once any trade exists and keeps that history. */
+export const deletePortfolioAsset = (assetID: string) => apiRequest<null>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}`, { method: "DELETE" }, getStoredToken());
 export const createPortfolioTrade = (assetID: string, input: { side: "buy" | "sell"; quantity: string; unit_price: number; fee: number; occurred_at: string; note?: string }) => apiRequest<PortfolioTrade>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}/trades`, { method: "POST", body: JSON.stringify(input) }, getStoredToken());
 export const fetchPortfolioTrades = (assetID: string) => apiRequest<PortfolioTrade[]>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}/trades`, {}, getStoredToken());
 

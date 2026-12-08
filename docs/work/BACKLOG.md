@@ -33,14 +33,17 @@ release. Public `/` still returns 404 until the ops rollout and route cutover.
 The local arm64 web image serves root, deep links and assets with a disposable
 `mypocket-api` network alias. The three high dependency advisories were cleared
 by a clean lockfile update; `test:web` now gates release on a clean high-severity
-audit. A new `test:web:browser` job gates web image build on five Chromium
-suites; the original four passed 23/23 in root-Linux Docker and macOS and
-Portfolio correction passed 8/8 in each. Protected GitLab tag
+audit. A new `test:web:browser` job gates web image build on six Chromium
+suites; the original four passed 23/23 in root-Linux Docker and macOS,
+Portfolio correction passed 8/8 and metadata edit/delete passed 8/8 in each.
+Protected GitLab tag
 pipeline and production image smoke remain open.
 Portfolio trade corrections pass 8/8 local Chromium UI checks and 1/1
 disposable real Go API/PostgreSQL/Redis/Chromium acceptance for replace/void,
 receipt replay and zero wallet ledger side effects. Remaining Portfolio work
-includes metadata edit/delete, price-source parity, 375 px and public-host UAT.
+includes real-API metadata edit/delete acceptance, unit/price-source parity,
+wallet settlement and public-host UAT. Metadata service/browser tests now pass
+6/6 and 8/8, including UTF-8 byte limits, 375 px and root Linux Docker.
 Recurring owner isolation, native interval parsing, same-item draft retention
 and run-due pending reset pass real Chromium tests. A disposable real API and
 Chromium run proves edit/pause/resume/run-due exactly once and delete preserving

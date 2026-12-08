@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BaseButton } from "../atoms/BaseButton";
+import { BaseModal } from "../atoms/BaseModal";
 import { BaseSelect, BaseTextArea, BaseTextInput, FormField } from "../atoms/FormField";
 import { SectionTitle } from "../atoms/SectionTitle";
 import { StatusMessage } from "../atoms/StatusMessage";
@@ -10,7 +11,7 @@ import { formatVND } from "../utils/format";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 import { dateKeyAt, instantFromLocalDateTime } from "../../services/accountTime";
 import { ApiError } from "../../services/api";
-import { commitPortfolioTradeCorrection, createPortfolioAsset, createPortfolioTrade, fetchPortfolioSummary, fetchPortfolioTrades, previewPortfolioTradeCorrection, type PortfolioAsset, type PortfolioSummary, type PortfolioTrade, type PortfolioTradeCorrectionInput, type PortfolioTradeCorrectionResult, updatePortfolioPrice } from "../../services/portfolio";
+import { commitPortfolioTradeCorrection, createPortfolioAsset, createPortfolioTrade, deletePortfolioAsset, fetchPortfolioSummary, fetchPortfolioTrades, previewPortfolioTradeCorrection, updatePortfolioAsset, updatePortfolioPrice, type PortfolioAsset, type PortfolioSummary, type PortfolioTrade, type PortfolioTradeCorrectionInput, type PortfolioTradeCorrectionResult } from "../../services/portfolio";
 
 const today = new Date().toISOString().slice(0, 10);
 
@@ -47,6 +48,35 @@ type FrozenCorrection = {
   body: PortfolioTradeCorrectionInput;
   key: string;
 };
+
+type AssetMetadataDraft = {
+  assetID: string;
+  symbol: string;
+  name: string;
+};
+
+const utf8Encoder = new TextEncoder();
+
+/** The Go repository trims and then applies `len(string)`, which counts UTF-8 bytes. */
+function utf8ByteLength(value: string) {
+  return utf8Encoder.encode(value).length;
+}
+
+/**
+ * Mirrors the native `PortfolioAssetDraftValidator` plus the server's limits.
+ * The Go repository trims and then applies `len()`, counting UTF-8 bytes, not
+ * JavaScript string length; a Vietnamese name can otherwise pass here and be
+ * rejected server-side. The API trims and re-validates, so an invalid draft is
+ * rejected here first and never turns into a request.
+ */
+function validateAssetMetadata(symbol: string, name: string): { symbol: string; name: string } | string {
+  const nextSymbol = symbol.trim();
+  const nextName = name.trim();
+  if (!nextSymbol || !nextName) return "Nhập mã và tên tài sản.";
+  if (utf8ByteLength(nextSymbol) > 32) return "Mã tài sản tối đa 32 byte UTF-8 (ký tự tiếng Việt có dấu chiếm nhiều byte).";
+  if (utf8ByteLength(nextName) > 160) return "Tên tài sản tối đa 160 byte UTF-8 (ký tự tiếng Việt có dấu chiếm nhiều byte).";
+  return { symbol: nextSymbol, name: nextName };
+}
 
 /** Replace and void both review the exact JSON body that commit will send. */
 function buildCorrectionBody(draft: CorrectionDraft, assetVersion: number, timezone: string): PortfolioTradeCorrectionInput | string {
@@ -139,6 +169,18 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
   const correctionSessionRef = useRef(0);
   const frozenCorrectionRef = useRef<FrozenCorrection | null>(null);
 
+  // Asset metadata edit/delete state. One session id invalidates both pending
+  // mutation callbacks on close, owner change or logout so a late PATCH/DELETE
+  // can never paint or clear state belonging to another owner.
+  const [metadataDraft, setMetadataDraft] = useState<AssetMetadataDraft | null>(null);
+  const [metadataError, setMetadataError] = useState("");
+  const [metadataBusy, setMetadataBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<PortfolioAsset | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const metadataLockRef = useRef(false);
+  const metadataSessionRef = useRef(0);
+
   // Generation guard mirroring RecurringPanel's native loadGeneration contract:
   // a response from an abandoned load (owner switch, refresh, logout) never
   // paints, and a failed reload drops the previously painted summary instead
@@ -150,6 +192,7 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
   useEffect(() => () => {
     ++ownerEpochRef.current;
     ++correctionSessionRef.current;
+    ++metadataSessionRef.current;
   }, [ownerID]);
 
   const load = useCallback(async () => {
@@ -223,6 +266,15 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
       setCorrectionNotice("");
       setCorrectionBusy(false);
       setCorrectionFrozen(false);
+      // Drop a prefilled rename draft, delete confirmation and their errors.
+      metadataSessionRef.current += 1;
+      metadataLockRef.current = false;
+      setMetadataDraft(null);
+      setMetadataError("");
+      setMetadataBusy(false);
+      setDeleteTarget(null);
+      setDeleteError("");
+      setDeleteBusy(false);
       // Release the current owner's write lock without letting a late write
       // from the previous owner clear the next owner's lock (sequence ids).
       activeWriteRef.current = null;
@@ -317,6 +369,123 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
     } finally {
       endWrite(writeID);
       if (ownerEpochRef.current === ownerEpoch) setSaving(false);
+    }
+  };
+
+  const openAssetMetadata = (asset: PortfolioAsset) => {
+    if (activeWriteRef.current !== null) return;
+    metadataSessionRef.current += 1;
+    metadataLockRef.current = false;
+    setMetadataError("");
+    setMetadataDraft({ assetID: asset.id, symbol: asset.symbol, name: asset.name });
+  };
+
+  const updateAssetMetadata = (patch: Partial<AssetMetadataDraft>) => {
+    if (metadataBusy) return;
+    setMetadataError("");
+    setMetadataDraft(current => current ? { ...current, ...patch } : current);
+  };
+
+  const closeAssetMetadata = () => {
+    if (metadataBusy) return;
+    metadataSessionRef.current += 1;
+    setMetadataDraft(null);
+    setMetadataError("");
+  };
+
+  const saveAssetMetadata = async () => {
+    if (!metadataDraft || metadataLockRef.current || activeWriteRef.current !== null) return;
+    const draft = validateAssetMetadata(metadataDraft.symbol, metadataDraft.name);
+    if (typeof draft === "string") {
+      setMetadataError(draft);
+      return;
+    }
+    const writeID = beginWrite();
+    if (writeID === null) return;
+    const ownerEpoch = ownerEpochRef.current;
+    const sessionID = metadataSessionRef.current;
+    metadataLockRef.current = true;
+    setMetadataBusy(true);
+    setSaving(true);
+    setMetadataError("");
+    try {
+      await updatePortfolioAsset(metadataDraft.assetID, draft);
+      if (ownerEpochRef.current !== ownerEpoch || metadataSessionRef.current !== sessionID) return;
+      // Only a server-confirmed rename closes the editor and repaints metadata.
+      setMetadataDraft(null);
+      await load();
+    } catch (nextError) {
+      if (ownerEpochRef.current !== ownerEpoch || metadataSessionRef.current !== sessionID) return;
+      const message = nextError instanceof Error ? nextError.message : "Không thể sửa tài sản.";
+      if (nextError instanceof ApiError && nextError.status === 409) {
+        setMetadataError(`Mã tài sản đã tồn tại trong danh mục (409): ${message} Chọn mã khác rồi lưu lại.`);
+      } else {
+        setMetadataError(`Không thể sửa tài sản. Kiểm tra mã/tên rồi thử lại. ${message}`);
+      }
+    } finally {
+      endWrite(writeID);
+      if (ownerEpochRef.current === ownerEpoch) {
+        metadataLockRef.current = false;
+        setMetadataBusy(false);
+        setSaving(false);
+      }
+    }
+  };
+
+  // Deletion is offered only after the owner-scoped history loaded and is
+  // empty. A failed or pending history read keeps the destructive action
+  // hidden instead of guessing that the asset is unused.
+  const openDeleteAsset = (asset: PortfolioAsset) => {
+    if (activeWriteRef.current !== null) return;
+    metadataSessionRef.current += 1;
+    setDeleteError("");
+    setDeleteTarget(asset);
+  };
+
+  const closeDeleteAsset = () => {
+    if (deleteBusy) return;
+    metadataSessionRef.current += 1;
+    setDeleteTarget(null);
+    setDeleteError("");
+  };
+
+  const confirmDeleteAsset = async () => {
+    if (!deleteTarget || metadataLockRef.current || activeWriteRef.current !== null) return;
+    const writeID = beginWrite();
+    if (writeID === null) return;
+    const ownerEpoch = ownerEpochRef.current;
+    const sessionID = metadataSessionRef.current;
+    metadataLockRef.current = true;
+    setDeleteBusy(true);
+    setSaving(true);
+    setDeleteError("");
+    try {
+      // No optimistic removal: the card stays until the server confirms 204.
+      await deletePortfolioAsset(deleteTarget.id);
+      if (ownerEpochRef.current !== ownerEpoch || metadataSessionRef.current !== sessionID) return;
+      setDeleteTarget(null);
+      await load();
+    } catch (nextError) {
+      if (ownerEpochRef.current !== ownerEpoch || metadataSessionRef.current !== sessionID) return;
+      const message = nextError instanceof Error ? nextError.message : "Không thể xóa tài sản.";
+      if (nextError instanceof ApiError && (nextError.status === 409 || nextError.status === 404)) {
+        // The server refused to delete (or already lost) this asset, so the
+        // existing card and its history must remain. Re-read the owner-scoped
+        // summary/history to reconcile the affordance instead of hiding it.
+        setDeleteError(nextError.status === 409
+          ? `Tài sản đã có giao dịch nên không thể xóa (409). ${message} Lịch sử được giữ nguyên; hãy dùng giao dịch bù trừ.`
+          : `Tài sản không còn tồn tại (404). ${message} Danh mục sẽ được tải lại.`);
+        await load();
+      } else {
+        setDeleteError(`Không thể xóa tài sản. ${message}`);
+      }
+    } finally {
+      endWrite(writeID);
+      if (ownerEpochRef.current === ownerEpoch) {
+        metadataLockRef.current = false;
+        setDeleteBusy(false);
+        setSaving(false);
+      }
     }
   };
 
@@ -477,16 +646,22 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
     <SurfaceCard padding="md"><SectionTitle title="Tổng danh mục" /><div className="mt-3 grid grid-cols-2 gap-2"><Metric label="Giá vốn" value={summary.total_cost_basis} /><Metric label="Giá trị hiện tại" value={summary.total_market_value} unknown={summary.total_market_value == null} /><Metric label="Lãi/lỗ chưa thực hiện" value={summary.total_unrealized_pnl} unknown={summary.total_unrealized_pnl == null} /></div></SurfaceCard>
     <SurfaceCard padding="md"><SectionTitle title="Thêm tài sản" /><div className="mt-3 grid gap-3 sm:grid-cols-2"><FormField label="Mã"><BaseTextInput value={assetForm.symbol} onChange={event => setAssetForm({ ...assetForm, symbol: event.target.value })} placeholder="VN30F" /></FormField><FormField label="Tên"><BaseTextInput value={assetForm.name} onChange={event => setAssetForm({ ...assetForm, name: event.target.value })} placeholder="Quỹ chỉ số" /></FormField></div><BaseButton className="mt-3 w-full" disabled={saving || !assetForm.symbol.trim() || !assetForm.name.trim()} loading={saving} onClick={() => void addAsset()}>Thêm tài sản</BaseButton></SurfaceCard>
     <SurfaceCard padding="md"><SectionTitle title="Ghi giao dịch" /><div className="mt-3 space-y-3"><FormField label="Tài sản"><BaseSelect value={tradeForm.assetID} onChange={event => setTradeForm({ ...tradeForm, assetID: event.target.value })}><option value="">Chọn tài sản</option>{assets.map(asset => <option key={asset.id} value={asset.id}>{asset.symbol} · {asset.name}</option>)}</BaseSelect></FormField><div className="grid grid-cols-2 gap-3"><FormField label="Loại"><BaseSelect value={tradeForm.side} onChange={event => setTradeForm({ ...tradeForm, side: event.target.value as "buy" | "sell" })}><option value="buy">Mua</option><option value="sell">Bán</option></BaseSelect></FormField><FormField label="Khối lượng"><BaseTextInput value={tradeForm.quantity} onChange={event => setTradeForm({ ...tradeForm, quantity: event.target.value })} inputMode="decimal" placeholder="1.5" /></FormField><FormField label="Giá đơn vị"><BaseTextInput value={tradeForm.unitPrice} onChange={event => setTradeForm({ ...tradeForm, unitPrice: event.target.value })} inputMode="numeric" placeholder="100000" /></FormField><FormField label="Phí"><BaseTextInput value={tradeForm.fee} onChange={event => setTradeForm({ ...tradeForm, fee: event.target.value })} inputMode="numeric" /></FormField><FormField label="Ngày"><BaseTextInput type="date" value={tradeForm.occurredAt} onChange={event => setTradeForm({ ...tradeForm, occurredAt: event.target.value })} /></FormField></div><BaseButton className="w-full" disabled={saving || !selectedAsset || !tradeForm.quantity || !tradeForm.unitPrice} loading={saving} onClick={() => void addTrade()}>Lưu giao dịch</BaseButton></div></SurfaceCard>
-    {assets.length === 0 ? <StatusMessage variant="plain">Chưa có tài sản. Thêm tài sản để bắt đầu ghi lịch sử mua bán.</StatusMessage> : <div className="space-y-3">{assets.map(asset => <AssetCard key={asset.id} asset={asset} position={summary.positions.find(position => position.asset_id === asset.id)} trades={tradesByAsset[asset.id]} historyLoading={historyLoading} timezone={timezone} priceDraft={priceDrafts[asset.id] ?? (asset.latest_price != null ? String(asset.latest_price) : "")} onPriceDraft={value => setPriceDrafts(current => ({ ...current, [asset.id]: value }))} onSavePrice={() => void savePrice(asset)} correctionDisabled={saving || correctionBusy} onCorrect={(trade, operation) => openCorrection(asset, trade, operation)} />)}</div>}
+    {assets.length === 0 ? <StatusMessage variant="plain">Chưa có tài sản. Thêm tài sản để bắt đầu ghi lịch sử mua bán.</StatusMessage> : <div className="space-y-3">{assets.map(asset => <AssetCard key={asset.id} asset={asset} position={summary.positions.find(position => position.asset_id === asset.id)} trades={tradesByAsset[asset.id]} historyLoading={historyLoading} timezone={timezone} priceDraft={priceDrafts[asset.id] ?? (asset.latest_price != null ? String(asset.latest_price) : "")} onPriceDraft={value => setPriceDrafts(current => ({ ...current, [asset.id]: value }))} onSavePrice={() => void savePrice(asset)} correctionDisabled={saving || correctionBusy} onCorrect={(trade, operation) => openCorrection(asset, trade, operation)} actionsDisabled={saving || correctionBusy || metadataBusy || deleteBusy} canDelete={Array.isArray(tradesByAsset[asset.id]) && tradesByAsset[asset.id].length === 0} onEdit={() => openAssetMetadata(asset)} onDelete={() => openDeleteAsset(asset)} />)}</div>}
+    {metadataDraft ? <AssetMetadataSheet draft={metadataDraft} error={metadataError} busy={metadataBusy} onChange={updateAssetMetadata} onSave={() => void saveAssetMetadata()} onClose={closeAssetMetadata} /> : null}
+    {deleteTarget ? <PortfolioDeleteConfirm asset={deleteTarget} error={deleteError} busy={deleteBusy} onCancel={closeDeleteAsset} onConfirm={() => void confirmDeleteAsset()} /> : null}
     {correction ? <CorrectionSheet draft={correction} review={correctionReview} error={correctionError} notice={correctionNotice} busy={correctionBusy} frozen={correctionFrozen} timezone={timezone} onChange={updateCorrection} onPreview={() => void previewCorrection()} onCommit={() => void commitCorrection()} onClose={requestCloseCorrection} /> : null}
   </section>;
 }
 
 function Metric({ label, value, unknown = false }: { label: string; value?: number; unknown?: boolean }) { return <SurfaceCard padding="sm" tone="muted" elevation="flat"><Text size="xs" tone="secondary">{label}</Text><Text numeric weight="bold" className="mt-1">{unknown ? "Chưa có giá" : formatVND(value ?? 0)}</Text></SurfaceCard>; }
 
-function AssetCard({ asset, position, trades, historyLoading, timezone, priceDraft, onPriceDraft, onSavePrice, correctionDisabled, onCorrect }: { asset: PortfolioAsset; position?: PortfolioSummary["positions"][number]; trades?: PortfolioTrade[]; historyLoading: boolean; timezone: string; priceDraft: string; onPriceDraft: (value: string) => void; onSavePrice: () => void; correctionDisabled: boolean; onCorrect: (trade: PortfolioTrade, operation: CorrectionOperation) => void }) {
+function AssetCard({ asset, position, trades, historyLoading, timezone, priceDraft, onPriceDraft, onSavePrice, correctionDisabled, onCorrect, actionsDisabled, canDelete, onEdit, onDelete }: { asset: PortfolioAsset; position?: PortfolioSummary["positions"][number]; trades?: PortfolioTrade[]; historyLoading: boolean; timezone: string; priceDraft: string; onPriceDraft: (value: string) => void; onSavePrice: () => void; correctionDisabled: boolean; onCorrect: (trade: PortfolioTrade, operation: CorrectionOperation) => void; actionsDisabled: boolean; canDelete: boolean; onEdit: () => void; onDelete: () => void }) {
   return <SurfaceCard padding="md">
-    <div className="flex items-start justify-between gap-3"><div><Text weight="bold">{asset.symbol}</Text><Text size="sm" tone="secondary">{asset.name}</Text></div><Text numeric size="sm" weight="semibold">{position?.quantity ?? "0"}</Text></div>
+    <div className="flex items-start justify-between gap-3"><div className="min-w-0 flex-1"><Text weight="bold" className="wrap-anywhere">{asset.symbol}</Text><Text size="sm" tone="secondary" className="wrap-anywhere">{asset.name}</Text></div><Text numeric size="sm" weight="semibold" className="shrink-0">{position?.quantity ?? "0"}</Text></div>
+    <div className="mt-2 flex flex-wrap gap-1">
+      <BaseButton variant="ghost" size="sm" aria-label={`Sửa tên và mã ${asset.symbol}`} disabled={actionsDisabled} onClick={onEdit}>Sửa tên và mã</BaseButton>
+      {canDelete ? <BaseButton variant="ghost" size="sm" aria-label={`Xóa tài sản ${asset.symbol}`} disabled={actionsDisabled} onClick={onDelete}>Xóa tài sản</BaseButton> : null}
+    </div>
     <div className="mt-3 grid grid-cols-2 gap-2"><Metric label="Giá vốn" value={position?.cost_basis ?? 0} /><Metric label="Bình quân" value={position?.average_cost ?? 0} /><Metric label="Giá trị" value={position?.market_value} unknown={position?.market_value == null} /><Metric label="Lãi/lỗ" value={position?.unrealized_pnl} unknown={position?.unrealized_pnl == null} /></div>
     <div className="mt-3 flex items-end gap-2"><FormField label="Giá hiện tại"><BaseTextInput value={priceDraft} onChange={event => onPriceDraft(event.target.value)} inputMode="numeric" placeholder="Để trống nếu chưa biết" /></FormField><BaseButton variant="secondary" size="sm" onClick={onSavePrice}>Cập nhật</BaseButton></div>
     <div className="mt-3 border-t border-line pt-3">
@@ -496,6 +671,42 @@ function AssetCard({ asset, position, trades, historyLoading, timezone, priceDra
         : <ul className="mt-2 space-y-2">{trades.map(trade => <li key={trade.id}><div className="flex items-start justify-between gap-3"><div><Text size="sm" weight="semibold">{trade.side === "buy" ? "Mua" : "Bán"} {trade.quantity}</Text><Text size="xs" tone="secondary" numeric>Đơn giá {formatVND(trade.unit_price)} · Phí {formatVND(trade.fee)}</Text></div><Text size="xs" tone="secondary" className="shrink-0">{formatTradeDate(trade.occurred_at, timezone)}</Text></div><div className="mt-1 flex flex-wrap gap-1"><BaseButton variant="ghost" size="sm" aria-label={`Sửa giao dịch ${trade.id}`} disabled={correctionDisabled} onClick={() => onCorrect(trade, "replace")}>Sửa giao dịch</BaseButton><BaseButton variant="ghost" size="sm" aria-label={`Hủy giao dịch ${trade.id}`} disabled={correctionDisabled} onClick={() => onCorrect(trade, "void")}>Hủy giao dịch</BaseButton></div></li>)}</ul>}
     </div>
   </SurfaceCard>;
+}
+
+function AssetMetadataSheet({ draft, error, busy, onChange, onSave, onClose }: { draft: AssetMetadataDraft; error: string; busy: boolean; onChange: (patch: Partial<AssetMetadataDraft>) => void; onSave: () => void; onClose: () => void }) {
+  const validation = validateAssetMetadata(draft.symbol, draft.name);
+  const draftReady = typeof validation !== "string";
+  return <BaseBottomSheet presentation="form" title="Sửa tài sản" closeLabel="Hủy" closingDisabled={busy} onClose={onClose}
+    footer={<div className="flex gap-2">
+      <BaseButton className="flex-1" variant="secondary" size="lg" disabled={busy} onClick={onClose}>Hủy</BaseButton>
+      <BaseButton className="flex-1" size="lg" disabled={busy || !draftReady} loading={busy} loadingLabel="Đang lưu..." onClick={onSave}>Lưu tài sản</BaseButton>
+    </div>}>
+    <div className="space-y-3">
+      <StatusMessage variant="plain">Chỉ đổi mã và tên hiển thị. Tài sản, vị thế và toàn bộ lịch sử giao dịch được giữ nguyên.</StatusMessage>
+      <SurfaceCard tone="form" padding="md">
+        <div className="space-y-3">
+          <FormField label="Mã"><BaseTextInput aria-label="Mã tài sản" value={draft.symbol} disabled={busy} onChange={event => onChange({ symbol: event.target.value })} placeholder="VN30F" /></FormField>
+          <FormField label="Tên"><BaseTextInput aria-label="Tên tài sản" value={draft.name} disabled={busy} onChange={event => onChange({ name: event.target.value })} placeholder="Quỹ chỉ số" /></FormField>
+        </div>
+      </SurfaceCard>
+      {!draftReady ? <StatusMessage variant="plain" tone="danger">{validation}</StatusMessage> : null}
+      {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
+    </div>
+  </BaseBottomSheet>;
+}
+
+function PortfolioDeleteConfirm({ asset, error, busy, onCancel, onConfirm }: { asset: PortfolioAsset; error: string; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
+  return <BaseModal label="Xóa tài sản?" onClose={busy ? () => {} : onCancel}>
+    <div className="space-y-3">
+      <Text weight="semibold">Xóa tài sản?</Text>
+      <Text size="sm" tone="secondary">Xóa {asset.symbol} · {asset.name} khỏi danh mục. Tài sản này chưa có giao dịch nên không có lịch sử bị ảnh hưởng. Không thể hoàn tác.</Text>
+      {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
+      <div className="flex items-center justify-end gap-2">
+        <BaseButton variant="ghost" disabled={busy} onClick={onCancel}>Hủy</BaseButton>
+        <BaseButton variant="danger" aria-label="Xác nhận xóa tài sản" loading={busy} disabled={busy} onClick={onConfirm}>Xóa tài sản</BaseButton>
+      </div>
+    </div>
+  </BaseModal>;
 }
 
 function CorrectionSheet({ draft, review, error, notice, busy, frozen, timezone, onChange, onPreview, onCommit, onClose }: { draft: CorrectionDraft; review: CorrectionReview | null; error: string; notice: string; busy: boolean; frozen: boolean; timezone: string; onChange: (patch: Partial<CorrectionDraft>) => void; onPreview: () => void; onCommit: () => void; onClose: () => void }) {

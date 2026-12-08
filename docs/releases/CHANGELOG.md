@@ -12,8 +12,13 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
-- Added a protected-tag Chromium gate before web image build. Four recurring
-  and Portfolio owner/browser suites pass 23/23 in root Linux Docker and macOS;
+- Added Portfolio asset rename and unused-asset delete with native-aligned
+  validation, explicit delete confirmation, 409 recovery and owner isolation.
+  Service contracts pass 6/6; browser checks pass 8/8 at 375 px on macOS and
+  root Linux Docker. Real-API metadata and deployed-host UAT remain open.
+- Added a protected-tag Chromium gate before web image build. The original
+  four recurring and Portfolio owner/browser suites pass 23/23, correction
+  passes 8/8 and asset metadata passes 8/8 in root Linux Docker and macOS;
   the protected GitLab pipeline is still awaiting its first source tag.
 - Added typed Portfolio trade-correction preview and commit calls, forwarding
   the caller's stable idempotency key. History rows now open replace/void
