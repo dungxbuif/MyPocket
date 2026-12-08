@@ -69,7 +69,11 @@ A's data on the first B render. Chromium owner-switch checks pass 4/4 at 375 px
 on macOS and root Linux, including late repayment/archive completion without
 B reload. A transaction created before A's token is revoked can remain
 unlinked; returning as A and linking that existing transaction is the recovery.
-Real-API and deployed-host Sổ nợ UAT remain open.
+Disposable real Go API/PostgreSQL/Redis/Chromium Sổ nợ acceptance passes
+1/1 for create/edit, real version 409, direct repayment, unlink/relink,
+client-side link failure with link-only retry, archive and deep-link refresh.
+Server-side link failure, browser lost-response create retry and deployed-host
+UAT remain open.
 Metadata
 service/browser tests pass 6/6 and 8/8, including UTF-8 byte limits, 375 px
 and root Linux Docker.

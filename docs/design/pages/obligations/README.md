@@ -130,5 +130,14 @@ dịch`, `Gắn lại`, `Ghi trả nợ`, `Ghi khoản được trả`, `Sửa`,
   native).
 - `AccountMenuRow` now includes `/account/obligations` in its typed route
   union, so the account menu is a fully typed shared-base link.
-- Real-API browser acceptance for edit/archive, direct repayment timeout and
-  partial-link recovery, plus deployed-host mobile/desktop UAT, remain open.
+- `npm run test:obligations-real-api` passes 1/1 with a disposable real Go
+  API/PostgreSQL/Redis/Chromium stack at 375 px. It drives the root route
+  through create/edit, a real optimistic-version 409 with retained draft,
+  direct repayment, unlink/relink of one wallet transaction, and archive plus
+  deep-link refresh. API and read-only SQL confirm the transaction/link counts.
+  A CDP-injected client-side link network failure after transaction creation
+  proves `Gắn lại` links the same transaction ID without another wallet write.
+  This local test requires PostgreSQL, Redis, Go and Chrome and is manual
+  release evidence rather than a protected CI job.
+- Server-side partial-link failure, browser lost-response retry of the
+  transaction create, and deployed-host mobile/desktop UAT remain open.

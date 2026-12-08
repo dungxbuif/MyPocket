@@ -75,8 +75,12 @@ deployed-host Reports UAT remains open.
 The Sổ nợ direct-repayment sequence now captures one owner token for both the
 transaction create and obligation link. Its panel hides A's rows on the first
 B render and discards late A mutation callbacks. Focused Chromium owner-switch
-checks pass 4/4 at 375 px on macOS and root Linux; real-API and deployed-host
-Sổ nợ acceptance remain open.
+checks pass 4/4 at 375 px on macOS and root Linux. A disposable Go
+API/PostgreSQL/Redis/Chromium run passes 1/1 for create/edit, real version
+409, direct repayment with one SQL transaction/link, unlink/relink without
+duplication, client-side link failure with link-only retry, archive and
+deep-link refresh. Server-side link failure, browser lost-response create
+retry and deployed-host acceptance remain open.
 The Credit wallet panel now ignores a save or delete that completes after its
 owner component unmounts. A Chromium owner-switch test first reproduced a late
 owner-A delete that read A's statement with B's token; after the fix, 375 px

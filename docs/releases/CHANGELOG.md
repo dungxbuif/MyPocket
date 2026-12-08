@@ -12,6 +12,10 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added disposable real-API Chromium Sổ nợ acceptance for create/edit,
+  optimistic-version 409, direct repayment, unlink/relink, client-side link
+  failure recovery, archive and deep-link refresh, with SQL transaction/link
+  readback (1/1). Deployed-host UAT remains open.
 - Added disposable real-API Chromium Credit acceptance for entry, refund,
   paired payment, exact-key receipt replay, real UI 409 and deletion with SQL
   balance/readback checks (1/1). Browser lost-response retry and deployed-host

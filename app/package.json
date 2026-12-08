@@ -35,6 +35,7 @@
     "test:credit-owner-switch": "node --test scripts/credit-owner-switch-ui.test.mjs",
     "test:credit-real-api": "node --test scripts/credit-real-api.test.mjs",
     "test:obligations-owner-switch": "node --test scripts/obligations-owner-switch-ui.test.mjs",
+    "test:obligations-real-api": "node --test scripts/obligations-real-api.test.mjs",
     "test:bank-imports-owner-switch": "node --test scripts/bank-imports-owner-switch-ui.test.mjs",
     "test:notifications-owner-switch": "node --test scripts/notifications-owner-switch-ui.test.mjs",
     "test:portfolio-trade-history": "node --test scripts/portfolio-trade-history.test.mjs",
