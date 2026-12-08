@@ -63,10 +63,16 @@ shared_fields: [status]
   document (not a same-instance handoff): B sees no A jar/stable ID and B's
   report plus cross-owner month PUTs return real 404s with A unchanged, with
   Bearer separation and no token/password in URLs, console or captured API
-  output. Test only: no product, API, schema, runtime or design-contract
-  behavior changed. Local gate PASS 1/1; remove-from-month, manual/AI
-  assignment, cumulative-history UI, same-instance handoff and authenticated
-  deployed-host `/jars` UAT remain open.
+  output. The same run then seeds a 30,000 VND December linked expense, a 200,000
+  VND January income and a 50,000 VND January linked expense only through
+  supported APIs; read-only SQL and the real `Chọn hũ xem cộng dồn` report to
+  `2027-01` agree on 80,000 VND cumulative spend, 200,000 VND allocation
+  (December fixed 150,000 + January 25% of 200,000) and the December/January
+  breakdown, and switching to `2026-12` stops the card at 30,000 VND with no
+  January amounts. Test only: no product, API, schema, runtime or
+  design-contract behavior changed. Local gate PASS 1/1; remove-from-month,
+  manual/AI assignment, same-instance handoff and authenticated deployed-host
+  `/jars` UAT remain open.
 
 - Added `app/scripts/budgets-real-api.test.mjs` and
   `npm run test:budgets-real-api`, a disposable Go API/PostgreSQL/Redis/Vite/

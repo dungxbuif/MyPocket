@@ -1,7 +1,7 @@
 ---
 artifact_type: ticket_detail_design
 id: WEB-JARS-CUMULATIVE-REAL-API-20261208
-status: ready
+status: verified
 owner: shared
 updated: 2026-12-08
 approval: owner-approved web parity implementation plan
@@ -24,3 +24,33 @@ Use existing `PageBackHeader`, `BaseSelect`, `SurfaceCard`, `Text`, `Progress`, 
 ## Verification and reconciliation
 
 Run `npm run test:jars-real-api`, `npm run test:transaction-jars`, `npm run check:design`, `npm run test:design`, `npm run build`, and `git diff --check`. Record results in this ticket and `docs/work/VALIDATION_MATRIX.md`; update Jars page proof, parity row, `docs/CONTEXT.md` and `docs/work/BACKLOG.md`. Review requirements, architecture, API, ERD and ADR for drift; test-only work requires none. Local acceptance does not replace same-instance owner handoff (Draft MR !31) or authenticated deployed-host UAT.
+
+## Verification result — 2026-12-08
+
+PASS locally. `app/scripts/jars-real-api.test.mjs` now seeds, after the
+existing monthly assertions, one synthetic wallet and expense/income categories
+plus exactly three supported-API transactions: a 30,000 VND December expense
+linked to the stable jar, a 200,000 VND January income and a 50,000 VND January
+expense linked to the same jar. Read-only SQL confirms the three rows and their
+account-local months without any direct write. At 375 px the real
+`Chọn hũ xem cộng dồn` control requests
+`GET /api/v1/jars/{stable-id}/report?to=2027-01` with A's Bearer and paints
+80,000 VND cumulative spend, 200,000 VND cumulative allocation (December fixed
+150,000 + January 25% of 200,000), the December/January spend breakdown and the
+no-carryover copy; the API returns from/to `2026-12`/`2027-01`, two allocation
+months, variance 120,000 and the exact per-month breakdown. Switching to
+`2026-12` through the real month selector requests `to=2026-12`, paints
+30,000 VND and omits every January amount, while the API stops at December (one
+month, 150,000 allocated, variance 120,000). Both month deep links reload with
+the stable identity; the cumulative card and enabled `Sửa tháng này` are
+reachable at 1440 px with no horizontal overflow. The existing exact jar write
+assertions remain one POST, two monthly PUTs and no DELETE, and owner-B fresh-
+session no-read plus the real cumulative 404 remain intact.
+
+Commands: `npm run test:jars-real-api` (1/1, 6.0 s), `npm run
+test:transaction-jars`, `npm run check:design`, `npm run test:design` (7/7),
+`npm run build` and `git diff --check` all pass. There was no product defect;
+the only pre-green correction was harness-only: the shared `assertNoOverflow`
+now tolerates a desktop vertical-scrollbar inset while still rejecting
+horizontal `scrollWidth` overflow, because the added cumulative card makes the
+1440 px page taller. Cycle count: one fix/test cycle after the initial run.

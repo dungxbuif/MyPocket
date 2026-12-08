@@ -97,9 +97,15 @@ PUTs and no DELETE; both 1440 px month views and the enabled `Sửa tháng này`
 action are reachable without horizontal overflow. Owner B is a fresh browser
 document, not a same-instance handoff: B sees no A jar/stable ID and B's report
 plus cross-owner month PUTs return real 404s without changing A. It is a local
-gate because it needs local PostgreSQL/Redis/Go/Chrome. Remove-from-month,
-manual/AI assignment, cumulative-history UI, same-instance handoff and
-authenticated deployed-host `/jars` UAT remain open.
+gate because it needs local PostgreSQL/Redis/Go/Chrome. After the monthly
+assertions the same run seeds a 30,000 VND December linked expense, a 200,000
+VND January income and a 50,000 VND January linked expense only through
+supported APIs; read-only SQL and the real `Chọn hũ xem cộng dồn` report to
+`2027-01` agree on 80,000 VND cumulative spend, 200,000 VND allocation
+(December fixed 150,000 + January 25% of 200,000) and the December/January
+breakdown, and switching to `2026-12` stops the card at 30,000 VND with no
+January amounts. Remove-from-month, manual/AI assignment, same-instance handoff
+and authenticated deployed-host `/jars` UAT remain open.
 
 Notifications now passes disposable real-API/Chromium acceptance at 375 px:
 two-owner list and mark-read isolation, persisted read state, account-timezone
