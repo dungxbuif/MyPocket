@@ -46,6 +46,15 @@ A real-root Chromium acceptance passes 3/3 at 375 px/1440 px (including direct
 deep link refresh and advisor error), focused contracts pass 3/3, and both are
 wired into the protected web CI jobs. Deployed-host UAT remains open.
 
+Overview shortcuts now have real-root Chromium proof
+(`npm run test:overview-shortcuts`, 3/3) at 375 px and 1440 px: the visible
+`Quản lý`, `Xem chi tiết` and `Hũ tháng` buttons click through to the exact
+`/account/wallets`, `/months/2026-12` and `/jars?month=2026-12` route/search,
+paint destination-specific panels, and survive a full document reload with
+authenticated content. A pinned instant at the UTC/account-timezone month
+boundary proves the account-local month; a UTC negative run failed red. No
+product code changed; authenticated deployed-host shortcut UAT remains open.
+
 [Plan](../superpowers/plans/2026-12-08-mypocket-web-port.md) ·
 [mobile matrix](tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md) ·
 [offline audit](tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md).

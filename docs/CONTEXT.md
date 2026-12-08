@@ -62,6 +62,18 @@ horizontal overflow; focused source contracts pass 3/3, and the contracts are
 in `test:web`/`test:web:browser`. `check:design`, `test:design` and `build`
 pass. Authenticated deployed-host UAT remains open.
 
+The Overview shortcuts now have a real-root Chromium acceptance
+(`npm run test:overview-shortcuts`, 3/3) that clicks `Quản lý`, `Xem chi tiết`
+and `Hũ tháng` at 375 px and 1440 px and asserts the exact `/account/wallets`,
+`/months/2026-12` and `/jars?month=2026-12` route/search plus
+destination-specific panel content. A pinned instant
+`2026-11-30T17:30:00Z` with account timezone `Asia/Ho_Chi_Minh` and a UTC
+browser timezone proves the month comes from the account-local boundary, and a
+temporary UTC negative run failed red. Full document reloads keep each route
+and authenticated content; no width overflows and no fatal console error is
+recorded. No product code changed; authenticated deployed-host shortcut UAT
+remains open.
+
 Budgets now has a disposable Go API/PostgreSQL/Redis/Vite/Chromium acceptance
 run (1/1) at 375 px and 1440 px. It proves form create/edit/reload on `/budgets`
 and `/account/budgets`, exact one-PATCH edits, API/read-only-SQL readback, real

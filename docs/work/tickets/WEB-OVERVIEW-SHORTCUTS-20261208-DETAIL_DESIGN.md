@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: WEB-OVERVIEW-SHORTCUTS-20261208
-status: in_progress
+status: in_review
 owner: ai
 updated: 2026-12-08
 ---
@@ -61,3 +61,32 @@ open. Stop after the repository Rule 10 failure/cycle limit.
 
 Approval: this is a test-only acceptance slice under the owner's approved web
 parity design and plan, with no new product contract.
+
+## Implementation checkpoint — 2026-12-08
+
+`app/scripts/overview-shortcuts-ui.test.mjs` (`npm run test:overview-shortcuts`)
+is the focused acceptance. It mounts the real root `FinancePrototypePage`,
+`OverviewPanel`, TanStack router, shared bases and destination panels with only
+`window.fetch` stubbed for synthetic owner A. The wall clock is pinned to
+`2026-11-30T17:30:00Z` and the browser timezone to UTC while the authenticated
+profile keeps `Asia/Ho_Chi_Minh`, so the asserted account-local month
+(`2026-12`) cannot be satisfied by a UTC/browser month (`2026-11`). At 375 px
+and 1440 px it clicks `Quản lý`, `Xem chi tiết` and `Hũ tháng` and asserts the
+exact `/account/wallets`, `/months/2026-12` and `/jars?month=2026-12`
+route/search, destination-specific panel content, the owner Bearer on each
+read, a full document reload that keeps route and content, no login gate, no
+horizontal overflow and no fatal/unexpected console error.
+
+Evidence: `npm run test:overview-shortcuts` PASS 3/3; a temporary negative copy
+with account timezone `UTC` failed red at the fixed month boundary, so the
+account-local assertion is not vacuous; `npm run check:design`,
+`npm run test:design`, `npm run typecheck`, `npm run build` and
+`git diff --check` PASS. No product code changed.
+
+Trace: [parity matrix](WEB-MOBILE-PARITY-20261208-MATRIX.md),
+[validation matrix](../VALIDATION_MATRIX.md),
+[Overview spec](../../design/pages/overview/README.md),
+[changelog](../../releases/CHANGELOG.md), [backlog](../BACKLOG.md),
+[context](../../CONTEXT.md). Authenticated deployed-host shortcut UAT remains
+open; no ADR is required because no public contract, API, schema, security or
+runtime behavior changed.

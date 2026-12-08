@@ -17,6 +17,20 @@ shared_fields: [status]
   status and a compact route/API table for AI agents. Documentation only; no
   application or deployment behavior changed.
 
+- Added `app/scripts/overview-shortcuts-ui.test.mjs` and
+  `npm run test:overview-shortcuts`, a real-root Vite/Chromium acceptance for
+  the Overview shortcuts. It clicks the visible `Quản lý`, `Xem chi tiết` and
+  `Hũ tháng` actions at 375 px and 1440 px and asserts the exact
+  `/account/wallets`, `/months/2026-12` and `/jars?month=2026-12` route/search,
+  destination-specific panel content under the authenticated Bearer, and a full
+  document reload that keeps the route and content. A pinned instant at the
+  UTC/account-timezone month boundary (`2026-11-30T17:30:00Z`, account timezone
+  `Asia/Ho_Chi_Minh`) proves the account-local month, with a temporary UTC
+  negative run failing red. No horizontal overflow or fatal console error at
+  either width. Local gate PASS 3/3; test only, so no product, API, schema,
+  runtime or design-contract behavior changed. Authenticated deployed-host
+  shortcut UAT remains open.
+
 - Added `app/scripts/budgets-real-api.test.mjs` and
   `npm run test:budgets-real-api`, a disposable Go API/PostgreSQL/Redis/Vite/
   Chromium acceptance for the existing Budgets page. It proves form
