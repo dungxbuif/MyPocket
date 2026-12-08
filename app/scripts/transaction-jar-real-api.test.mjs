@@ -1058,7 +1058,3 @@ test("real-API transaction-jar acceptance: UI create with selected jar, reload, 
     if (chromeProfile) { await rm(chromeProfile, { recursive: true, force: true }).catch(() => undefined); }
   }
 });
-
-
-
-
