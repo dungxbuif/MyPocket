@@ -37,6 +37,7 @@
     "test:credit-lost-response-real-api": "node --test scripts/credit-lost-response-real-api.test.mjs",
     "test:obligations-owner-switch": "node --test scripts/obligations-owner-switch-ui.test.mjs",
     "test:obligations-real-api": "node --test scripts/obligations-real-api.test.mjs",
+    "test:obligations-failure-real-api": "node --test scripts/obligations-failure-real-api.test.mjs",
     "test:bank-imports-owner-switch": "node --test scripts/bank-imports-owner-switch-ui.test.mjs",
     "test:bank-imports-real-api": "node --test scripts/bank-imports-real-api.test.mjs",
     "test:notifications-owner-switch": "node --test scripts/notifications-owner-switch-ui.test.mjs",

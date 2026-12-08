@@ -119,6 +119,19 @@ dịch`, `Gắn lại`, `Ghi trả nợ`, `Ghi khoản được trả`, `Sửa`,
   archive completions cannot paint A, reload B or fire B's change callback.
   The service test holds A's transaction response across a switch to B and
   proves its link uses only A's captured Bearer.
+- `npm run test:obligations-failure-real-api` — disposable real
+  Go API/PostgreSQL/Redis/Chromium acceptance (1/1) for the two remaining
+  failure modes. Server-side rejection: while the real pay sheet holds a
+  validated draft, a concurrent supported repayment reduces the remaining
+  principal; submit commits the wallet transaction (HTTP 201) but the server
+  rejects the link with a real HTTP 400, the UI keeps the committed
+  transaction id, and after the competing link is removed `Gắn lại` links the
+  same row once with no second wallet transaction. Lost-response create: the
+  real UI POST commits HTTP 201 plus one receipt, CDP drops only the browser
+  response at the Response stage, the unchanged draft retries with the exact
+  same `Idempotency-Key` and request bytes, receives the real replay receipt,
+  leaves one ledger row and links the committed transaction once. Owner B
+  cannot read A's obligations/ledger or link A's transaction.
 - `npm run check:design`, `npm run test:design`, `npm run build` in `app/`.
 
 ## Known gaps và quyết định ghi nhận
@@ -137,7 +150,16 @@ dịch`, `Gắn lại`, `Ghi trả nợ`, `Ghi khoản được trả`, `Sửa`,
   deep-link refresh. API and read-only SQL confirm the transaction/link counts.
   A CDP-injected client-side link network failure after transaction creation
   proves `Gắn lại` links the same transaction ID without another wallet write.
-  This local test requires PostgreSQL, Redis, Go and Chrome and is manual
-  release evidence rather than a protected CI job.
-- Server-side partial-link failure, browser lost-response retry of the
-  transaction create, and deployed-host mobile/desktop UAT remain open.
+  A companion `npm run test:obligations-failure-real-api` passes 1/1 for a real
+  server-side HTTP 400 link rejection after the wallet commit (concurrent
+  repayment consumed the remaining principal) and for a committed HTTP 201
+  wallet create whose browser response is dropped and retried with the exact
+  same key/body. Both tests are local release evidence requiring PostgreSQL,
+  Redis, Go and Chrome; neither is a protected CI job.
+- Deployed-host mobile/desktop UAT remains open.
+- Docs review 2026-12-08: this slice added a disposable acceptance test and
+  package script only; requirement, API, data model, architecture and product
+  behavior are unchanged, so no ADR is needed. The behavior spec above already
+  matches the implemented panel. `docs/CONTEXT.md`, backlog, parity matrix,
+  validation matrix and changelog record the new evidence; deployed-host UAT
+  remains the only open acceptance gate.

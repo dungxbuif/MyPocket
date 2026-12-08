@@ -21,8 +21,9 @@ updated: 2026-12-08
 ## Root web restoration — active, 2026-12-08
 
 Protected `prod-0.0.8` passed app pipeline #167 and ops pipeline #168. Web,
-API and worker are 1/1 on VM100; the Pi5 edge route serves both public hosts.
-Root, deep links, assets, API health and OpenAPI returned 200, and public
+API and worker are 1/1 on VM100; the Pi5 edge route serves both public hosts
+with the promoted `prod-0.0.8` web (1/1). Root, deep links, assets, API health
+and OpenAPI returned 200, and public
 unauthenticated mobile/desktop rendering passed. The protected browser gate
 passed 125/125 on retry after one Portfolio settlement flake. Authenticated
 deployed-host UAT and incomplete parity-matrix rows remain open.
@@ -104,8 +105,15 @@ unlinked; returning as A and linking that existing transaction is the recovery.
 Disposable real Go API/PostgreSQL/Redis/Chromium Sổ nợ acceptance passes
 1/1 for create/edit, real version 409, direct repayment, unlink/relink,
 client-side link failure with link-only retry, archive and deep-link refresh.
-Server-side link failure, browser lost-response create retry and deployed-host
-UAT remain open.
+A companion acceptance passes 1/1 for a real server-side HTTP 400 link
+rejection after the wallet transaction commits (a concurrent repayment
+consumed the remaining principal): the UI keeps the committed transaction id
+and `Gắn lại` links the same row once with no second wallet write. It also
+proves a committed HTTP 201 wallet create whose browser response is dropped
+at the CDP Response stage is retried with the identical frozen key/body and
+replay receipt, leaving one ledger row and one receipt, then links once.
+Owner-B no-read and cross-owner link rejection are included. Deployed-host
+UAT remains open.
 Metadata
 service/browser tests pass 6/6 and 8/8, including UTF-8 byte limits, 375 px
 and root Linux Docker.

@@ -26,9 +26,10 @@ updated: 2026-12-08
 
 Protected source tag `prod-0.0.8` passed app pipeline #167 and promoted through
 ops pipeline #168. The web, API and worker are 1/1 on VM100; the Pi5 edge route
-serves `money.dungxbuif.com` and `money-web.dungxbuif.com`. Public root,
-deep links, assets, API health and OpenAPI returned 200. The protected browser
-job passed 125/125 on retry after one Portfolio settlement flake. Public
+serves `money.dungxbuif.com` and `money-web.dungxbuif.com` with the promoted
+`prod-0.0.8` web (1/1). Public root, deep links, assets, API health and OpenAPI
+returned 200. The protected browser job passed 125/125 on retry after one
+Portfolio settlement flake. Public
 unauthenticated mobile/desktop rendering passed. Authenticated deployed-host
 UAT and remaining parity-matrix rows are open. The earlier `prod-0.0.6` Chrome
 placement and `prod-0.0.7` nested Docker DNS/deploy failures were corrected
@@ -114,8 +115,15 @@ checks pass 4/4 at 375 px on macOS and root Linux. A disposable Go
 API/PostgreSQL/Redis/Chromium run passes 1/1 for create/edit, real version
 409, direct repayment with one SQL transaction/link, unlink/relink without
 duplication, client-side link failure with link-only retry, archive and
-deep-link refresh. Server-side link failure, browser lost-response create
-retry and deployed-host acceptance remain open.
+deep-link refresh. A companion disposable acceptance passes 1/1 for a real
+server-side HTTP 400 link rejection after the wallet commit (a concurrent
+repayment consumed the remaining principal — the UI keeps the committed
+transaction id and the link-only retry links that row once with no second
+wallet write) and for a committed HTTP 201 wallet create whose browser
+response is dropped at the Response stage, retried with the identical
+frozen key/body and replay receipt (one ledger row, one receipt, one link).
+Owner-B no-read and cross-owner link rejection are covered. Deployed-host
+acceptance remains open.
 The Credit wallet panel now ignores a save or delete that completes after its
 owner component unmounts. A Chromium owner-switch test first reproduced a late
 owner-A delete that read A's statement with B's token; after the fix, 375 px

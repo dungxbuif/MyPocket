@@ -49,7 +49,15 @@ shared_fields: [status]
 - Added disposable real-API Chromium Sổ nợ acceptance for create/edit,
   optimistic-version 409, direct repayment, unlink/relink, client-side link
   failure recovery, archive and deep-link refresh, with SQL transaction/link
-  readback (1/1). Deployed-host UAT remains open.
+  readback (1/1). A companion acceptance now proves a real server-side HTTP 400
+  link rejection after the wallet transaction commits: a concurrent repayment
+  consumed the remaining principal, the UI keeps the committed transaction id,
+  and `Gắn lại` links that same row once with no second wallet write. It also
+  proves a committed HTTP 201 wallet create whose browser response is dropped at
+  the CDP Response stage is retried with the identical `Idempotency-Key` and
+  request bytes, receiving the real replay receipt with one ledger row, one
+  mutation receipt and one obligation link; owner B cannot read or link owner
+  A's data. Deployed-host UAT remains open.
 - Added disposable real-API Chromium Credit acceptance for entry, refund,
   paired payment, exact-key receipt replay, real UI 409 and deletion with SQL
   balance/readback checks (1/1). A second companion acceptance now proves both
