@@ -1,0 +1,56 @@
+# MyPocket trên web
+
+Mở **https://money.dungxbuif.com/** và đăng nhập bằng tài khoản MyPocket. Đường
+dẫn này cũng phục vụ API cho ứng dụng iPhone; trang web và API dùng cùng dữ liệu
+tài khoản. Trên trình duyệt hỗ trợ cài ứng dụng web, nút **Cài MyPocket** có thể
+xuất hiện. Nếu không thấy nút, vẫn dùng trang web bình thường trong trình duyệt.
+
+## Tìm chức năng
+
+Thanh điều hướng có **Tổng quan**, **Giao dịch**, **Ngân sách** và **Tài khoản**;
+nút **+** ở giữa mở biểu mẫu thêm giao dịch. Nhấn giữ nút **+** để mở nhập bằng
+AI. Trong **Tài khoản** có **Ví của tôi**, **Nhóm**, **Ngân sách**, **Tháng**,
+**Giao dịch định kỳ**, **Travel Mode**, **Danh mục đầu tư**, **Sổ nợ**,
+**Sổ tín dụng**, **Thông báo**, **Nhập thông báo ngân hàng**, **API Keys**,
+**Cài đặt**, **Báo cáo**, **Phản hồi** và **Trợ lý tài chính**. Từ Tổng quan,
+**Hũ tháng** mở quản lý hũ. Trợ lý mở trong màn riêng; nút quay
+lại đưa bạn về Tài khoản. Bạn có thể lưu đường dẫn của một màn, chẳng hạn
+`/budgets` hoặc `/account/settings`, để mở lại sau khi đăng nhập.
+
+**Tìm giao dịch:** mở kính lúp từ Tổng quan hoặc vào Giao dịch. Từ khóa, loại
+và nhóm chỉ lọc các giao dịch đã tải trong ví và kỳ đang chọn; kết quả trống
+không xóa dữ liệu. **Xuất dữ liệu:** vào Tài khoản → Cài đặt → Xuất dữ liệu để
+tải CSV; hãy giữ tệp ở nơi riêng tư vì nó chứa giao dịch của tài khoản.
+
+## Khi mất mạng
+
+Sau khi trang đã được tải và service worker đã hoạt động, trình duyệt có thể
+mở lại phần vỏ ứng dụng khi mất mạng. Điều đó chưa chứng minh dữ liệu tài chính
+được cập nhật hoặc mọi thao tác đều dùng được ngoại tuyến. Biểu mẫu thêm giao
+dịch/chuyển ví có thể báo **đang chờ đồng bộ**: khoản đó đã lưu trên thiết bị
+nhưng **chưa được máy chủ xác nhận**. Dùng **Thử đồng bộ lại** và kiểm tra sổ
+giao dịch sau khi kết nối trở lại; đừng coi trạng thái chờ là số dư cuối cùng.
+Trình duyệt có thể xóa dữ liệu lưu cục bộ, nên đừng xóa dữ liệu trang khi còn
+khoản đang chờ. Nhập bằng AI và tệp đính kèm cần kết nối mạng.
+
+Nhắc ghi chi tiêu hằng ngày trên web chưa có nút bật hoạt động. Cài đặt hiện
+giải thích giới hạn này; chức năng nhắc trên iPhone là riêng. Xem trạng thái
+triển khai và kiểm thử tại [ma trận parity](../work/tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md)
+và [kiểm toán offline](../work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md).
+UAT có đăng nhập trên host production cho mọi chức năng vẫn đang tiếp tục.
+
+## Tham chiếu cho AI agent và tích hợp
+
+| Mục | Contract hiện tại |
+| --- | --- |
+| Gốc web | `https://money.dungxbuif.com/` |
+| API | `https://money.dungxbuif.com/api/v1`; tài liệu tại `/api/v1/docs/index.html` và [API reference](../architecture/API.md) |
+| Route chính | `/`, `/transactions`, `/budgets`, `/account`, `/assistant` |
+| Route tài khoản | `/account/wallets`, `/account/groups`, `/account/budgets`, `/account/recurring`, `/account/travel`, `/account/portfolio`, `/account/obligations`, `/account/credit`, `/account/notifications`, `/account/bank-imports`, `/account/api-keys`, `/account/settings` |
+| Xác thực | Các route tài chính cần phiên chủ tài khoản; dùng contract tại [Auth API](../architecture/AUTH_API.md). Không đưa token/API key vào URL hoặc nội dung công khai. |
+| Ghi giao dịch | Trạng thái hàng đợi local không phải receipt máy chủ. Contract idempotency/capability tại [Offline Sync API](offline-sync-api.md); chỉ báo đã lưu khi có phản hồi được kiểm chứng. |
+| Mức chứng cứ | Release `prod-0.0.11` xác nhận host, shell và API công khai; [release note](../releases/REL-0.0.11-20261208.md) ghi rõ UAT có đăng nhập và parity tài chính còn mở. |
+
+Trang này mô tả cách dùng và trạng thái đã kiểm chứng; OpenAPI là nguồn chuẩn
+cho chi tiết request/response, còn page specs trong `docs/design/pages/` là
+nguồn chuẩn cho hành vi màn hình.

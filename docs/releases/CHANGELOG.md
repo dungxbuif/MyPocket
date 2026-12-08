@@ -12,6 +12,11 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Corrected the API reference for the live web-root/API split and added a
+  Vietnamese [web guide](../guides/web.md) with navigation, honest offline
+  status and a compact route/API table for AI agents. Documentation only; no
+  application or deployment behavior changed.
+
 - Added `app/scripts/budgets-real-api.test.mjs` and
   `npm run test:budgets-real-api`, a disposable Go API/PostgreSQL/Redis/Vite/
   Chromium acceptance for the existing Budgets page. It proves form

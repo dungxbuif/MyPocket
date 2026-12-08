@@ -94,15 +94,17 @@ returns `200` for the same owner/key/payload, changed payload returns `409`, and
 category, wallet links and receipt commit atomically in the existing ledger.
 See [correction evidence](../work/bugs/MCP-FINAL-REVIEW-20261020.md).
 
-## Production access — 2026-10-13
+## Production access — 2026-12-08
 
 The production API base URL is `https://money.dungxbuif.com/api/v1`. The
-production host now routes directly to the Go API; the root URL `/` does not
-serve the web application. Health is available at `/api/v1/health`, and the
-interactive Swagger UI is `/api/v1/docs/index.html`. This is a deployment
-topology change only: existing API paths, authentication, and request/response
-contracts are unchanged. The native app should continue using the same API base
-URL. See the [production runbook](../operations/DEPLOYMENT.md).
+same production host serves the root web application at `/` and browser deep
+links, while `/api/v1/*` continues to route to the Go API. Health is available
+at `/api/v1/health`, and the interactive Swagger UI is
+`/api/v1/docs/index.html`. The native app continues using the same API base
+URL. Public root, a settings deep link, API health and Swagger returned HTTP
+200 on 2026-12-08; authenticated deployed-host UAT remains open. See the
+[web guide](../guides/web.md), [0.0.11 release receipt](../releases/REL-0.0.11-20261208.md)
+and [production runbook](../operations/DEPLOYMENT.md).
 
 ## Local candidate: savings, recurring budget and forecast — 2026-10-16
 
