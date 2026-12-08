@@ -12,6 +12,17 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added `app/scripts/budgets-real-api.test.mjs` and
+  `npm run test:budgets-real-api`, a disposable Go API/PostgreSQL/Redis/Vite/
+  Chromium acceptance for the existing Budgets page. It proves form
+  create/edit/reload on `/budgets` and `/account/budgets` with exact one-PATCH
+  edits and API/read-only-SQL readback, real API-computed spent from a supported
+  transaction, a second wallet-scoped create/edit/reload at 1440 px, owner-B
+  empty-list and 404 cross-owner isolation with Bearer separation, and no
+  horizontal overflow or fatal console error. Test only: no product, API,
+  schema, runtime or design-contract behavior changed. Local gate PASS 1/1;
+  authenticated deployed-host UAT remains open.
+
 - Aligned the protected production promotion schema and local image smoke
   instructions to migration 63 after the Web Push backend migrations landed.
   The sender remains disabled by default and the browser client is not yet

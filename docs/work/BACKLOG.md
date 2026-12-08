@@ -55,6 +55,14 @@ auth fix, owner-scoped assistant pointer, transaction search and the web image
 promotion/ops route contracts. Open: full action-by-action fixture/deployed-host
 UAT, public-host offline receipt readback and remaining parity gaps. The
 protected release and public route cutover are complete.
+Budgets now passes a disposable real-API/Vite/Chromium acceptance (1/1) at
+375 px and 1440 px: form create/edit/reload on `/budgets` and
+`/account/budgets`, exact one-PATCH edits with API/read-only-SQL readback, real
+API-computed spent from a supported transaction, a second wallet-scoped budget
+at 1440 px, owner-B empty-list/404 isolation with Bearer separation, and no
+overflow or fatal console error. It is a local gate because it needs local
+PostgreSQL/Redis/Go/Chrome; authenticated deployed-host UAT remains open.
+
 Notifications now passes disposable real-API/Chromium acceptance at 375 px:
 two-owner list and mark-read isolation, persisted read state, account-timezone
 dates and real 404 rollback. Goal preference delivery and deployed-host UAT
