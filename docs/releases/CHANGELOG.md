@@ -12,14 +12,20 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added Portfolio unit and price-source editing from the backend catalog. The
+  version from the unit PATCH fences the source PATCH; a failed step reloads
+  actual server state and reports possible partial success. Service contracts
+  pass 7/7 and 375 px Chromium UI passes 6/6 on macOS and root Linux Docker.
+  Real-API and deployed-host acceptance remain open.
 - Added Portfolio asset rename and unused-asset delete with native-aligned
   validation, explicit delete confirmation, 409 recovery and owner isolation.
   Service contracts pass 6/6; browser checks pass 8/8 at 375 px on macOS and
   root Linux Docker. Real-API metadata and deployed-host UAT remain open.
 - Added a protected-tag Chromium gate before web image build. The original
-  four recurring and Portfolio owner/browser suites pass 23/23, correction
-  passes 8/8 and asset metadata passes 8/8 in root Linux Docker and macOS;
-  the protected GitLab pipeline is still awaiting its first source tag.
+  four recurring and Portfolio owner/browser suites pass 23/23; correction and
+  asset metadata pass 8/8 each; unit/source passes 6/6. All browser suites ran
+  on macOS and root Linux Docker. The protected GitLab pipeline is still
+  awaiting its first source tag.
 - Added typed Portfolio trade-correction preview and commit calls, forwarding
   the caller's stable idempotency key. History rows now open replace/void
   editors with reviewed before/after state, frozen retry identity and owner

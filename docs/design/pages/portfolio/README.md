@@ -59,6 +59,48 @@ unused-asset delete contract in `SecondaryFeatureViews.swift`:
   duplicate 409, delete 409 and pending-edit/pending-delete owner switches.
   Deployed-host UAT remains open.
 
+## Web unit and price source — 2026-12-08
+
+The web panel now exposes the native `Đơn vị và nguồn giá` editor per asset:
+
+- `app/src/services/portfolio.ts` types the owner-authenticated
+  `GET /api/v1/portfolio/catalog-config`, `PATCH .../assets/{id}/unit`
+  (`expected_version`, `unit_label`) and `PATCH .../assets/{id}/price-source`
+  (`expected_version`, `price_mode`, optional `product_id`) contracts. Every
+  call reads `getStoredToken()` at call time. Asset DTOs now carry
+  `unit_label`, `unit_confirmed`, `price_mode`, `market_product_id` and
+  `latest_price_source` from `portfolio.go`/`asset_market.go`.
+- Each asset card opens the shared `BaseBottomSheet` form with the current unit,
+  mode and exact product prefilled. The unit choices come only from
+  `asset_types[].units`; automatic mode offers only enabled catalog products
+  whose `kind`, `unit`, `currency` and `valuation_side` match the selected
+  confirmed unit (`gold`/`chỉ|lượng|phân`/`VND`/`buyback`). Display names are
+  never treated as identity, and an incompatible product is cleared when the
+  unit changes.
+- Saving issues the unit PATCH first. The price-source PATCH then uses the
+  version **returned by the unit response**, never the version painted on the
+  stale card. A manual source sends no product identity. The editor closes and
+  the owner-scoped summary/history reload only after both writes succeed.
+- A rejected first write sends no source write. If the second write fails or
+  returns 409, the editor stays open and states that the unit write MAY have
+  succeeded, that the two writes are not atomic, and that the state may have
+  changed; it reloads the real server state, refills the draft from it and
+  allows retry with the current version. It never claims the old data was kept.
+- Manual price edit remains reachable only when `price_mode === "manual"`.
+  Automatic cards explain that the source owns the price and expose no manual
+  price input or update action.
+- Owner switches, logout and unmount clear the catalog, draft and errors,
+  invalidate in-flight unit/source callbacks so the second step is never sent
+  for a previous owner, and release the shared write lock. Busy state blocks
+  repeat save and dismissal.
+- Focused proofs: `npm run test:portfolio-unit-source-service` covers the typed
+  catalog, exact request bodies, token rotation, encoded IDs and 409
+  propagation; `npm run test:portfolio-unit-source-ui` drives the real panel in
+  disposable Chromium at 375px through catalog/prefill, product filtering,
+  manual-mode gating, returned-version chaining, second-write 409 with truthful
+  reload/retry, first-write 409, pending owner switch and manual price update.
+  Disposable real API acceptance and deployed-host UAT remain open.
+
 ## Native list/detail redesign — 2026-11-26
 
 Supersedes the card layout described below where they differ.

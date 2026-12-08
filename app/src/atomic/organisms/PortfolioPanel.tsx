@@ -11,7 +11,7 @@ import { formatVND } from "../utils/format";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 import { dateKeyAt, instantFromLocalDateTime } from "../../services/accountTime";
 import { ApiError } from "../../services/api";
-import { commitPortfolioTradeCorrection, createPortfolioAsset, createPortfolioTrade, deletePortfolioAsset, fetchPortfolioSummary, fetchPortfolioTrades, previewPortfolioTradeCorrection, updatePortfolioAsset, updatePortfolioPrice, type PortfolioAsset, type PortfolioSummary, type PortfolioTrade, type PortfolioTradeCorrectionInput, type PortfolioTradeCorrectionResult } from "../../services/portfolio";
+import { commitPortfolioTradeCorrection, createPortfolioAsset, createPortfolioTrade, deletePortfolioAsset, fetchPortfolioCatalogConfig, fetchPortfolioSummary, fetchPortfolioTrades, previewPortfolioTradeCorrection, updatePortfolioAsset, updatePortfolioAssetUnit, updatePortfolioPrice, updatePortfolioPriceSource, type PortfolioAsset, type PortfolioCatalogConfig, type PortfolioMarketProduct, type PortfolioPriceSourceUpdate, type PortfolioSummary, type PortfolioTrade, type PortfolioTradeCorrectionInput, type PortfolioTradeCorrectionResult } from "../../services/portfolio";
 
 const today = new Date().toISOString().slice(0, 10);
 
@@ -55,6 +55,15 @@ type AssetMetadataDraft = {
   name: string;
 };
 
+type UnitSourceMode = "manual" | "automatic";
+
+type UnitSourceDraft = {
+  assetID: string;
+  unit: string;
+  mode: UnitSourceMode;
+  productID: string;
+};
+
 const utf8Encoder = new TextEncoder();
 
 /** The Go repository trims and then applies `len(string)`, which counts UTF-8 bytes. */
@@ -76,6 +85,43 @@ function validateAssetMetadata(symbol: string, name: string): { symbol: string; 
   if (utf8ByteLength(nextSymbol) > 32) return "Mã tài sản tối đa 32 byte UTF-8 (ký tự tiếng Việt có dấu chiếm nhiều byte).";
   if (utf8ByteLength(nextName) > 160) return "Tên tài sản tối đa 160 byte UTF-8 (ký tự tiếng Việt có dấu chiếm nhiều byte).";
   return { symbol: nextSymbol, name: nextName };
+}
+
+/** A catalog product is only offered when it matches the selected confirmed unit
+ * and the exact backend valuation contract. Display names are never identity. */
+function isCompatibleMarketProduct(product: PortfolioMarketProduct, unit: string) {
+  const nextUnit = unit.trim();
+  return !!nextUnit && product.unit === nextUnit && product.kind === "gold" && product.currency === "VND" && product.valuation_side === "buyback" && product.enabled !== false;
+}
+
+/**
+ * Unit confirmation and price-source binding are two version-fenced writes, not
+ * one transaction. A failure after the unit call must never claim that nothing
+ * changed: the caller reloads the owner-scoped summary and keeps the editor open
+ * so retry uses the version actually returned by the server.
+ */
+function describeUnitSourceFailure(error: unknown, phase: "unit" | "source") {
+  const message = error instanceof Error ? error.message : "Không thể lưu đơn vị hoặc nguồn giá.";
+  if (phase === "unit") {
+    if (error instanceof ApiError && error.status === 409) {
+      return `Máy chủ từ chối lần ghi đơn vị (409): ${message} Nguồn giá chưa được gửi. Danh mục đã được tải lại; hãy kiểm tra rồi thử lại với phiên bản hiện tại.`;
+    }
+    if (error instanceof ApiError && error.status > 0 && error.status < 500) {
+      return `Máy chủ từ chối lần ghi đơn vị (${error.status}): ${message} Nguồn giá chưa được gửi. Danh mục đã được tải lại; hãy thử lại với phiên bản hiện tại.`;
+    }
+    return `Không có phản hồi chắc chắn cho lần ghi đơn vị, nên đơn vị CÓ THỂ đã được lưu. Nguồn giá chưa được gửi. Danh mục đã được tải lại với trạng thái thực tế; hãy kiểm tra rồi thử lại với phiên bản hiện tại. ${message}`;
+  }
+  const conflict = error instanceof ApiError && error.status === 409;
+  return `Lần ghi đơn vị CÓ THỂ đã thành công, nhưng lần ghi nguồn giá${conflict ? " bị xung đột (409)" : " thất bại"}. Hai lần ghi không nguyên tử và trạng thái có thể đã thay đổi. Danh mục đã được tải lại với trạng thái thực tế; hãy kiểm tra đơn vị/nguồn giá hiện tại rồi thử lại với phiên bản hiện tại. ${message}`;
+}
+
+function unitSourceDraftForAsset(asset: PortfolioAsset): UnitSourceDraft {
+  return {
+    assetID: asset.id,
+    unit: asset.unit_label?.trim() ?? "",
+    mode: asset.price_mode === "automatic" ? "automatic" : "manual",
+    productID: asset.market_product_id ?? "",
+  };
 }
 
 /** Replace and void both review the exact JSON body that commit will send. */
@@ -181,6 +227,18 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
   const metadataLockRef = useRef(false);
   const metadataSessionRef = useRef(0);
 
+  // Unit/price-source editor. The catalog is backend-owned; both writes are
+  // version-fenced and owned by the current session, so a late callback from a
+  // previous owner can neither paint nor send the second step.
+  const [catalog, setCatalog] = useState<PortfolioCatalogConfig | null>(null);
+  const [catalogError, setCatalogError] = useState("");
+  const [catalogBusy, setCatalogBusy] = useState(false);
+  const [unitSourceDraft, setUnitSourceDraft] = useState<UnitSourceDraft | null>(null);
+  const [unitSourceError, setUnitSourceError] = useState("");
+  const [unitSourceBusy, setUnitSourceBusy] = useState(false);
+  const unitSourceLockRef = useRef(false);
+  const unitSourceSessionRef = useRef(0);
+
   // Generation guard mirroring RecurringPanel's native loadGeneration contract:
   // a response from an abandoned load (owner switch, refresh, logout) never
   // paints, and a failed reload drops the previously painted summary instead
@@ -193,9 +251,10 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
     ++ownerEpochRef.current;
     ++correctionSessionRef.current;
     ++metadataSessionRef.current;
+    ++unitSourceSessionRef.current;
   }, [ownerID]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<PortfolioSummary | null> => {
     const generation = ++generationRef.current;
     const ownerEpoch = ownerEpochRef.current;
     // A stale response is either from an abandoned load (refresh/owner switch)
@@ -207,7 +266,7 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
     try {
       nextSummary = await fetchPortfolioSummary();
     } catch (nextError) {
-      if (stale()) return;
+      if (stale()) return null;
       // Drop the previous owner's summary and history instead of showing them
       // around an error banner.
       setSummary(null);
@@ -215,9 +274,9 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
       setHistoryLoading(false);
       setError(nextError instanceof Error ? nextError.message : "Không thể tải danh mục đầu tư.");
       setLoading(false);
-      return;
+      return null;
     }
-    if (stale()) return;
+    if (stale()) return null;
     setSummary(nextSummary);
     setLoading(false);
     setHistoryLoading(true);
@@ -225,7 +284,7 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
     // repository does not populate `trades`. Late responses are discarded by
     // the same generation/owner guard before any row is painted.
     const historyResults = await Promise.allSettled(nextSummary.assets.map(asset => fetchPortfolioTrades(asset.id)));
-    if (stale()) return;
+    if (stale()) return null;
     const nextTrades: Record<string, PortfolioTrade[]> = {};
     let historyFailure = "";
     historyResults.forEach((result, index) => {
@@ -239,6 +298,26 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
     setTradesByAsset(nextTrades);
     setHistoryLoading(false);
     if (historyFailure) setError(historyFailure);
+    return nextSummary;
+  }, []);
+
+  // The catalog is backend-owned and only needed while the unit/source editor is
+  // open. Capture the owner epoch so a late response cannot populate a newer
+  // owner's editor.
+  const loadCatalog = useCallback(async () => {
+    const ownerEpoch = ownerEpochRef.current;
+    setCatalogBusy(true);
+    setCatalogError("");
+    try {
+      const nextCatalog = await fetchPortfolioCatalogConfig();
+      if (ownerEpochRef.current !== ownerEpoch) return;
+      setCatalog(nextCatalog);
+    } catch (nextError) {
+      if (ownerEpochRef.current !== ownerEpoch) return;
+      setCatalogError(nextError instanceof Error ? nextError.message : "Danh mục loại tài sản chưa khả dụng trên máy chủ hiện tại.");
+    } finally {
+      if (ownerEpochRef.current === ownerEpoch) setCatalogBusy(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -275,6 +354,17 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
       setDeleteTarget(null);
       setDeleteError("");
       setDeleteBusy(false);
+      // Drop the previous owner's unit/source draft, catalog and errors. Its
+      // late callbacks are invalidated by the session id before the chain can
+      // send the price-source write.
+      unitSourceSessionRef.current += 1;
+      unitSourceLockRef.current = false;
+      setUnitSourceDraft(null);
+      setUnitSourceError("");
+      setUnitSourceBusy(false);
+      setCatalog(null);
+      setCatalogError("");
+      setCatalogBusy(false);
       // Release the current owner's write lock without letting a late write
       // from the previous owner clear the next owner's lock (sequence ids).
       activeWriteRef.current = null;
@@ -489,6 +579,127 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
     }
   };
 
+  const openUnitSource = (asset: PortfolioAsset) => {
+    if (activeWriteRef.current !== null) return;
+    unitSourceSessionRef.current += 1;
+    unitSourceLockRef.current = false;
+    setUnitSourceError("");
+    setUnitSourceDraft(unitSourceDraftForAsset(asset));
+    void loadCatalog();
+  };
+
+  const updateUnitSource = (patch: Partial<UnitSourceDraft>) => {
+    if (unitSourceBusy) return;
+    setUnitSourceError("");
+    setUnitSourceDraft(current => {
+      if (!current) return current;
+      const next = { ...current, ...patch };
+      if (patch.unit !== undefined) {
+        const product = catalog?.products.find(entry => entry.id === next.productID);
+        if (product && !isCompatibleMarketProduct(product, next.unit)) next.productID = "";
+      }
+      return next;
+    });
+  };
+
+  const closeUnitSource = () => {
+    if (unitSourceBusy) return;
+    unitSourceSessionRef.current += 1;
+    setUnitSourceDraft(null);
+    setUnitSourceError("");
+  };
+
+  const saveUnitSource = async () => {
+    const draft = unitSourceDraft;
+    if (!draft || unitSourceLockRef.current || activeWriteRef.current !== null) return;
+    const asset = assets.find(entry => entry.id === draft.assetID);
+    if (!asset || !Number.isSafeInteger(asset.version) || asset.version <= 0) {
+      setUnitSourceError("Tài sản chưa có phiên bản hiện tại. Hãy làm mới danh mục rồi thử lại.");
+      return;
+    }
+    const unit = draft.unit.trim();
+    if (!unit) {
+      setUnitSourceError("Chọn một đơn vị từ danh mục.");
+      return;
+    }
+    const selectedProduct = (catalog?.products ?? []).find(product => product.id === draft.productID && isCompatibleMarketProduct(product, unit));
+    if (draft.mode === "automatic" && !selectedProduct) {
+      setUnitSourceError("Chọn một nguồn giá tự động khớp đơn vị hoặc chuyển sang Nhập thủ công.");
+      return;
+    }
+    const writeID = beginWrite();
+    if (writeID === null) return;
+    const ownerEpoch = ownerEpochRef.current;
+    const sessionID = unitSourceSessionRef.current;
+    unitSourceLockRef.current = true;
+    setUnitSourceBusy(true);
+    setSaving(true);
+    setUnitSourceError("");
+
+    const refillFromServer = (reloaded: PortfolioSummary | null) => {
+      const restored = reloaded?.assets.find(entry => entry.id === draft.assetID);
+      setUnitSourceDraft(current => {
+        if (!current || current.assetID !== draft.assetID) return current;
+        return restored ? unitSourceDraftForAsset(restored) : null;
+      });
+    };
+
+    try {
+      let confirmed: PortfolioAsset;
+      try {
+        confirmed = await updatePortfolioAssetUnit(draft.assetID, { expected_version: asset.version, unit_label: unit });
+      } catch (nextError) {
+        if (ownerEpochRef.current !== ownerEpoch || unitSourceSessionRef.current !== sessionID) return;
+        const message = describeUnitSourceFailure(nextError, "unit");
+        setUnitSourceError(message);
+        const reloaded = await load();
+        if (ownerEpochRef.current !== ownerEpoch || unitSourceSessionRef.current !== sessionID) return;
+        refillFromServer(reloaded);
+        return;
+      }
+      if (ownerEpochRef.current !== ownerEpoch || unitSourceSessionRef.current !== sessionID) return;
+      const nextVersion = confirmed.version;
+      if (!Number.isSafeInteger(nextVersion) || nextVersion <= 0) {
+        const message = describeUnitSourceFailure(new Error("Máy chủ không trả về phiên bản tài sản sau khi lưu đơn vị."), "source");
+        setUnitSourceError(message);
+        const reloaded = await load();
+        if (ownerEpochRef.current !== ownerEpoch || unitSourceSessionRef.current !== sessionID) return;
+        refillFromServer(reloaded);
+        return;
+      }
+      let sourceInput: PortfolioPriceSourceUpdate;
+      if (draft.mode === "automatic" && selectedProduct) {
+        sourceInput = { expected_version: nextVersion, price_mode: "automatic", product_id: selectedProduct.id };
+      } else {
+        sourceInput = { expected_version: nextVersion, price_mode: "manual" };
+      }
+      try {
+        await updatePortfolioPriceSource(draft.assetID, sourceInput);
+      } catch (nextError) {
+        if (ownerEpochRef.current !== ownerEpoch || unitSourceSessionRef.current !== sessionID) return;
+        const message = describeUnitSourceFailure(nextError, "source");
+        setUnitSourceError(message);
+        const reloaded = await load();
+        if (ownerEpochRef.current !== ownerEpoch || unitSourceSessionRef.current !== sessionID) return;
+        refillFromServer(reloaded);
+        return;
+      }
+      if (ownerEpochRef.current !== ownerEpoch || unitSourceSessionRef.current !== sessionID) return;
+      // Both server writes succeeded; only now may the editor close and the
+      // owner-scoped summary/history repaint.
+      unitSourceSessionRef.current += 1;
+      setUnitSourceDraft(null);
+      await load();
+    } finally {
+      endWrite(writeID);
+      if (ownerEpochRef.current === ownerEpoch) {
+        unitSourceLockRef.current = false;
+        setUnitSourceBusy(false);
+        setSaving(false);
+      }
+    }
+  };
+
   const openCorrection = (asset: PortfolioAsset, trade: PortfolioTrade, operation: CorrectionOperation) => {
     if (activeWriteRef.current !== null) return;
     correctionSessionRef.current += 1;
@@ -640,30 +851,39 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
   if (loading && !summary) return <StatusMessage>Đang tải danh mục đầu tư...</StatusMessage>;
   if (!summary) return <div className="space-y-3"><StatusMessage tone="danger">{error || "Không thể tải danh mục đầu tư."}</StatusMessage><BaseButton variant="ghost" onClick={() => void load()}>Thử lại</BaseButton></div>;
 
+  const unitSourceAsset = unitSourceDraft ? assets.find(asset => asset.id === unitSourceDraft.assetID) : undefined;
+
   return <section className="space-y-3">
     <header className="grid grid-cols-[1fr_auto] items-center"><div><Text as="h1" size="lg" weight="bold">Danh mục đầu tư</Text><Text size="sm" tone="secondary">Theo dõi mua bán độc lập với số dư ví</Text></div><BaseButton variant="chip" size="sm" onClick={() => void load()}>Làm mới</BaseButton></header>
     {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
     <SurfaceCard padding="md"><SectionTitle title="Tổng danh mục" /><div className="mt-3 grid grid-cols-2 gap-2"><Metric label="Giá vốn" value={summary.total_cost_basis} /><Metric label="Giá trị hiện tại" value={summary.total_market_value} unknown={summary.total_market_value == null} /><Metric label="Lãi/lỗ chưa thực hiện" value={summary.total_unrealized_pnl} unknown={summary.total_unrealized_pnl == null} /></div></SurfaceCard>
     <SurfaceCard padding="md"><SectionTitle title="Thêm tài sản" /><div className="mt-3 grid gap-3 sm:grid-cols-2"><FormField label="Mã"><BaseTextInput value={assetForm.symbol} onChange={event => setAssetForm({ ...assetForm, symbol: event.target.value })} placeholder="VN30F" /></FormField><FormField label="Tên"><BaseTextInput value={assetForm.name} onChange={event => setAssetForm({ ...assetForm, name: event.target.value })} placeholder="Quỹ chỉ số" /></FormField></div><BaseButton className="mt-3 w-full" disabled={saving || !assetForm.symbol.trim() || !assetForm.name.trim()} loading={saving} onClick={() => void addAsset()}>Thêm tài sản</BaseButton></SurfaceCard>
     <SurfaceCard padding="md"><SectionTitle title="Ghi giao dịch" /><div className="mt-3 space-y-3"><FormField label="Tài sản"><BaseSelect value={tradeForm.assetID} onChange={event => setTradeForm({ ...tradeForm, assetID: event.target.value })}><option value="">Chọn tài sản</option>{assets.map(asset => <option key={asset.id} value={asset.id}>{asset.symbol} · {asset.name}</option>)}</BaseSelect></FormField><div className="grid grid-cols-2 gap-3"><FormField label="Loại"><BaseSelect value={tradeForm.side} onChange={event => setTradeForm({ ...tradeForm, side: event.target.value as "buy" | "sell" })}><option value="buy">Mua</option><option value="sell">Bán</option></BaseSelect></FormField><FormField label="Khối lượng"><BaseTextInput value={tradeForm.quantity} onChange={event => setTradeForm({ ...tradeForm, quantity: event.target.value })} inputMode="decimal" placeholder="1.5" /></FormField><FormField label="Giá đơn vị"><BaseTextInput value={tradeForm.unitPrice} onChange={event => setTradeForm({ ...tradeForm, unitPrice: event.target.value })} inputMode="numeric" placeholder="100000" /></FormField><FormField label="Phí"><BaseTextInput value={tradeForm.fee} onChange={event => setTradeForm({ ...tradeForm, fee: event.target.value })} inputMode="numeric" /></FormField><FormField label="Ngày"><BaseTextInput type="date" value={tradeForm.occurredAt} onChange={event => setTradeForm({ ...tradeForm, occurredAt: event.target.value })} /></FormField></div><BaseButton className="w-full" disabled={saving || !selectedAsset || !tradeForm.quantity || !tradeForm.unitPrice} loading={saving} onClick={() => void addTrade()}>Lưu giao dịch</BaseButton></div></SurfaceCard>
-    {assets.length === 0 ? <StatusMessage variant="plain">Chưa có tài sản. Thêm tài sản để bắt đầu ghi lịch sử mua bán.</StatusMessage> : <div className="space-y-3">{assets.map(asset => <AssetCard key={asset.id} asset={asset} position={summary.positions.find(position => position.asset_id === asset.id)} trades={tradesByAsset[asset.id]} historyLoading={historyLoading} timezone={timezone} priceDraft={priceDrafts[asset.id] ?? (asset.latest_price != null ? String(asset.latest_price) : "")} onPriceDraft={value => setPriceDrafts(current => ({ ...current, [asset.id]: value }))} onSavePrice={() => void savePrice(asset)} correctionDisabled={saving || correctionBusy} onCorrect={(trade, operation) => openCorrection(asset, trade, operation)} actionsDisabled={saving || correctionBusy || metadataBusy || deleteBusy} canDelete={Array.isArray(tradesByAsset[asset.id]) && tradesByAsset[asset.id].length === 0} onEdit={() => openAssetMetadata(asset)} onDelete={() => openDeleteAsset(asset)} />)}</div>}
+    {assets.length === 0 ? <StatusMessage variant="plain">Chưa có tài sản. Thêm tài sản để bắt đầu ghi lịch sử mua bán.</StatusMessage> : <div className="space-y-3">{assets.map(asset => <AssetCard key={asset.id} asset={asset} position={summary.positions.find(position => position.asset_id === asset.id)} trades={tradesByAsset[asset.id]} historyLoading={historyLoading} timezone={timezone} priceDraft={priceDrafts[asset.id] ?? (asset.latest_price != null ? String(asset.latest_price) : "")} onPriceDraft={value => setPriceDrafts(current => ({ ...current, [asset.id]: value }))} onSavePrice={() => void savePrice(asset)} correctionDisabled={saving || correctionBusy} onCorrect={(trade, operation) => openCorrection(asset, trade, operation)} actionsDisabled={saving || correctionBusy || metadataBusy || deleteBusy || unitSourceBusy} canDelete={Array.isArray(tradesByAsset[asset.id]) && tradesByAsset[asset.id].length === 0} onEdit={() => openAssetMetadata(asset)} onEditUnitSource={() => openUnitSource(asset)} onDelete={() => openDeleteAsset(asset)} />)}</div>}
     {metadataDraft ? <AssetMetadataSheet draft={metadataDraft} error={metadataError} busy={metadataBusy} onChange={updateAssetMetadata} onSave={() => void saveAssetMetadata()} onClose={closeAssetMetadata} /> : null}
     {deleteTarget ? <PortfolioDeleteConfirm asset={deleteTarget} error={deleteError} busy={deleteBusy} onCancel={closeDeleteAsset} onConfirm={() => void confirmDeleteAsset()} /> : null}
+    {unitSourceDraft && unitSourceAsset ? <UnitSourceSheet asset={unitSourceAsset} draft={unitSourceDraft} catalog={catalog} catalogError={catalogError} catalogBusy={catalogBusy} error={unitSourceError} busy={unitSourceBusy} onChange={updateUnitSource} onReloadCatalog={() => void loadCatalog()} onSave={() => void saveUnitSource()} onClose={closeUnitSource} /> : null}
     {correction ? <CorrectionSheet draft={correction} review={correctionReview} error={correctionError} notice={correctionNotice} busy={correctionBusy} frozen={correctionFrozen} timezone={timezone} onChange={updateCorrection} onPreview={() => void previewCorrection()} onCommit={() => void commitCorrection()} onClose={requestCloseCorrection} /> : null}
   </section>;
 }
 
 function Metric({ label, value, unknown = false }: { label: string; value?: number; unknown?: boolean }) { return <SurfaceCard padding="sm" tone="muted" elevation="flat"><Text size="xs" tone="secondary">{label}</Text><Text numeric weight="bold" className="mt-1">{unknown ? "Chưa có giá" : formatVND(value ?? 0)}</Text></SurfaceCard>; }
 
-function AssetCard({ asset, position, trades, historyLoading, timezone, priceDraft, onPriceDraft, onSavePrice, correctionDisabled, onCorrect, actionsDisabled, canDelete, onEdit, onDelete }: { asset: PortfolioAsset; position?: PortfolioSummary["positions"][number]; trades?: PortfolioTrade[]; historyLoading: boolean; timezone: string; priceDraft: string; onPriceDraft: (value: string) => void; onSavePrice: () => void; correctionDisabled: boolean; onCorrect: (trade: PortfolioTrade, operation: CorrectionOperation) => void; actionsDisabled: boolean; canDelete: boolean; onEdit: () => void; onDelete: () => void }) {
+function AssetCard({ asset, position, trades, historyLoading, timezone, priceDraft, onPriceDraft, onSavePrice, correctionDisabled, onCorrect, actionsDisabled, canDelete, onEdit, onEditUnitSource, onDelete }: { asset: PortfolioAsset; position?: PortfolioSummary["positions"][number]; trades?: PortfolioTrade[]; historyLoading: boolean; timezone: string; priceDraft: string; onPriceDraft: (value: string) => void; onSavePrice: () => void; correctionDisabled: boolean; onCorrect: (trade: PortfolioTrade, operation: CorrectionOperation) => void; actionsDisabled: boolean; canDelete: boolean; onEdit: () => void; onEditUnitSource: () => void; onDelete: () => void }) {
+  const automaticPrice = asset.price_mode === "automatic";
+  const unitLabel = asset.unit_label?.trim() || "Chưa xác nhận";
   return <SurfaceCard padding="md">
     <div className="flex items-start justify-between gap-3"><div className="min-w-0 flex-1"><Text weight="bold" className="wrap-anywhere">{asset.symbol}</Text><Text size="sm" tone="secondary" className="wrap-anywhere">{asset.name}</Text></div><Text numeric size="sm" weight="semibold" className="shrink-0">{position?.quantity ?? "0"}</Text></div>
+    <Text size="xs" tone="secondary" className="mt-1 wrap-anywhere">Đơn vị: {unitLabel} · {automaticPrice ? "Giá tự động" : "Giá thủ công"}{automaticPrice && asset.latest_price_source ? ` · ${asset.latest_price_source}` : ""}</Text>
     <div className="mt-2 flex flex-wrap gap-1">
       <BaseButton variant="ghost" size="sm" aria-label={`Sửa tên và mã ${asset.symbol}`} disabled={actionsDisabled} onClick={onEdit}>Sửa tên và mã</BaseButton>
+      <BaseButton variant="ghost" size="sm" aria-label={`Đơn vị và nguồn giá ${asset.symbol}`} disabled={actionsDisabled} onClick={onEditUnitSource}>Đơn vị và nguồn giá</BaseButton>
       {canDelete ? <BaseButton variant="ghost" size="sm" aria-label={`Xóa tài sản ${asset.symbol}`} disabled={actionsDisabled} onClick={onDelete}>Xóa tài sản</BaseButton> : null}
     </div>
     <div className="mt-3 grid grid-cols-2 gap-2"><Metric label="Giá vốn" value={position?.cost_basis ?? 0} /><Metric label="Bình quân" value={position?.average_cost ?? 0} /><Metric label="Giá trị" value={position?.market_value} unknown={position?.market_value == null} /><Metric label="Lãi/lỗ" value={position?.unrealized_pnl} unknown={position?.unrealized_pnl == null} /></div>
-    <div className="mt-3 flex items-end gap-2"><FormField label="Giá hiện tại"><BaseTextInput value={priceDraft} onChange={event => onPriceDraft(event.target.value)} inputMode="numeric" placeholder="Để trống nếu chưa biết" /></FormField><BaseButton variant="secondary" size="sm" onClick={onSavePrice}>Cập nhật</BaseButton></div>
+    {automaticPrice
+      ? <div className="mt-3"><Text size="xs" tone="secondary" className="wrap-anywhere">Giá hiện tại do nguồn tự động cung cấp. Đổi sang Giá thủ công trong “Đơn vị và nguồn giá” nếu muốn tự nhập giá.</Text></div>
+      : <div className="mt-3 flex items-end gap-2"><FormField label="Giá hiện tại"><BaseTextInput aria-label={`Giá hiện tại ${asset.symbol}`} value={priceDraft} onChange={event => onPriceDraft(event.target.value)} inputMode="numeric" placeholder="Để trống nếu chưa biết" /></FormField><BaseButton variant="secondary" size="sm" aria-label={`Cập nhật giá ${asset.symbol}`} onClick={onSavePrice}>Cập nhật</BaseButton></div>}
     <div className="mt-3 border-t border-line pt-3">
       <div className="flex items-center justify-between gap-2"><Text size="xs" tone="secondary" weight="semibold">Lịch sử giao dịch</Text>{trades ? <Text size="xs" tone="secondary">{trades.length} giao dịch</Text> : null}</div>
       {trades === undefined && historyLoading ? <Text size="xs" tone="secondary" className="mt-1">Đang tải lịch sử giao dịch...</Text>
@@ -671,6 +891,53 @@ function AssetCard({ asset, position, trades, historyLoading, timezone, priceDra
         : <ul className="mt-2 space-y-2">{trades.map(trade => <li key={trade.id}><div className="flex items-start justify-between gap-3"><div><Text size="sm" weight="semibold">{trade.side === "buy" ? "Mua" : "Bán"} {trade.quantity}</Text><Text size="xs" tone="secondary" numeric>Đơn giá {formatVND(trade.unit_price)} · Phí {formatVND(trade.fee)}</Text></div><Text size="xs" tone="secondary" className="shrink-0">{formatTradeDate(trade.occurred_at, timezone)}</Text></div><div className="mt-1 flex flex-wrap gap-1"><BaseButton variant="ghost" size="sm" aria-label={`Sửa giao dịch ${trade.id}`} disabled={correctionDisabled} onClick={() => onCorrect(trade, "replace")}>Sửa giao dịch</BaseButton><BaseButton variant="ghost" size="sm" aria-label={`Hủy giao dịch ${trade.id}`} disabled={correctionDisabled} onClick={() => onCorrect(trade, "void")}>Hủy giao dịch</BaseButton></div></li>)}</ul>}
     </div>
   </SurfaceCard>;
+}
+
+function UnitSourceSheet({ asset, draft, catalog, catalogError, catalogBusy, error, busy, onChange, onReloadCatalog, onSave, onClose }: { asset: PortfolioAsset; draft: UnitSourceDraft; catalog: PortfolioCatalogConfig | null; catalogError: string; catalogBusy: boolean; error: string; busy: boolean; onChange: (patch: Partial<UnitSourceDraft>) => void; onReloadCatalog: () => void; onSave: () => void; onClose: () => void }) {
+  const units = catalog ? catalog.asset_types.flatMap(type => type.units) : [];
+  const knownUnit = units.some(unit => unit.code === draft.unit);
+  const products = (catalog?.products ?? []).filter(product => isCompatibleMarketProduct(product, draft.unit));
+  const productReady = draft.mode === "manual" || products.some(product => product.id === draft.productID);
+  const draftReady = draft.unit.trim().length > 0 && productReady;
+  return <BaseBottomSheet presentation="form" title="Đơn vị và nguồn giá" closeLabel="Hủy" closingDisabled={busy} onClose={onClose}
+    footer={<div className="flex gap-2">
+      <BaseButton className="flex-1" variant="secondary" size="lg" disabled={busy} onClick={onClose}>Hủy</BaseButton>
+      <BaseButton className="flex-1" size="lg" disabled={busy || !draftReady} loading={busy} loadingLabel="Đang lưu..." onClick={onSave}>Lưu đơn vị / nguồn giá</BaseButton>
+    </div>}>
+    <div className="space-y-3">
+      <StatusMessage variant="plain">Đơn vị và nguồn giá được lưu thành hai bước có kiểm tra phiên bản. Nếu bước sau lỗi, ứng dụng tải lại trạng thái thực tế thay vì cho rằng thao tác là nguyên tử.</StatusMessage>
+      <SurfaceCard tone="form" padding="md">
+        <Text weight="semibold" className="wrap-anywhere">{asset.symbol} · {asset.name}</Text>
+        <div className="mt-3 space-y-3">
+          <FormField label="Đơn vị">
+            <BaseSelect aria-label="Đơn vị tài sản" value={draft.unit} disabled={busy} onChange={event => onChange({ unit: event.target.value })}>
+              <option value="">Chọn đơn vị</option>
+              {draft.unit && !knownUnit ? <option value={draft.unit}>{draft.unit} (hiện tại)</option> : null}
+              {units.map(unit => <option key={unit.code} value={unit.code}>{unit.label}</option>)}
+            </BaseSelect>
+          </FormField>
+          <FormField label="Nguồn giá">
+            <BaseSelect aria-label="Nguồn giá" value={draft.mode} disabled={busy} onChange={event => onChange({ mode: event.target.value as UnitSourceMode })}>
+              <option value="manual">Nhập thủ công</option>
+              <option value="automatic">Giá tự động</option>
+            </BaseSelect>
+          </FormField>
+          {draft.mode === "automatic" ? (
+            products.length > 0 ? <FormField label="Nguồn giá tự động">
+              <BaseSelect aria-label="Nguồn giá tự động" value={draft.productID} disabled={busy} onChange={event => onChange({ productID: event.target.value })}>
+                <option value="">Chọn nguồn giá</option>
+                {products.map(product => <option key={product.id} value={product.id}>{product.name} · {product.unit}</option>)}
+              </BaseSelect>
+            </FormField> : <StatusMessage variant="plain">Đơn vị này chưa có nguồn giá tự động; hãy chọn Nhập thủ công.</StatusMessage>
+          ) : null}
+        </div>
+      </SurfaceCard>
+      <BaseButton variant="ghost" size="sm" disabled={busy || catalogBusy} onClick={onReloadCatalog}>{catalogBusy ? "Đang tải danh mục..." : "Tải lại danh mục"}</BaseButton>
+      {catalogBusy && !catalog ? <StatusMessage variant="plain">Đang tải danh mục loại tài sản...</StatusMessage> : null}
+      {catalogError ? <StatusMessage tone="danger">{catalogError}</StatusMessage> : null}
+      {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
+    </div>
+  </BaseBottomSheet>;
 }
 
 function AssetMetadataSheet({ draft, error, busy, onChange, onSave, onClose }: { draft: AssetMetadataDraft; error: string; busy: boolean; onChange: (patch: Partial<AssetMetadataDraft>) => void; onSave: () => void; onClose: () => void }) {
