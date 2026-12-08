@@ -28,6 +28,13 @@ shared_fields: [status]
   basic/goal/credit wallets, scoped ledger, a real transaction edit with SQL
   readback, deep links, two-owner and 401 isolation at 375 px and desktop.
   Deployed-host UAT remains open.
+- Added a disposable real-API wallet lifecycle acceptance that starts from zero
+  wallets and creates basic, goal and credit through the real wallet-management
+  create sheet. It checks API/SQL metadata, blocks an invalid goal draft before
+  any POST, activates an excluded (dormant) goal into the aggregate with one
+  PATCH, verifies a real 409 delete conflict keeps the non-empty wallet and its
+  ledger row, and reloads list/detail/scoped-ledger routes with owner-B no-read
+  isolation at 375 px and desktop (1/1 twice). Deployed-host UAT remains open.
 - Added disposable real-API Chromium Notifications acceptance for inbox order,
   local-midnight dates, read-state persistence, real 404 rollback and two-owner
   isolation at 375 px (1/1). Controlled rows are seeded only in a disposable

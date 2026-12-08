@@ -45,7 +45,12 @@ checks for basic, goal and credit wallets, edit refresh, owner isolation, deep
 link and responsive layout. Disposable real-API/Chromium acceptance now passes
 1/1 for API-created basic/goal/credit wallets, distinct list actions,
 transaction edit and SQL readback, deep links, owner isolation, real 401 and
-375 px/desktop layout. Deployed-host UAT remains open.
+375 px/desktop layout. A second disposable lifecycle acceptance passes 1/1
+twice starting from zero wallets: all three types are created through the real
+create sheet, an invalid goal draft cannot POST, an excluded (dormant) goal is
+activated into the aggregate with one PATCH, a real 409 delete conflict keeps
+the non-empty wallet and ledger row, and list/detail/scoped-ledger reloads plus
+owner-B no-read isolation pass at 375 px/desktop. Deployed-host UAT remains open.
 Wallet-list owner handoff is now fenced: Chromium passed 9/9 for first-frame
 privacy, late A reads/delete, B 401 and responsive layout after catching real
 pre-fix failures. Protected-tag and deployed-host checks remain open.
