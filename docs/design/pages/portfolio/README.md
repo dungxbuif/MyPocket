@@ -136,8 +136,11 @@ The web create form now matches the native `Thêm tài sản` catalog contract i
   `npm run test:portfolio-asset-create-ui` drives the real panel in disposable
   Chromium at 375px through catalog gating, trimmed body, rapid-click blocking,
   exact-body/key retry, edit/owner invalidation, in-flight owner isolation, 409,
-  UTF-8 limits and failing/empty/recovered catalog states. Disposable real API
-  acceptance and deployed-host UAT remain open.
+  UTF-8 limits and failing/empty/recovered catalog states.
+  `npm run test:portfolio-asset-create-real-api` passes 1/1 on disposable Go
+  API, PostgreSQL, Redis and Chromium for real catalog selection, exact-key
+  receipt replay, one owner asset and duplicate 409 draft retention.
+  Deployed-host UAT remains open.
 
 ## Web trade create with optional wallet settlement — 2026-12-08
 

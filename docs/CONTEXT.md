@@ -48,7 +48,9 @@ Linux. Real-API and public UAT remain open.
 Portfolio asset creation now requires a catalog unit, enforces backend UTF-8
 limits and reuses one body/key after an ambiguous response. Service contracts
 pass 5/5 and Chromium UI passes 11/11 at 375 px on macOS and root Linux.
-Real-API create receipt replay and public UAT remain open.
+Disposable Go API/PostgreSQL/Redis/Chromium acceptance passes 1/1 for a real
+catalog create, exact-key receipt replay, one owner asset and a duplicate 409
+that keeps the draft. Public UAT remains open.
 Portfolio trade creation now offers optional wallet settlement with an eligible
 VND wallet, direction-appropriate principal category, optional fee category and
 separate report flags. The trade body and caller-owned idempotency key are

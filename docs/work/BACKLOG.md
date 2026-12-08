@@ -42,7 +42,7 @@ remain open.
 Portfolio trade corrections pass 8/8 local Chromium UI checks and 1/1
 disposable real Go API/PostgreSQL/Redis/Chromium acceptance for replace/void,
 receipt replay and zero wallet ledger side effects. Remaining Portfolio work
-includes real-API metadata, unit/source and asset-create acceptance, plus
+includes real-API metadata and unit/source acceptance, plus
 public-host UAT. Local settlement service/browser checks pass 7/7 and 13/13,
 including optional wallet/categories, fee and report flags, frozen keyed retry,
 held-POST form lock and owner isolation at 375 px on macOS and root Linux.
@@ -63,6 +63,9 @@ Unit/source service/browser tests pass 7/7 and 6/6 with version-chained writes,
 partial-failure readback and owner isolation.
 Catalog-first asset creation passes 5/5 service and 11/11 Chromium checks for
 required unit, stable keyed retry, duplicate-click lock and owner isolation.
+Disposable real Go API/PostgreSQL/Redis/Chromium creation acceptance passes
+1/1 for catalog unit selection, exact-key receipt replay, one owner asset and
+duplicate 409 preserving the draft; public-host UAT remains open.
 Recurring owner isolation, native interval parsing, same-item draft retention
 and run-due pending reset pass real Chromium tests. A disposable real API and
 Chromium run proves edit/pause/resume/run-due exactly once and delete preserving

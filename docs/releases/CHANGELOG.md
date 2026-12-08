@@ -29,7 +29,9 @@ shared_fields: [status]
 - Required a backend catalog unit when creating Portfolio assets and kept one
   stable idempotency key/body for ambiguous retries. Service contracts pass
   5/5 and Chromium UI passes 11/11 at 375 px on macOS and root Linux Docker.
-  Real-API receipt replay and deployed-host acceptance remain open.
+  Disposable real API acceptance passes 1/1 for catalog-backed creation,
+  exact-key receipt replay, one owner asset and 409 draft retention.
+  Deployed-host acceptance remains open.
 - Added Portfolio unit and price-source editing from the backend catalog. The
   version from the unit PATCH fences the source PATCH; a failed step reloads
   actual server state and reports possible partial success. Service contracts
