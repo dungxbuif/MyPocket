@@ -55,6 +55,19 @@ authenticated content. A pinned instant at the UTC/account-timezone month
 boundary proves the account-local month; a UTC negative run failed red. No
 product code changed; authenticated deployed-host shortcut UAT remains open.
 
+Manual transaction–jar assignment now has a disposable real-API acceptance
+(`npm run test:transaction-jar-real-api`, 1/1) at 375 px/1440 px. The real Quick
+Add expense editor saves one keyed create with the December `jar_id` (API/SQL
+confirm one linked row and jar monthly `spent` +45,000), reload/reopen keeps the
+link, and clearing it sends exactly one `PATCH` with `jar_id:null` and no
+second create while API/SQL confirm the link/spend are cleared. Income and the
+system transfer-out category hide/clear the jar, an invalid draft stays
+recoverable with no write, direct API ineligible-jar writes return real 400s
+without persistence, and a fresh-document owner B sees none of A's values with
+a real 404 cross-owner PATCH. `test:transaction-jars`, `check:design`,
+`test:design` and `build` pass; no product source changed. Authenticated
+deployed-host transaction UAT remains open.
+
 [Plan](../superpowers/plans/2026-12-08-mypocket-web-port.md) ·
 [mobile matrix](tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md) ·
 [offline audit](tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md).
