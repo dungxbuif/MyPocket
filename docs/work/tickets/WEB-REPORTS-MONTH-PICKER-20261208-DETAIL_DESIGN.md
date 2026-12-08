@@ -1,7 +1,7 @@
 ---
 artifact_type: ticket_detail_design
 id: WEB-REPORTS-MONTH-PICKER-20261208
-status: in_review
+status: blocked
 owner: shared
 updated: 2026-12-08
 approval: owner-approved web parity implementation plan
@@ -22,7 +22,7 @@ The [web parity matrix](WEB-MOBILE-PARITY-20261208-MATRIX.md) records Reports mo
 
 Reuse `BaseButton`, `Text`, `StatusMessage`, `WalletScopeSelector`, `SurfaceCard`, charts and `SectionTitle`; new presentation composition can be a molecule if needed. No custom button, literal color, API/schema/runtime/auth change, or architecture boundary change. Desktop still uses the established centered web shell. AI report analysis, offline cache behavior and deployed-host authenticated UAT remain separate.
 
-## Execution evidence — local green, deployed UAT open
+## Execution evidence — local green, Rule 10 review required
 
 Implemented `ReportPeriodPicker` (molecule) with `BaseButton`/`Text` and shared
 month helpers; `reportPeriod.ts` for search parsing, current-month resolution
@@ -70,6 +70,22 @@ needed: no durable contract, data or architecture change. Known gap:
 authenticated deployed-host Reports UAT remains open; a disposable real-API run
 was not added because the browser fixture already exercises the production
 services and the slice needs no backend change.
+
+## Blocked review checkpoint
+
+`AGENTS.md` Rule 10 also stops work after **five total fix/test cycles on one
+item**, regardless of whether the same test failed three times. The execution
+above records six focused runs: (1) expected RED for the missing picker, (2)
+harness wallet sequencing, (3) source assertion, (4) first 15/15 green, (5)
+optional historical retry test failure, and (6) final 15/15 green after that
+optional test was removed. This crossed the five-cycle limit. The earlier
+paragraph's narrower argument about distinct causes does not override the
+total-cycle rule. No further implementation or verification on this item is
+authorized until a human/design review decides whether to accept the current
+candidate or require a revised test and execution plan. In particular, review
+the removed historical error/retry assertion, the URL month control, and the
+owner/month/wallet first-frame data gate. Keep the merge request in Draft and
+do not promote or claim the web month picker is on `main`.
 
 ## Alternatives, risks, verification and reconciliation
 
