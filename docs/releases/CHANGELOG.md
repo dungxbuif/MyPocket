@@ -17,7 +17,8 @@ shared_fields: [status]
   row, reject without a ledger row, mapping mask/delete, owner isolation and
   deep-link refresh (1/1). The backend replays a committed approval with the
   same key even if a later override body differs; a different key returns 409.
-  Desktop and deployed-host acceptance remain open.
+  Desktop terminal rows and mapping access pass at 1440 px; deployed-host
+  acceptance remains open.
 - Added disposable real-API Chromium Sổ nợ acceptance for create/edit,
   optimistic-version 409, direct repayment, unlink/relink, client-side link
   failure recovery, archive and deep-link refresh, with SQL transaction/link

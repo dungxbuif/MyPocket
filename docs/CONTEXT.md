@@ -105,8 +105,9 @@ isolated worktree and have focused tests plus bounded disposable-browser checks.
 Bank Imports additionally passes disposable real Go API/PostgreSQL/Redis and
 375 px Chromium acceptance (1/1): shortcut-seeded pending imports, committed
 approval response loss and identical-key retry with one SQL ledger row, reject
-with none, mapping mask/delete, reload and two-owner isolation. Desktop and
-deployed-host acceptance remain open.
+with none, mapping mask/delete, reload and two-owner isolation. Desktop route
+layout and terminal actions pass at 1440 px; deployed-host acceptance remains
+open.
 The search URL defect found by browser QA was fixed and retested. Owner-scoped
 assistant storage is implemented. A durable owner-scoped Quick Add read cache
 and offline coordinator now feed the web form. Local Chromium proves queued

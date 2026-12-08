@@ -1093,6 +1093,17 @@ test("real-API bank imports browser acceptance: shortcut-seeded review, approve/
     });
     assert.equal(await ownerTxnCount(ownerA.id), 1, "reloading the deep link wrote no ledger row");
 
+    // Desktop presentation uses the same owner-scoped route and terminal rows.
+    await call("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    metrics = await layout();
+    assert.equal(metrics.clientWidth, 1440, "the desktop route lays out at 1440 px");
+    assert.ok(metrics.scrollWidth <= 1440, `the desktop route must not overflow horizontally (scrollWidth=${metrics.scrollWidth})`);
+    assert.ok((await text()).includes(source1) && (await text()).includes(source2), "both owner-A import rows remain visible on desktop");
+    assert.equal((await rowButtonLabels(source1)).includes("Duyệt"), false, "desktop committed row stays read-only");
+    assert.equal((await rowButtonLabels(source2)).includes("Bỏ qua"), false, "desktop rejected row stays read-only");
+    assert.deepEqual(await buttonState("Thêm mapping"), { disabled: false, busy: null }, "desktop mapping action remains reachable");
+    await call("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
+
     // ------------------------------------------------------------------
     // Phase 7 — owner B: real browser session and real API scoping.
     // ------------------------------------------------------------------

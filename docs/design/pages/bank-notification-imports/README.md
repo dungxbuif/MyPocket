@@ -132,10 +132,11 @@ commit in the owner-scoped browser fixture.
 are seeded through the supported shortcut/device-authority API. Chromium proves
 approval after a committed response is lost, identical-key/body retry with one
 SQL ledger row, reject with no row, mapping create/mask/delete, deep-link reload
-and two-owner isolation. The real backend returns 200 with the original receipt
+and two-owner isolation. A 1440 px desktop pass confirms both terminal rows,
+read-only actions, mapping access and no horizontal overflow. The real backend returns 200 with the original receipt
 for a committed approval's same key even if a later override body differs; a
 different approval key returns 409. The web rotates the key when its draft
-changes. Desktop and deployed-host acceptance remain open.
+changes. Deployed-host acceptance remains open.
 
 ## iOS-only limits
 
