@@ -1,10 +1,10 @@
 // Disposable REAL-API wallet lifecycle acceptance.
 //
 // Companion to wallet-detail-real-api.test.mjs, closing the matrix gap that
-// read "full create/activate UI lifecycle open". Owners are NOT seeded with
+// read "full wallet creation and aggregate inclusion UI lifecycle open". Owners are NOT seeded with
 // wallets: all wallets are created through the actual WalletManagementPanel
 // create sheet in headless Chromium, and an excluded ("Không tính vào tổng",
-// i.e. dormant in the aggregate) goal wallet is activated into the total
+// i.e. excluded from the aggregate) goal wallet is included in the total
 // through the real edit sheet.
 //
 // It does not stub HTTP. It:
@@ -314,7 +314,7 @@ async function findMissingPrerequisites() {
   return missing;
 }
 
-test("real-API wallet lifecycle acceptance: UI-created basic/goal/credit, activate excluded wallet, list/detail/ledger reload, delete conflict, owner isolation, 375 px/desktop", { timeout: 900_000 }, async (t) => {
+test("real-API wallet lifecycle acceptance: UI-created basic/goal/credit, include excluded wallet in total, list/detail/ledger reload, delete conflict, owner isolation, 375 px/desktop", { timeout: 900_000 }, async (t) => {
   const missing = await findMissingPrerequisites();
   if (missing.length > 0) {
     const message = `BLOCKED: real-API wallet lifecycle E2E prerequisites are unavailable: ${missing.join("; ")}`;
@@ -1110,7 +1110,7 @@ test("real-API wallet lifecycle acceptance: UI-created basic/goal/credit, activa
       assert.equal(finalStoredSession.includes(secret), false, "browser storage does not keep a password or device secret");
     }
 
-    console.log("PASS: real-API wallet lifecycle acceptance — empty state, invalid draft without POST, basic/goal/credit created through the real WalletManagementPanel UI, API/SQL readback, dormant goal activated into the aggregate with one PATCH, non-empty delete 409 retaining wallet+ledger, list/detail/scoped-ledger navigation and reloads, owner-B isolation with no cross-owner reads, and 375 px/desktop no-overflow.");
+    console.log("PASS: real-API wallet lifecycle acceptance — empty state, invalid draft without POST, basic/goal/credit created through the real WalletManagementPanel UI, API/SQL readback, excluded goal included in the aggregate with one PATCH, non-empty delete 409 retaining wallet+ledger, list/detail/scoped-ledger navigation and reloads, owner-B isolation with no cross-owner reads, and 375 px/desktop no-overflow.");
   } finally {
     try { socket?.close(); } catch { /* already closed */ }
     if (chrome && chrome.exitCode === null) {

@@ -125,8 +125,8 @@ readback, deep-link reload, two-owner isolation, real 401 and 375 px/desktop
 layout. A second disposable lifecycle acceptance (`npm run
 test:wallet-lifecycle-real-api`) passes 1/1 twice starting from zero wallets:
 it creates basic/goal/credit through the real create sheet, proves the invalid
-goal draft cannot POST, verifies API/SQL metadata, activates an excluded
-(dormant) goal into the aggregate through the edit sheet with one PATCH, keeps
+goal draft cannot POST, verifies API/SQL metadata, includes a previously
+excluded goal in the aggregate through the edit sheet with one PATCH, keeps
 a non-empty wallet and its ledger row through a real 409 delete conflict, and
 reloads the list/detail/scoped-ledger routes with owner-B no-read isolation at
 375 px and desktop. Deployed-host UAT remains open.

@@ -31,7 +31,7 @@ shared_fields: [status]
 - Added a disposable real-API wallet lifecycle acceptance that starts from zero
   wallets and creates basic, goal and credit through the real wallet-management
   create sheet. It checks API/SQL metadata, blocks an invalid goal draft before
-  any POST, activates an excluded (dormant) goal into the aggregate with one
+  any POST, includes a previously excluded goal in the aggregate with one
   PATCH, verifies a real 409 delete conflict keeps the non-empty wallet and its
   ledger row, and reloads list/detail/scoped-ledger routes with owner-B no-read
   isolation at 375 px and desktop (1/1 twice). Deployed-host UAT remains open.

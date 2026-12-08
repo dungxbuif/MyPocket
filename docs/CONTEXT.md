@@ -45,8 +45,8 @@ distinct detail and scoped-ledger actions, transaction edit with SQL readback,
 deep links, two-owner isolation, real 401 and 375 px/desktop layout.
 A second disposable lifecycle acceptance passes 1/1 twice starting from zero
 wallets: basic/goal/credit are created through the real create sheet, an
-invalid goal draft cannot POST, API/SQL metadata is checked, an excluded
-(dormant) goal is activated into the aggregate with one PATCH, a real 409
+invalid goal draft cannot POST, API/SQL metadata is checked, a goal previously
+excluded from the total is included with one PATCH, a real 409
 delete conflict keeps the non-empty wallet and ledger row, and list/detail/
 scoped-ledger reloads plus owner-B no-read isolation pass at 375 px/desktop.
 Deployed-host wallet UAT remains open.
