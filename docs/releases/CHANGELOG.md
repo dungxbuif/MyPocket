@@ -12,6 +12,20 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added a disposable real-API acceptance for the web `/account/settings` CSV
+  export: owner A's 122 transactions are seeded only through the supported
+  transaction API, and headless Chromium downloads the file through the real
+  route at 375 px and 1440 px. It proves a UTF-8 BOM, the exact eight-column
+  header, 122 parsed records in descending order, account-timezone boundary
+  dates, comma/quote/newline/formula escaping, resolved wallet/category names
+  and real S1 `Với`/`Địa điểm` values. Repeated exports re-fetch all three
+  sources under the stored Bearer; a deep-link refresh and both widths pass;
+  and an owner switch while A's ledger GET is held aborts A's export with no A
+  file/status before B exports only its own rows. Storage, console and URLs
+  stay free of CSV contents and credentials.
+  `npm run test:settings-export-real-api` passes 1/1 twice; no product behavior
+  changed. Authenticated deployed-host UAT and the web reminder contract remain
+  open.
 - Added a disposable real-API acceptance for the web `/account/api-keys` panel:
   owner A creates through the real editor (exactly one POST), the one-time
   secret stays masked and absent from the DOM until explicit reveal, copies

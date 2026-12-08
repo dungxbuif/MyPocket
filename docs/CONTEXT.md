@@ -52,6 +52,19 @@ secret in browser storage. A committed create whose browser response was
 dropped is not retried. UI expiry creation is not claimed; authenticated
 deployed-host UAT remains open.
 
+Settings CSV export now has a disposable real-API/Chromium acceptance (1/1,
+twice) at 375 px and 1440 px. Owner A's 122 transactions were seeded only
+through the supported transaction API; the real `/account/settings` route
+downloaded a UTF-8-BOM file with the exact eight-column header, 122 parsed
+records in descending order, account-timezone boundary dates, comma/quote/
+newline/formula escaping, resolved wallet/category names and real S1
+`Với`/`Địa điểm` values. Repeated exports re-fetch all three sources under the
+stored Bearer, a deep link does not revive prior status, neither width
+overflows, and holding A's ledger GET while switching the owner to B aborts
+A's export with no A file/status before B downloads only B's rows. Browser
+storage, console and URLs stayed free of CSV contents and credentials.
+Authenticated deployed-host UAT and the web reminder contract remain open.
+
 The web wallet list now has a separate detail action and an
 owner-scoped `/account/wallets/$walletId` route for basic/goal/credit wallets;
 the main row still opens the scoped ledger. Fixture Chromium and navigation
