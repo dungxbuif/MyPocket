@@ -85,12 +85,26 @@
 
 **Files:** App `.gitlab-ci.yml`, promotion script and release docs; ops `environments/prod/mypocket.json`, `.gitlab-ci.yml`, Swarm release script, route catalog/generated config and operations docs.
 
-- [ ] Extend app validation/build to test and publish the root `app/Dockerfile` image by immutable digest on the same `prod-<semver>` source tag; inspect runner assignment, protected source tag and masked/protected promotion token first.
-- [ ] Promote API/worker and web digests atomically to ops `main`; create only the matching internal `mypocket-prod-<semver>` receipt. Update ops validation and app-specific CI rules without bare shared `CI_COMMIT_TAG` rules.
-- [ ] Ops validates digest labels, migration declaration and web asset/health smoke, and deploys web alongside API/worker with exact-spec rollback. Publish the route catalog change through the separate guarded infrastructure route procedure only after the web service is healthy; preserve the previous route file for rollback.
-- [ ] Run local CI-contract tests and disposable image/browser smoke before tagging. Coordinator verifies all protected runners/secrets/tags and exact current `main` commit; owner-created source tag is the single release trigger.
+- [x] Extend app validation/build to test and publish the root `app/Dockerfile` image by immutable digest on the same `prod-<semver>` source tag; inspect runner assignment, protected source tag and masked/protected promotion token first.
+- [x] Promote API/worker and web digests atomically to ops `main`; create only the matching internal `mypocket-prod-<semver>` receipt. Update ops validation and app-specific CI rules without bare shared `CI_COMMIT_TAG` rules.
+- [x] Ops validates digest labels, migration declaration and web asset/health smoke, and deploys web alongside API/worker with exact-spec rollback. Publish the route catalog change through the separate guarded infrastructure route procedure only after the web service is healthy; preserve the previous route file for rollback.
+- [x] Run local CI-contract tests and disposable image/browser smoke before tagging. Coordinator verifies all protected runners/secrets/tags and exact current `main` commit; owner-created source tag is the single release trigger.
+
+Evidence: protected source `prod-0.0.8` passed app pipeline #167, promoted
+immutable API/worker and web digests through ops pipeline #168 and receipt
+`mypocket-prod-0.0.8`. Web/API/worker reached 1/1 on VM100. The Pi5 route
+playbook published `money` and `money-web` after health checks and saved the
+previous edge file. Public root, deep links, assets, API health and OpenAPI
+returned 200. See the release receipt at
+`homelab-ops/docs/deployments/2026-12-08-mypocket-web-golive.md` and the
+[validation matrix](../../work/VALIDATION_MATRIX.md).
 
 ### Task 8: Production and documentation acceptance
+
+Public shell and route checks passed under `prod-0.0.8`; unauthenticated login
+rendering passed at 375 px and 1440 px. Authenticated safe reads and per-row
+deployed-host UAT remain open. Test/docs-only parity MRs after the release do
+not change the deployed product image.
 
 - [ ] Verify public and internal `money.dungxbuif.com/` and deep links return web HTML/assets; `/api/v1/health` and OpenAPI still return 200; verify login plus safe authenticated reads. Confirm Swarm image digests, health, protected pipeline receipts and rollback readiness.
 - [ ] Run mobile/desktop browser UAT across every Task 1 matrix row and record actual evidence or open gates. Do not call the goal complete while any whole-app parity row remains unverified.
