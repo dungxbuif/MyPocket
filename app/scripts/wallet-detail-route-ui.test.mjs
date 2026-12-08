@@ -68,6 +68,9 @@ const SESSION_KEY = "mypocket.auth.session.v1";
 const TOKEN_PREFIX = "Bearer token-";
 const params = new URLSearchParams(location.search);
 const bootOwner = params.get("owner") === "b" ? "owner-b" : "owner-a";
+// The scoped ledger opens on the current account week. Keep its fixture row
+// inside that week so this acceptance still tests the route after today.
+const txnOccurredAt = new Date().toISOString();
 
 const profileFor = (id) => ({
   id,
@@ -90,7 +93,7 @@ const OWNERS = {
       { id: "cat-a-in", owner_id: null, parent_id: null, kind: "income", name: "Lương A", icon_key: "cash", is_system: false, is_active: true, wallet_ids: [] },
     ],
     ledger: [
-      { id: "txn-a", owner_id: "owner-a", wallet_id: "card-basic", category_id: "cat-a", type: "expense", amount: 25000, occurred_at: "2026-12-08T10:00:00Z", note: "Cà phê A", included_in_reports: true, transfer_id: null, created_at: "2026-12-08T10:00:00Z", updated_at: "2026-12-08T10:00:00Z" },
+      { id: "txn-a", owner_id: "owner-a", wallet_id: "card-basic", category_id: "cat-a", type: "expense", amount: 25000, occurred_at: txnOccurredAt, note: "Cà phê A", included_in_reports: true, transfer_id: null, created_at: txnOccurredAt, updated_at: txnOccurredAt },
     ],
     creditItems: [
       { id: "txn-credit-a", owner_id: "owner-a", wallet_id: "card-credit", category_id: "cat-a", type: "expense", amount: 12000, credit_kind: "purchase", occurred_at: "2026-12-01T10:00:00Z", note: "Mua hàng của chủ A", included_in_reports: false, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z" },
