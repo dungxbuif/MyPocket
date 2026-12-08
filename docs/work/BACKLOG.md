@@ -62,6 +62,15 @@ ledger GET is held aborts A's export with no A file/status before B exports its
 own rows under B's Bearer. Storage, console and URLs stay free of CSV contents
 and credentials. Deployed-host UAT and the web reminder contract remain open.
 
+Transaction search now passes real-root Chromium owner-handoff acceptance at
+375 px (4/4 twice). Owner A filters by keyword/type/category/wallet on
+`/transactions?search=1`; with A's transaction GET held, real logout plus B
+password login shows a loading first B search frame with empty criteria and no
+A row/note/wallet/category/amount/count/query. Late A cannot repaint B, every
+post-switch request uses B's Bearer, B search and a full deep-link reload work,
+and logout clears results so the logged-out deep link shows only auth. No
+product code changed; deployed-host UAT remains open.
+
 The web wallet detail action and `/account/wallets/$walletId`
 route are now implemented locally with 13/13 fixture navigation/Chromium
 checks for basic, goal and credit wallets, edit refresh, owner isolation, deep

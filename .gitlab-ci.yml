@@ -128,6 +128,7 @@ test:web:browser:
       scripts/notifications-owner-switch-ui.test.mjs
       scripts/wallet-detail-owner-switch-ui.test.mjs
       scripts/wallet-detail-route-ui.test.mjs
+      scripts/transactions-search-owner-switch-ui.test.mjs
       scripts/wallet-management-owner-switch-ui.test.mjs
 
 build:image:

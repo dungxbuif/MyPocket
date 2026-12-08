@@ -168,6 +168,17 @@ already loaded; it never calls the server, paginates or persists a query.
   reload, wallet selection plus reload, accent-blind keyword hit, no-result
   state and a 375 px viewport.
   The confirmed period cashflow remained unchanged by a search miss.
+- Owner-handoff Chromium acceptance on 2026-12-08 mounts the real root page at
+  `/transactions?search=1` at 375 px. It proves keyword/type/category/wallet
+  filtering for owner A, then logs out and signs in owner B through the real
+  password form while A's transaction GET is held. The first B search frame is
+  the loading frame with empty criteria and no A row/note/wallet/category/
+  amount/count/query; releasing A's late response cannot repaint B or restore
+  A's criteria. Every post-switch request carries only B's Bearer. A full
+  reload keeps `search=1` with empty criteria, B search stays usable, and logout
+  clears the session, query and results so the logged-out deep link shows only
+  the auth gate. `app/scripts/transactions-search-owner-switch-ui.test.mjs`
+  passes 4/4 twice; deployed-host UAT remains open.
 
 ## Web create idempotency — 2026-12-08
 
