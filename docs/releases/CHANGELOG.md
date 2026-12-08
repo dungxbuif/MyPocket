@@ -12,6 +12,17 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added the first Web daily reminder backend slice: migration 000062 with
+  owner-scoped preference, standards-based Web Push subscriptions and
+  owner+local-date due claims; authenticated read/update, register/refresh,
+  revoke-one and revoke-all routes; capability-gated enabling; provider
+  allowlist plus DNS/IP and key validation; and pure due/claim semantics. The
+  API reports delivery unavailable until the sender/worker slice lands, so it
+  cannot promise a background reminder yet. OpenAPI, MCP descriptors, API/ERD
+  docs and ADR-032 are reconciled. Focused entity/usecase/http/migration tests
+  and a disposable PostgreSQL repository test pass; sender, service worker,
+  Settings UI, production secrets and real-device UAT remain open.
+
 - Aligned the root web shell with the native navigation source: the bottom
   navigation is now Tổng quan, Giao dịch, Ngân sách, Tài khoản plus the centered
   Add, and Assistant moved to a `Trợ lý tài chính` Account row. `/assistant` is

@@ -18,6 +18,7 @@ type ApplicationHandlers struct {
 	Transaction            *TransactionHandler
 	Middleware             *AuthMiddleware
 	Notification           *NotificationHandler
+	DailyReminder          *DailyReminderHandler
 	BankNotificationImport *BankNotificationImportHandler
 	APIKey                 *APIKeyHandler
 	Budget                 *BudgetHandler
@@ -56,6 +57,7 @@ func NewApplicationRouter(handlers ApplicationHandlers, options ApplicationRoute
 	middleware := applicationHandler(handlers.Middleware)
 	r := NewRouter(applicationHandler(handlers.Auth), applicationHandler(handlers.Profile), applicationHandler(handlers.Home), applicationHandler(handlers.Category), applicationHandler(handlers.Wallet), applicationHandler(handlers.Transaction), middleware, options.AllowedOrigins)
 	r.RegisterNotificationRoutes(applicationHandler(handlers.Notification))
+	r.RegisterDailyReminderRoutes(applicationHandler(handlers.DailyReminder))
 	r.RegisterBankNotificationImportRoutes(applicationHandler(handlers.BankNotificationImport))
 	r.RegisterAPIKeyRoutes(applicationHandler(handlers.APIKey))
 	r.RegisterBudgetRoutes(applicationHandler(handlers.Budget))

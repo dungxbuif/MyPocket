@@ -3,7 +3,7 @@ artifact_type: integration_contract
 id: MCP-API-PARITY
 status: active
 owner: shared
-updated: 2026-12-02
+updated: 2026-12-08
 ---
 
 # Connect a personal agent through MCP
@@ -48,7 +48,7 @@ The server also publishes `instructions` at initialize and four static
 resources, `mypocket://guide/{overview,money-and-time,writes,errors}`. They hold
 no owner data and need the same authentication as tools. There are no prompts.
 The server implementation version is `2.0.0`.
-The current tested inventory is 130 named tools covering every authenticated
+The current tested inventory is 140 named tools covering every authenticated
 owner operation, with 21 excluded credential-establishment, public, or
 security-sensitive operations. Device notification authority issuance and
 revocation are deliberately excluded because an agent must never mint or
@@ -68,7 +68,7 @@ are route classifications, not permission scopes:
   "authority": "same_owner_user_operations_no_scopes",
   "catalog_method": "tools/list",
   "schema_field": "inputSchema",
-  "tool_count": 135,
+  "tool_count": 140,
   "excluded_operations": [
     "POST /api/v1/login",
     "POST /api/v1/auth/refresh",

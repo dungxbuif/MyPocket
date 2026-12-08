@@ -88,6 +88,11 @@ GET /api/v1/notifications
 POST /api/v1/notifications/{id}/read
 POST /api/v1/notifications/devices
 DELETE /api/v1/notifications/devices/{id}
+GET /api/v1/notifications/daily-reminder
+PUT /api/v1/notifications/daily-reminder
+POST /api/v1/notifications/web-push-subscriptions
+DELETE /api/v1/notifications/web-push-subscriptions/{id}
+DELETE /api/v1/notifications/web-push-subscriptions
 GET /api/v1/notification-imports
 POST /api/v1/notification-imports
 POST /api/v1/notification-imports/{id}/approve

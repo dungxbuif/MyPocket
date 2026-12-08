@@ -17,6 +17,9 @@ type Config struct {
 	AIAdvisorGroundingEnabled        bool
 	FinanceAssistantURL              string
 	FinanceAssistantSecret           string
+	WebPushVAPIDPublicKey            string
+	WebPushVAPIDPrivateKey           string
+	WebPushVAPIDSubject              string
 	OCRAPIURL                        string
 	OCRAPIKey                        string
 	S3Endpoint                       string
@@ -65,6 +68,9 @@ func Load() Config {
 		AIAdvisorGroundingEnabled:        getenvBool("AI_ADVISOR_GROUNDING_ENABLED", false),
 		FinanceAssistantURL:              getenv("FINANCE_ASSISTANT_URL", ""),
 		FinanceAssistantSecret:           getenvOrFile("FINANCE_ASSISTANT_ASSERTION_SECRET", "FINANCE_ASSISTANT_ASSERTION_SECRET_FILE", ""),
+		WebPushVAPIDPublicKey:            getenv("WEB_PUSH_VAPID_PUBLIC_KEY", ""),
+		WebPushVAPIDPrivateKey:           getenvOrFile("WEB_PUSH_VAPID_PRIVATE_KEY", "WEB_PUSH_VAPID_PRIVATE_KEY_FILE", ""),
+		WebPushVAPIDSubject:              getenv("WEB_PUSH_VAPID_SUBJECT", ""),
 		OCRAPIURL:                        getenv("OCR_API_URL", "https://ocr.dungxbuif.com"),
 		OCRAPIKey:                        getenv("OCR_API_KEY", ""),
 		S3Endpoint:                       getenv("S3_ENDPOINT", ""),

@@ -62,6 +62,19 @@ updated: 2026-12-08
 | Source checkpoint | PASS: the web-port source was merged into `homelab/mypocket/main`, protected source tag `prod-0.0.8` passed app pipeline #167, and ops pipeline #168 deployed the immutable web/API/worker digests. Later test/docs-only parity MRs !3–!5 are merged on `main`; they have not changed the deployed product image. |
 | Whole-app mobile parity | OPEN: see the matrix for remaining action and platform-specific gates; no offline financial parity claim. |
 
+## Web daily reminder backend slice — 2026-12-08
+
+| Check | Result |
+| --- | --- |
+| Migration up/down | PASS on disposable PostgreSQL `mypocket_daily_reminder_test`: `go run ./cmd/migrate up` reached version 62; manual `000062_web_daily_reminder.down.sql` removed all three tables, `information_schema` count was 0, `go run ./cmd/migrate force 61` plus `up` recreated them (count 3). `TestMigrationHistoryIsOrderedAndHasCurrentRolloutFiles` and `TestWebDailyReminderMigrationIsOwnerScopedAndSecretSafe` pass. |
+| Pure due-time semantics | PASS: `cd backend && go test ./internal/entity -run TestEvaluateDailyReminder -count=1`. Covers UTC, Asia/Ho_Chi_Minh 21:00, one minute before, late same-day, already-claimed, next-day no-backfill, Europe/Berlin spring-forward and repeated autumn hour, invalid minute/timezone/claim date, clock rollback and boundaries 0/1439. |
+| Owner-scoped API and capability gate | PASS: `cd backend && go test ./internal/usecase ./internal/controller/http -run 'DailyReminder|WebPush' -count=1`. Proves enable rejected without sender, delivery or subscription; disable allowed; minute 0..1439; owner status defaults; route authentication; stable Problem codes; no endpoint/key material echoed; revoke-all disables preference; missing/foreign revoke is 404. |
+| Endpoint and key validation | PASS in the same usecase run: HTTPS + provider allowlist (`fcm.googleapis.com`, Mozilla, Apple, Windows), subdomain handling, rejection of arbitrary hosts, lookalike suffixes, userinfo, non-443 ports, loopback/private/link-local/multicast resolutions, DNS failure, wrong P-256 point length/prefix and invalid base64url auth secret. |
+| Repository claim and revoke semantics | PASS: `TEST_DATABASE_URL=postgres://127.0.0.1:5432/mypocket_daily_reminder_test?sslmode=disable go test ./internal/infrastructure/repository -run TestDailyReminderPostgresOwnerScopeGateAndClaim -count=1 -v`. Confirms enable-without-subscription gate, owner isolation, same-endpoint re-subscribe preserving the opaque ID and one row, duplicate local-date claim returns false, another owner can claim the same date, foreign revoke is not found, idempotent retry succeeds and the last revoke disables the preference. |
+| Route/OpenAPI/MCP parity | PASS: `go generate ./cmd/api`; `go test ./internal/controller/http -count=1` covers candidate route registration, Swagger security, catalog/inventory parity (140 tools), field descriptions and destructive annotations for the three new route families. |
+| Build/vet | PASS: `go build ./...` and `go vet` over the touched packages. |
+| Deferred | Sender, service worker, Settings UI, worker integration with a fake/real Push service, VAPID private-key provisioning, browser/device UAT and any inbox fallback are explicitly not implemented or claimed. Delivery is reported unavailable, so enabling cannot succeed and no operational reminder is advertised. |
+
 ## Portfolio correction read-model — 2026-11-27
 
 | Check | Result |

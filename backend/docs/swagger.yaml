@@ -2416,6 +2416,56 @@ definitions:
           $ref: '#/definitions/entity.Transaction'
         type: array
     type: object
+  usecase.DailyReminderCapability:
+    properties:
+      can_enable:
+        type: boolean
+      delivery_available:
+        type: boolean
+      operational:
+        type: boolean
+      sender_configured:
+        type: boolean
+      vapid_public_key:
+        type: string
+    type: object
+  usecase.DailyReminderPreferenceInput:
+    properties:
+      enabled:
+        type: boolean
+      minute_of_day:
+        type: integer
+    type: object
+  usecase.DailyReminderStatus:
+    properties:
+      capability:
+        $ref: '#/definitions/usecase.DailyReminderCapability'
+      enabled:
+        type: boolean
+      minute_of_day:
+        type: integer
+      subscriptions:
+        items:
+          $ref: '#/definitions/usecase.DailyReminderSubscriptionSummary'
+        type: array
+      timezone:
+        type: string
+    type: object
+  usecase.DailyReminderSubscriptionSummary:
+    properties:
+      created_at:
+        type: string
+      device_label:
+        type: string
+      endpoint_host:
+        type: string
+      id:
+        type: string
+      revoked_at:
+        type: string
+      updated_at:
+        type: string
+    type: object
   usecase.DeviceCredentialOutput:
     properties:
       expires_at:
@@ -2497,6 +2547,27 @@ definitions:
         type: string
       timezone_confirmed:
         type: boolean
+    type: object
+  usecase.WebPushRevocationResult:
+    properties:
+      revoked:
+        type: integer
+    type: object
+  usecase.WebPushSubscriptionInput:
+    properties:
+      device_label:
+        type: string
+      endpoint:
+        type: string
+      keys:
+        $ref: '#/definitions/usecase.WebPushSubscriptionKeys'
+    type: object
+  usecase.WebPushSubscriptionKeys:
+    properties:
+      auth:
+        type: string
+      p256dh:
+        type: string
     type: object
 host: localhost:8080
 info:
@@ -5147,6 +5218,74 @@ paths:
       summary: Mark one in-app notification as read
       tags:
       - Notifications
+  /api/v1/notifications/daily-reminder:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httpapi.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/usecase.DailyReminderStatus'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Read the owner's daily reminder preference and Web Push capability
+      tags:
+      - Notifications
+    put:
+      consumes:
+      - application/json
+      description: Enabling requires a configured Web Push sender, available delivery
+        and at least one active owner subscription.
+      parameters:
+      - description: Enabled state and minute since local midnight (0-1439)
+        in: body
+        name: reminder
+        required: true
+        schema:
+          $ref: '#/definitions/usecase.DailyReminderPreferenceInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httpapi.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/usecase.DailyReminderStatus'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Enable or disable the owner's daily reminder
+      tags:
+      - Notifications
   /api/v1/notifications/devices:
     post:
       consumes:
@@ -5198,6 +5337,94 @@ paths:
       security:
       - BearerAuth: []
       summary: Revoke an iOS push token owned by the authenticated user
+      tags:
+      - Notifications
+  /api/v1/notifications/web-push-subscriptions:
+    delete:
+      description: Account-level revocation for browsers that cannot confirm a local
+        unsubscribe.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httpapi.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/usecase.WebPushRevocationResult'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Revoke all Web Push subscriptions and disable the daily reminder
+      tags:
+      - Notifications
+    post:
+      consumes:
+      - application/json
+      description: The endpoint must be HTTPS on a documented push service host. Endpoint
+        and key material are stored server-side and never returned.
+      parameters:
+      - description: Browser PushSubscription
+        in: body
+        name: subscription
+        required: true
+        schema:
+          $ref: '#/definitions/usecase.WebPushSubscriptionInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/httpapi.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/usecase.DailyReminderSubscriptionSummary'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Register or refresh the current browser Web Push subscription
+      tags:
+      - Notifications
+  /api/v1/notifications/web-push-subscriptions/{id}:
+    delete:
+      parameters:
+      - description: Web Push subscription ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.Problem'
+      security:
+      - BearerAuth: []
+      summary: Revoke one Web Push subscription owned by the authenticated owner
       tags:
       - Notifications
   /api/v1/obligations:

@@ -70,6 +70,13 @@ ledger GET is held aborts A's export with no A file/status before B exports its
 own rows under B's Bearer. Storage, console and URLs stay free of CSV contents
 and credentials. Deployed-host UAT and the web reminder contract remain open.
 
+The Web daily reminder backend slice is implemented locally: migration 000062,
+owner preference, owner-scoped Push subscriptions, provider/DNS validation,
+capability-gated enable, revoke semantics and pure due/claim tests. It
+deliberately reports delivery unavailable until the sender/worker slice lands,
+so no web toggle or parity claim is open yet. Remaining: VAPID sender, service
+worker, Settings UI, worker hookup, production secrets and browser/device UAT.
+
 Transaction search now passes real-root Chromium owner-handoff acceptance at
 375 px (4/4 twice). Owner A filters by keyword/type/category/wallet on
 `/transactions?search=1`; with A's transaction GET held, real logout plus B

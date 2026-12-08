@@ -52,6 +52,18 @@ run (1/1) at 375 px. It proves real list/mark-read, persisted state, a real
 notification preference was inspected only; delivery and deployed-host UAT
 remain open.
 
+The first Web daily reminder backend slice is implemented in migration 000062:
+owner preference, owner-scoped standards-based Push subscriptions, provider
+allowlist plus DNS/IP/key validation, authenticated read/update/register/revoke
+routes, capability-gated enabling and pure due/claim semantics. Endpoint and key
+material stay server-side; revoking the last subscription disables the
+preference; one owner+local-date claim prevents duplicate sends. The API
+reports delivery unavailable until the sender/worker slice lands, so no web
+toggle or parity claim is open. Sender, service worker, Settings UI, worker
+hookup, production secrets and real-device UAT remain next. See
+[detail design](work/tickets/WEB-DAILY-REMINDER-20261208-DETAIL_DESIGN.md) and
+[ADR-032](decisions/ADR-032-web-push-daily-reminder.md).
+
 The account API-key panel now has a disposable real-API/Chromium
 acceptance (1/1) at 375 px and desktop: exactly one UI create POST, a masked
 one-time secret absent from the DOM until explicit reveal, exact reveal/copy,

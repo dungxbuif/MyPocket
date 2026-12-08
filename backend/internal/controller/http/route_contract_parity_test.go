@@ -25,6 +25,9 @@ var candidateRouteContract = map[string][]string{
 	"/api/v1/budgets/{id}/transactions":                       {"get"},
 	"/api/v1/notifications/devices":                           {"post"},
 	"/api/v1/notifications/devices/{id}":                      {"delete"},
+	"/api/v1/notifications/daily-reminder":                    {"get", "put"},
+	"/api/v1/notifications/web-push-subscriptions":            {"post", "delete"},
+	"/api/v1/notifications/web-push-subscriptions/{id}":       {"delete"},
 	"/api/v1/notification-imports":                            {"get", "post"},
 	"/api/v1/notification-imports/device-authority":           {"post"},
 	"/api/v1/notification-imports/device-authority/{id}":      {"delete"},
@@ -49,6 +52,7 @@ func TestCandidateRouteContractIsRegisteredAndDocumented(t *testing.T) {
 	router.RegisterBudgetSeriesRoutes(&BudgetSeriesHandler{})
 	router.RegisterBudgetReportRoutes(&BudgetReportHandler{})
 	router.RegisterNotificationRoutes(&NotificationHandler{})
+	router.RegisterDailyReminderRoutes(&DailyReminderHandler{})
 	router.RegisterBankNotificationImportRoutes(&BankNotificationImportHandler{})
 	router.RegisterPortfolioRoutes(&PortfolioHandler{})
 	router.RegisterObligationRoutes(&ObligationHandler{})
@@ -119,7 +123,7 @@ func TestCandidateRouteContractIsRegisteredAndDocumented(t *testing.T) {
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
-	if len(paths) != 25 {
+	if len(paths) != 28 {
 		t.Fatalf("candidate route contract unexpectedly changed: %d routes (%v)", len(paths), paths)
 	}
 }
