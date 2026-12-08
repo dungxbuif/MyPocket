@@ -309,9 +309,10 @@ updates one owner preference (`enabled`, `minute_of_day` 0..1439 interpreted in
 the current account IANA timezone, default 21:00). The status also lists active
 browser subscriptions by metadata only and reports
 `sender_configured`/`delivery_available`. `PUT` cannot enable until the server
-has both VAPID keys, a send-capable delivery implementation and at least one
-active subscription; this slice deliberately reports delivery unavailable until
-the sender/worker slice lands. `POST
+has both VAPID keys, a deployed sender-capable worker that is heartbeating, and
+at least one active subscription. `delivery_available` is fail-closed: it is
+true only when `WEB_PUSH_ENABLED=true`, the VAPID key pair and subject validate,
+and the sender worker heartbeat is fresh. `POST
 /api/v1/notifications/web-push-subscriptions` registers or refreshes one
 browser subscription, accepting only HTTPS endpoints on documented push-service
 hosts with public DNS destinations. An endpoint has at most one active owner
@@ -325,11 +326,16 @@ material stay server-side and are never returned or logged.
 `DELETE /api/v1/notifications/web-push-subscriptions/{id}` and
 `DELETE /api/v1/notifications/web-push-subscriptions` revoke one or all
 owner-scoped subscriptions; revoking the last active destination disables the
-preference in the same transaction. The same owner-local date is claimed through
-a unique owner+date row so retries and future overlapping workers cannot send
-twice; a late worker may send later the same local day, and a missed prior day
-is never backfilled. The worker, VAPID sender, service worker and Settings UI
-remain deferred and are not claimed operational by this contract.
+preference in the same transaction. Delivery uses one durable owner+local-date
+queue row claimed with `FOR UPDATE SKIP LOCKED` and a lease, plus per-browser
+target rows, so overlapping or crashed workers cannot duplicate a send and a
+retry skips a browser that already accepted the reminder. A late worker may
+send later the same local day; a missed prior local day is expired and never
+backfilled. `WEB_PUSH_ENABLED` defaults to false. When enabled with valid VAPID
+keys and a deployed worker, the worker sends the generic reminder payload,
+revokes 404/410 destinations and retries transient failures within the local
+day. The browser service worker and Settings UI remain deferred and are not
+claimed operational by this contract.
 
 `POST /api/v1/transactions` and transaction edits require an applicable category for ordinary income/expense rows and accept optional `jar_id` (null clears it). `included_in_reports` defaults to true and the create route persists an explicit false value; false keeps the transaction in the ledger and wallet balance but excludes it from report totals and trend aggregation. A jar is valid only for an ordinary expense and an active configuration for that owner's transaction month. Income and transfer-out categories cannot be assigned. Adjustment rows remain the only uncategorized transaction type.
 
@@ -372,8 +378,8 @@ Document HTTP endpoints, RPC methods, events, CLI commands, or any other public 
 | `/api/v1/wallets` | HTTP REST | JWT or owner API key | implemented; core UAT verified | Create/list/update/delete owner-scoped VND wallets. List returns `opening_balance` and ledger-derived `current_balance`; goal requires positive target and credit requires positive limit. A confirmed create may send exactly one ASCII `Idempotency-Key` (1–128 bytes); with the PostgreSQL mutation ledger, same-key/same-payload replays the original wallet, while changed payload returns `409`. Invalid or duplicate headers return `400`. A keyed request cannot fall back to a legacy adapter: missing durable support returns `503 mutation_unavailable`. Missing key keeps legacy online behavior. |
 | `/api/v1/notifications` | HTTP REST | JWT or owner API key | deployed and covered by UAT | Owner-scoped in-app inbox; `GET` lists newest-first and `POST /:id/read` is idempotent. Worker emits deduped budget threshold rows; no push delivery. |
 | `/api/v1/notifications/devices` and `/devices/{id}` | HTTP REST | JWT or owner API key | deployed; provider configuration-gated | Register/revoke an owner-scoped iOS token. Token is never returned/logged; duplicate owner/device registration updates the row, foreign token ownership returns 409. Registration makes no provider call; the worker's APNs transport uses the row only when `APNS_ENABLED=true`. |
-| `/api/v1/notifications/daily-reminder` | HTTP REST | JWT or owner API key | implemented local slice; sender and worker deferred | Owner preference and capability. `GET` returns enabled/minute/timezone/subscription metadata. `PUT` validates minute 0..1439 and refuses to enable without configured VAPID sender, available delivery and an active subscription. Delivery is reported unavailable until the sender/worker slice lands. |
-| `/api/v1/notifications/web-push-subscriptions` and `/{id}` | HTTP REST | JWT or owner API key | implemented local slice; sender and worker deferred | Upsert/revoke an owner-scoped standards-based Web Push subscription. Endpoint must be HTTPS on a documented push-service host with a safe resolved destination; endpoint and key material are never returned. Revoking the last active subscription disables the reminder. |
+| `/api/v1/notifications/daily-reminder` | HTTP REST | JWT or owner API key | implemented; worker-backed delivery configuration-gated | Owner preference and capability. `GET` returns enabled/minute/timezone/subscription metadata. `PUT` validates minute 0..1439 and refuses to enable without a valid VAPID sender, a fresh sender-worker heartbeat and an active subscription. `delivery_available` is fail-closed on `WEB_PUSH_ENABLED`, valid VAPID configuration and worker activation. |
+| `/api/v1/notifications/web-push-subscriptions` and `/{id}` | HTTP REST | JWT or owner API key | implemented; worker-backed delivery configuration-gated | Upsert/revoke an owner-scoped standards-based Web Push subscription. Endpoint must be HTTPS on a documented push-service host with a safe resolved destination; endpoint and key material are never returned. Revoking the last active subscription disables the reminder. The worker re-validates the endpoint at send time, pins a public destination, refuses redirects, revokes on 404/410 and retries transient failures within the account-local day. |
 | `/api/v1/transactions` | HTTP REST | JWT or owner API key | implemented; basic ledger UAT verified | Create/list/update/delete owner-scoped income and expense entries for basic/goal wallets. Category is required for ordinary rows and must match kind/applicable-wallet scope; credit mutations use the dedicated ledger. Adjustment rows are read through this collection but cannot be edited/deleted here. |
 | `/api/v1/transactions/transfer` | HTTP REST | JWT or owner API key | implemented; automated proof, owner UAT pending | Atomically create paired source-expense/destination-income rows for an internal transfer; pair edit/delete require an idempotency key. Transfers are excluded from reports and jars. |
 | `/api/v1/transactions/adjustment` | HTTP REST | JWT or owner API key | implemented; automated proof, owner UAT pending | Record a signed increase/decrease correction for a basic or goal wallet. Corrections affect wallet balance but never report totals and are immutable. |

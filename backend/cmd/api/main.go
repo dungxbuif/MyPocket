@@ -17,6 +17,7 @@ import (
 	"github.com/mypocket/backend/internal/infrastructure/cache"
 	"github.com/mypocket/backend/internal/infrastructure/db"
 	"github.com/mypocket/backend/internal/infrastructure/marketdata"
+	"github.com/mypocket/backend/internal/infrastructure/push"
 	repo "github.com/mypocket/backend/internal/infrastructure/repository"
 	"github.com/mypocket/backend/internal/infrastructure/storage"
 	transactionrepo "github.com/mypocket/backend/internal/repository"
@@ -145,12 +146,30 @@ func main() {
 		Notifications: repo.NewNotificationPostgresRepository(database),
 		PushTokens:    usecase.NewPushTokenInteractor(repo.NewPushTokenPostgresRepository(database)),
 	}
-	dailyReminderService := usecase.NewDailyReminderService(repo.NewDailyReminderPostgresRepository(database), userRepo)
-	dailyReminderService.SenderConfigured = strings.TrimSpace(cfg.WebPushVAPIDPublicKey) != "" && strings.TrimSpace(cfg.WebPushVAPIDPrivateKey) != ""
-	// The sender/worker slice is not implemented yet. Keep delivery disabled so
-	// this API cannot report an operational background reminder.
-	dailyReminderService.DeliveryAvailable = false
-	dailyReminderService.VAPIDPublicKey = cfg.WebPushVAPIDPublicKey
+	dailyReminderRepository := repo.NewDailyReminderPostgresRepository(database)
+	dailyReminderService := usecase.NewDailyReminderService(dailyReminderRepository, userRepo)
+	webPushConfigured := false
+	if cfg.WebPushEnabled {
+		webPushConfig := push.WebPushConfig{
+			Enabled:         true,
+			VAPIDPublicKey:  cfg.WebPushVAPIDPublicKey,
+			VAPIDPrivateKey: cfg.WebPushVAPIDPrivateKey,
+			Subject:         cfg.WebPushVAPIDSubject,
+		}
+		if err := webPushConfig.Validate(); err != nil {
+			// Invalid activation must not advertise a send-capable reminder. The
+			// API stays up so the operator can read the capability as unavailable.
+			log.Printf("web push sender disabled: WEB_PUSH_ENABLED is set but WEB_PUSH_VAPID_* is invalid")
+		} else {
+			webPushConfigured = true
+		}
+	}
+	dailyReminderService.SenderConfigured = webPushConfigured
+	dailyReminderService.DeliveryAvailable = webPushConfigured
+	dailyReminderService.Activation = dailyReminderRepository
+	if webPushConfigured {
+		dailyReminderService.VAPIDPublicKey = cfg.WebPushVAPIDPublicKey
+	}
 	handlers.DailyReminder = &httpapi.DailyReminderHandler{Service: dailyReminderService}
 	handlers.BankNotificationImport = &httpapi.BankNotificationImportHandler{Imports: repo.NewBankNotificationPostgresRepository(database), Delegations: assistantDelegations, AutomaticEnabled: cfg.BankNotificationAutomaticEnabled}
 	handlers.APIKey = &httpapi.APIKeyHandler{Service: apiKeyService}

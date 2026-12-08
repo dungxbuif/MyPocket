@@ -2,8 +2,10 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/mypocket/backend/internal/entity"
@@ -323,14 +325,448 @@ func (r *DailyReminderPostgresRepository) ClaimDailyReminder(ctx context.Context
 		return false, gorm.ErrInvalidData
 	}
 	claim := &entity.DailyReminderClaim{
-		OwnerID:   ownerID,
-		LocalDate: time.Date(localDate.Year(), localDate.Month(), localDate.Day(), 0, 0, 0, 0, time.UTC),
-		Timezone:  timezone,
-		ClaimedAt: now.UTC(),
+		OwnerID:     ownerID,
+		LocalDate:   time.Date(localDate.Year(), localDate.Month(), localDate.Day(), 0, 0, 0, 0, time.UTC),
+		Timezone:    timezone,
+		ClaimedAt:   now.UTC(),
+		State:       entity.DailyReminderDeliveryPending,
+		AvailableAt: now.UTC(),
+		UpdatedAt:   now.UTC(),
 	}
 	result := r.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(claim)
 	if result.Error != nil {
 		return false, result.Error
 	}
 	return result.RowsAffected == 1, nil
+}
+
+// EnqueueDailyReminder inserts the durable owner/local-date delivery and one
+// target row per currently active subscription. A row cancelled earlier the
+// same local day is reopened, but sent/failed/expired rows stay terminal so a
+// missed day is never blasted later. Duplicate calls are harmless.
+func (r *DailyReminderPostgresRepository) EnqueueDailyReminder(ctx context.Context, ownerID string, localDate time.Time, timezone string, now time.Time) (bool, error) {
+	if ownerID == "" || timezone == "" || localDate.IsZero() {
+		return false, gorm.ErrInvalidData
+	}
+	date := time.Date(localDate.Year(), localDate.Month(), localDate.Day(), 0, 0, 0, 0, time.UTC)
+	now = now.UTC()
+	created := false
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Exec(`
+			INSERT INTO daily_reminder_claims
+				(owner_id, local_date, timezone, claimed_at, state, attempts, available_at, updated_at)
+			VALUES (?, ?, ?, ?, 'pending', 0, ?, ?)
+			ON CONFLICT (owner_id, local_date) DO UPDATE
+			SET timezone = EXCLUDED.timezone,
+			    claimed_at = EXCLUDED.claimed_at,
+			    state = 'pending',
+			    attempts = 0,
+			    available_at = EXCLUDED.available_at,
+			    lease_until = NULL,
+			    sent_at = NULL,
+			    last_error = '',
+			    updated_at = EXCLUDED.updated_at
+			WHERE daily_reminder_claims.state = 'cancelled'`,
+			ownerID, date, timezone, now, now, now)
+		if result.Error != nil {
+			return result.Error
+		}
+		created = result.RowsAffected > 0
+
+		var state string
+		if err := tx.Raw(
+			`SELECT state FROM daily_reminder_claims WHERE owner_id = ? AND local_date = ?`,
+			ownerID, date,
+		).Scan(&state).Error; err != nil {
+			return err
+		}
+		if state != entity.DailyReminderDeliveryPending && state != entity.DailyReminderDeliveryRetry {
+			return nil
+		}
+		return tx.Exec(`
+			INSERT INTO daily_reminder_delivery_targets
+				(owner_id, local_date, subscription_id, state, attempts, available_at, created_at, updated_at)
+			SELECT ?, ?, id, 'pending', 0, ?, ?, ?
+			FROM web_push_subscriptions
+			WHERE owner_id = ? AND revoked_at IS NULL
+			ON CONFLICT (owner_id, local_date, subscription_id) DO UPDATE
+			SET state = 'pending',
+			    attempts = 0,
+			    available_at = EXCLUDED.available_at,
+			    sent_at = NULL,
+			    last_error = '',
+			    updated_at = EXCLUDED.updated_at
+			WHERE daily_reminder_delivery_targets.state = 'cancelled'`,
+			ownerID, date, now, now, now, ownerID).Error
+	})
+	return created, err
+}
+
+// ExpireStaleDailyReminderDeliveries retires queued/leased work for a local
+// date before the owner's current local date. It is the explicit no-backfill
+// guard: a morning worker must never send the previous evening's reminder.
+func (r *DailyReminderPostgresRepository) ExpireStaleDailyReminderDeliveries(ctx context.Context, ownerID string, currentLocalDate time.Time, now time.Time) (int, error) {
+	if ownerID == "" || currentLocalDate.IsZero() {
+		return 0, gorm.ErrInvalidData
+	}
+	date := time.Date(currentLocalDate.Year(), currentLocalDate.Month(), currentLocalDate.Day(), 0, 0, 0, 0, time.UTC)
+	now = now.UTC()
+	expired := 0
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Exec(`
+			UPDATE daily_reminder_claims
+			SET state = 'expired', lease_until = NULL, last_error = 'stale_local_date', updated_at = ?
+			WHERE owner_id = ?
+			  AND local_date < ?
+			  AND (state IN ('pending', 'retry')
+			       OR (state = 'processing' AND lease_until IS NOT NULL AND lease_until <= ?))
+			  AND (lease_until IS NULL OR lease_until <= ?)`,
+			now, ownerID, date, now, now)
+		if result.Error != nil {
+			return result.Error
+		}
+		expired = int(result.RowsAffected)
+		return tx.Model(&entity.DailyReminderDeliveryTarget{}).
+			Where("owner_id = ? AND local_date < ? AND state IN ?", ownerID, date,
+				[]string{entity.DailyReminderTargetPending, entity.DailyReminderTargetRetry}).
+			Updates(map[string]any{
+				"state":      entity.DailyReminderTargetCancelled,
+				"last_error": "stale_local_date",
+				"updated_at": now,
+			}).Error
+	})
+	return expired, err
+}
+
+// ClaimDailyReminderDeliveries leases due deliveries with SKIP LOCKED so
+// overlapping workers never process the same owner/local-date row. An expired
+// processing lease is reclaimable after a crash; updates are later fenced with
+// the returned lease value.
+func (r *DailyReminderPostgresRepository) ClaimDailyReminderDeliveries(ctx context.Context, now time.Time, limit int, lease time.Duration) ([]domain.DailyReminderDeliveryJob, error) {
+	if limit <= 0 || lease <= 0 {
+		return nil, gorm.ErrInvalidData
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	now = now.UTC()
+	jobs := make([]domain.DailyReminderDeliveryJob, 0)
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Raw(`
+			SELECT d.owner_id,
+			       d.local_date,
+			       d.timezone AS stored_timezone,
+			       u.timezone AS timezone,
+			       d.attempts + 1 AS attempts
+			FROM daily_reminder_claims d
+			JOIN "user" u ON u.id = d.owner_id
+			WHERE (d.state IN ('pending', 'retry')
+			       OR (d.state = 'processing' AND d.lease_until IS NOT NULL AND d.lease_until <= ?))
+			  AND d.available_at <= ?
+			  AND (d.lease_until IS NULL OR d.lease_until <= ?)
+			ORDER BY d.available_at ASC, d.owner_id ASC
+			LIMIT ?
+			FOR UPDATE OF d SKIP LOCKED`, now, now, now, limit).Scan(&jobs).Error; err != nil {
+			return err
+		}
+		if len(jobs) == 0 {
+			return nil
+		}
+		until := now.Add(lease)
+		for index := range jobs {
+			job := &jobs[index]
+			if err := tx.Exec(`
+				UPDATE daily_reminder_claims
+				SET state = 'processing', lease_until = ?, attempts = attempts + 1, updated_at = ?
+				WHERE owner_id = ? AND local_date = ?`,
+				until, now, job.OwnerID, job.LocalDate).Error; err != nil {
+				return err
+			}
+			job.LeaseUntil = until
+		}
+		return nil
+	})
+	return jobs, err
+}
+
+// ListDailyReminderTargets returns every per-subscription row for one
+// owner/date so the worker can decide which are ready and whether any remain.
+func (r *DailyReminderPostgresRepository) ListDailyReminderTargets(ctx context.Context, ownerID string, localDate time.Time) ([]entity.DailyReminderDeliveryTarget, error) {
+	items := make([]entity.DailyReminderDeliveryTarget, 0)
+	if ownerID == "" || localDate.IsZero() {
+		return items, gorm.ErrInvalidData
+	}
+	date := time.Date(localDate.Year(), localDate.Month(), localDate.Day(), 0, 0, 0, 0, time.UTC)
+	err := r.db.WithContext(ctx).
+		Where("owner_id = ? AND local_date = ?", ownerID, date).
+		Order("created_at ASC, subscription_id ASC").
+		Find(&items).Error
+	return items, err
+}
+
+// LoadDailyReminderSubscription loads an active destination with exact owner
+// scope. A subscription transferred to another owner, or revoked after the
+// delivery was enqueued, is treated as not found and must not be sent.
+func (r *DailyReminderPostgresRepository) LoadDailyReminderSubscription(ctx context.Context, ownerID, subscriptionID string) (*entity.WebPushSubscription, error) {
+	if ownerID == "" || subscriptionID == "" {
+		return nil, domain.ErrNotFound
+	}
+	var subscription entity.WebPushSubscription
+	err := r.db.WithContext(ctx).
+		Where("owner_id = ? AND id = ? AND revoked_at IS NULL", ownerID, subscriptionID).
+		Take(&subscription).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &subscription, nil
+}
+
+// FinishDailyReminderDelivery atomically records target outcomes and the next
+// delivery state under the worker lease. It also updates subscription delivery
+// state, retires 404/410 rows and disables the preference when that was the
+// owner's last active destination.
+func (r *DailyReminderPostgresRepository) FinishDailyReminderDelivery(ctx context.Context, job domain.DailyReminderDeliveryJob, outcomes []domain.DailyReminderTargetOutcome, now time.Time) error {
+	if job.OwnerID == "" || job.LocalDate.IsZero() || job.LeaseUntil.IsZero() {
+		return gorm.ErrInvalidData
+	}
+	now = now.UTC()
+	date := time.Date(job.LocalDate.Year(), job.LocalDate.Month(), job.LocalDate.Day(), 0, 0, 0, 0, time.UTC)
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var state string
+		var leaseUntil sql.NullTime
+		if err := tx.Raw(`
+			SELECT state, lease_until FROM daily_reminder_claims
+			WHERE owner_id = ? AND local_date = ?
+			FOR UPDATE`, job.OwnerID, date).Row().Scan(&state, &leaseUntil); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return domain.ErrDailyReminderLeaseLost
+			}
+			return err
+		}
+		if state != entity.DailyReminderDeliveryProcessing || !leaseUntil.Valid || !leaseUntil.Time.Equal(job.LeaseUntil.UTC()) {
+			return domain.ErrDailyReminderLeaseLost
+		}
+		if err := lockDailyReminderOwners(tx, job.OwnerID); err != nil {
+			return err
+		}
+
+		firstReason := ""
+		for _, outcome := range outcomes {
+			if outcome.SubscriptionID == "" || outcome.State == "" {
+				continue
+			}
+			updates := map[string]any{
+				"state":      outcome.State,
+				"attempts":   gorm.Expr("attempts + 1"),
+				"last_error": safeDailyReminderReason(outcome.Reason),
+				"updated_at": now,
+			}
+			switch outcome.State {
+			case entity.DailyReminderTargetSent:
+				updates["sent_at"] = now
+			case entity.DailyReminderTargetRetry:
+				available := outcome.AvailableAt.UTC()
+				if available.IsZero() {
+					available = now.Add(time.Minute)
+				}
+				updates["available_at"] = available
+			}
+			if err := tx.Model(&entity.DailyReminderDeliveryTarget{}).
+				Where("owner_id = ? AND local_date = ? AND subscription_id = ? AND state IN ?",
+					job.OwnerID, date, outcome.SubscriptionID,
+					[]string{entity.DailyReminderTargetPending, entity.DailyReminderTargetRetry}).
+				Updates(updates).Error; err != nil {
+				return err
+			}
+			if firstReason == "" && outcome.Reason != "" {
+				firstReason = safeDailyReminderReason(outcome.Reason)
+			}
+			if err := applyDailyReminderSubscriptionOutcome(tx, job.OwnerID, outcome, now); err != nil {
+				return err
+			}
+		}
+
+		var targets []entity.DailyReminderDeliveryTarget
+		if err := tx.Where("owner_id = ? AND local_date = ?", job.OwnerID, date).Find(&targets).Error; err != nil {
+			return err
+		}
+		remaining, sent, failed := 0, 0, 0
+		var nextAvailable time.Time
+		for _, target := range targets {
+			switch target.State {
+			case entity.DailyReminderTargetPending, entity.DailyReminderTargetRetry:
+				remaining++
+				if nextAvailable.IsZero() || target.AvailableAt.Before(nextAvailable) {
+					nextAvailable = target.AvailableAt
+				}
+			case entity.DailyReminderTargetSent:
+				sent++
+			case entity.DailyReminderTargetRevoked, entity.DailyReminderTargetFailed, entity.DailyReminderTargetCancelled:
+				failed++
+			}
+		}
+		updates := map[string]any{
+			"lease_until": nil,
+			"last_error":  safeDailyReminderReason(firstReason),
+			"updated_at":  now,
+		}
+		switch {
+		case remaining > 0:
+			if nextAvailable.IsZero() {
+				nextAvailable = now.Add(time.Minute)
+			}
+			updates["state"] = entity.DailyReminderDeliveryRetry
+			updates["available_at"] = nextAvailable.UTC()
+		case sent > 0:
+			updates["state"] = entity.DailyReminderDeliverySent
+			updates["sent_at"] = now
+		default:
+			updates["state"] = entity.DailyReminderDeliveryFailed
+			if failed == 0 {
+				updates["last_error"] = "no_active_subscription"
+			}
+		}
+		result := tx.Model(&entity.DailyReminderClaim{}).
+			Where("owner_id = ? AND local_date = ? AND state = ? AND lease_until = ?",
+				job.OwnerID, date, entity.DailyReminderDeliveryProcessing, job.LeaseUntil.UTC()).
+			Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return domain.ErrDailyReminderLeaseLost
+		}
+		return nil
+	})
+}
+
+func applyDailyReminderSubscriptionOutcome(tx *gorm.DB, ownerID string, outcome domain.DailyReminderTargetOutcome, now time.Time) error {
+	switch outcome.State {
+	case entity.DailyReminderTargetSent:
+		return tx.Model(&entity.WebPushSubscription{}).
+			Where("owner_id = ? AND id = ?", ownerID, outcome.SubscriptionID).
+			Updates(map[string]any{
+				"failure_count":   0,
+				"last_success_at": now,
+				"updated_at":      now,
+			}).Error
+	case entity.DailyReminderTargetRetry, entity.DailyReminderTargetFailed:
+		return tx.Model(&entity.WebPushSubscription{}).
+			Where("owner_id = ? AND id = ?", ownerID, outcome.SubscriptionID).
+			Updates(map[string]any{
+				"failure_count": gorm.Expr("failure_count + 1"),
+				"updated_at":    now,
+			}).Error
+	case entity.DailyReminderTargetRevoked:
+		if err := tx.Model(&entity.WebPushSubscription{}).
+			Where("owner_id = ? AND id = ? AND revoked_at IS NULL", ownerID, outcome.SubscriptionID).
+			Updates(map[string]any{
+				"revoked_at": now,
+				"updated_at": now,
+			}).Error; err != nil {
+			return err
+		}
+		return disablePreferenceWithoutSubscriptions(tx, ownerID, now)
+	default:
+		return nil
+	}
+}
+
+// CancelDailyReminderDelivery leaves a leased delivery terminal without a
+// send. The lease fence prevents a worker whose lease was already reclaimed
+// from overwriting newer state.
+func (r *DailyReminderPostgresRepository) CancelDailyReminderDelivery(ctx context.Context, job domain.DailyReminderDeliveryJob, state, reason string, now time.Time) error {
+	if job.OwnerID == "" || job.LocalDate.IsZero() || job.LeaseUntil.IsZero() {
+		return gorm.ErrInvalidData
+	}
+	if state != entity.DailyReminderDeliveryCancelled && state != entity.DailyReminderDeliveryExpired {
+		return gorm.ErrInvalidData
+	}
+	now = now.UTC()
+	date := time.Date(job.LocalDate.Year(), job.LocalDate.Month(), job.LocalDate.Day(), 0, 0, 0, 0, time.UTC)
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&entity.DailyReminderClaim{}).
+			Where("owner_id = ? AND local_date = ? AND state = ? AND lease_until = ?",
+				job.OwnerID, date, entity.DailyReminderDeliveryProcessing, job.LeaseUntil.UTC()).
+			Updates(map[string]any{
+				"state":       state,
+				"lease_until": nil,
+				"last_error":  safeDailyReminderReason(reason),
+				"updated_at":  now,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return domain.ErrDailyReminderLeaseLost
+		}
+		return tx.Model(&entity.DailyReminderDeliveryTarget{}).
+			Where("owner_id = ? AND local_date = ? AND state IN ?", job.OwnerID, date,
+				[]string{entity.DailyReminderTargetPending, entity.DailyReminderTargetRetry}).
+			Updates(map[string]any{
+				"state":      entity.DailyReminderTargetCancelled,
+				"last_error": safeDailyReminderReason(reason),
+				"updated_at": now,
+			}).Error
+	})
+}
+
+// ListEnabledDailyReminderSchedules returns enabled owner schedules with their
+// current account timezone. Owners without an active subscription are omitted
+// so enabling state cannot outlive every destination.
+func (r *DailyReminderPostgresRepository) ListEnabledDailyReminderSchedules(ctx context.Context) ([]domain.DailyReminderSchedule, error) {
+	items := make([]domain.DailyReminderSchedule, 0)
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT p.owner_id, p.minute_of_day, COALESCE(u.timezone, '') AS timezone
+		FROM daily_reminder_preferences p
+		JOIN "user" u ON u.id = p.owner_id
+		WHERE p.enabled = true
+		  AND EXISTS (
+		    SELECT 1 FROM web_push_subscriptions s
+		    WHERE s.owner_id = p.owner_id AND s.revoked_at IS NULL
+		  )
+		ORDER BY p.owner_id ASC`).Scan(&items).Error
+	return items, err
+}
+
+func (r *DailyReminderPostgresRepository) RecordDailyReminderWorkerHeartbeat(ctx context.Context, now time.Time) error {
+	now = now.UTC()
+	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "worker_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{
+			"heartbeat_at", "updated_at",
+		}),
+	}).Create(&entity.DailyReminderWorkerHeartbeat{
+		WorkerID:    entity.DailyReminderWorkerID,
+		HeartbeatAt: now,
+		UpdatedAt:   now,
+	}).Error
+}
+
+func (r *DailyReminderPostgresRepository) DailyReminderWorkerActive(ctx context.Context, now time.Time, maxAge time.Duration) (bool, error) {
+	if maxAge <= 0 {
+		maxAge = 3 * time.Minute
+	}
+	var count int64
+	err := r.db.WithContext(ctx).Model(&entity.DailyReminderWorkerHeartbeat{}).
+		Where("worker_id = ? AND heartbeat_at >= ?", entity.DailyReminderWorkerID, now.UTC().Add(-maxAge)).
+		Count(&count).Error
+	return count > 0, err
+}
+
+func safeDailyReminderReason(reason string) string {
+	reason = strings.TrimSpace(reason)
+	if reason == "" || len(reason) > 128 {
+		return ""
+	}
+	for _, char := range reason {
+		if (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') &&
+			(char < '0' || char > '9') && char != '_' && char != '-' && char != '.' {
+			return "provider_error"
+		}
+	}
+	return reason
 }

@@ -12,16 +12,30 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added the Web daily reminder backend delivery slice: migration 000063 turns
+  the owner+local-date claim into a durable queue with state, attempts,
+  availability and a worker lease, adds per-browser delivery targets and a
+  sender-worker heartbeat, and marks pre-existing claims `expired`. The worker
+  enqueues due owners, claims with `FOR UPDATE SKIP LOCKED`, sends a generic
+  payload through webpush-go/VAPID, retries transient failures within the
+  account-local day, revokes 404/410 subscriptions and never backfills a prior
+  day. The sender re-validates and pins the endpoint, refuses redirects and
+  keeps VAPID secrets server-side. `WEB_PUSH_ENABLED` defaults to false;
+  `delivery_available` requires valid VAPID configuration and a fresh worker
+  heartbeat, and enabling also requires an active subscription. Migration and
+  queue/lease/retry/revoke/no-backfill, worker, VAPID sender and SSRF tests
+  pass against the isolated fixture; browser service worker, Settings UI,
+  production secrets and real-device UAT remain open.
 - Added the first Web daily reminder backend slice: migration 000062 with
   owner-scoped preference, standards-based Web Push subscriptions and
   owner+local-date due claims; authenticated read/update, register/refresh,
   revoke-one and revoke-all routes; capability-gated enabling; provider
   allowlist plus DNS/IP and key validation; and pure due/claim semantics. The
-  API reports delivery unavailable until the sender/worker slice lands, so it
-  cannot promise a background reminder yet. OpenAPI, MCP descriptors, API/ERD
-  docs and ADR-032 are reconciled. Focused entity/usecase/http/migration tests
-  and a disposable PostgreSQL repository test pass; sender, service worker,
-  Settings UI, production secrets and real-device UAT remain open.
+  later delivery slice supplies the sender and worker; this entry alone did not
+  claim background delivery. OpenAPI, MCP descriptors, API/ERD docs and ADR-032
+  are reconciled. Focused entity/usecase/http/migration tests and a disposable
+  PostgreSQL repository test pass; service worker, Settings UI, production
+  secrets and real-device UAT remain open.
 - Hardened the Web daily reminder subscription boundary after review: a Push
   endpoint has at most one active owner globally (partial unique index), and a
   new owner registering an endpoint still active for another owner transfers
