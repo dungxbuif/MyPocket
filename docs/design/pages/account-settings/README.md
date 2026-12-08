@@ -221,12 +221,10 @@ ledger). Slice source: [WEB-MOBILE-PARITY detail design](../../../work/tickets/W
 
 ### Route and composition
 
-- Route integration is owned by the coordinator after this slice: the panel is
-  route-ready under the account tab (proposed `/account/settings` with an
-  account menu entry) and takes `{ ownerID: string; refreshKey?: number }`.
-  This slice does not edit `router.tsx`, `AccountPanel.tsx` or
-  `FinancePrototypePage.tsx`. There is no `onChanged` callback: settings
-  performs no writes.
+- The panel is mounted at `/account/settings` under the authenticated account
+  tab and linked from the account menu. It takes
+  `{ ownerID: string; refreshKey?: number }`; the route keys it by owner. There
+  is no `onChanged` callback: settings performs no writes.
 - Files: [panel](../../../../app/src/atomic/organisms/SettingsPanel.tsx) ·
   [service](../../../../app/src/services/settingsExport.ts).
 - Bases: `ScreenHeader`, `SurfaceCard`, `Text`, `StatusMessage`, `BaseButton`.
@@ -346,22 +344,40 @@ the native Vietnamese copy.
   uncached fetches, per-request owner token switch, abort + post-response
   discard with no download, and no-storage/no-log source guards plus
   blob-URL revoke.
-- `npm run check:design` and `npm run typecheck` in `app/` (plus
-  `npm run test:design`/`npm run build` when concurrent edits permit).
+- `npm run test:settings-export-real-api` in `app/` — disposable real Go
+  API/PostgreSQL/Redis/Chromium acceptance (1/1, ~5–8 s) for two synthetic
+  owners. Owner A's 122 transactions were seeded only through the supported
+  `POST /api/v1/transactions` API. The real `/account/settings` route at 375 px
+  and 1440 px downloaded a UTF-8-BOM file with the exact eight-column header,
+  one header plus 122 records, descending `occurred_at` order, account-timezone
+  dates including the 16:59Z/17:00Z `Asia/Ho_Chi_Minh` boundary, quoted comma
+  notes, doubled-quote notes, an embedded-newline note, apostrophe-defused
+  formulas, resolved wallet/category names and the real S1 `Với`/`Địa điểm`
+  values. Two clicks each issued fresh `transactions`/`wallets`/`categories`
+  reads under the stored Bearer. A deep-link refresh, both responsive widths
+  and no horizontal overflow passed; browser storage, console and URLs held no
+  CSV contents or credentials. With A's transactions response held at the CDP
+  Request stage, switching the stored session and panel owner to B aborted A's
+  export with no A file or A status, and B then downloaded only B's 2 rows
+  under B's Bearer.
+- `node --test app/scripts/settings-export.test.mjs` (17/17) plus
+  `npm run check:design`, `npm run test:design`, `npm run typecheck` and
+  `npm run build` in `app/` all pass.
 
 ### Known gaps and platform limits (settings slice)
 
-- Route integration, account menu row, deep-link/refresh and 375px browser
-  E2E are the coordinator's follow-up; the panel is route-ready only.
-- `with`/`location_label` columns stay empty until the transaction list
-  payload actually carries the S1 fields (server slice is local, unreleased);
-  the columns are still emitted to keep native header parity.
+- Route integration, the account menu row, deep-link/refresh and responsive
+  browser E2E are done and covered by the disposable real-API test above.
+- `with`/`location_label` columns are emitted and now proven populated from
+  the transaction list payload; empty values remain expected for rows without
+  S1 data.
 - The web daily-reminder equivalent (reliable scheduled notification with a
   server/browser contract) remains a separate design before any UI promise;
   this panel intentionally shows a limit explanation instead of a toggle.
-- Large-ledger behavior is bounded by the browser download path; no streaming
-  export contract exists yet (the native flow also builds the full CSV in
-  memory). Real-owner UAT remains open.
+- Large-ledger behavior is bounded by the browser download path (122 rows
+  proven); no streaming export contract exists yet (the native flow also
+  builds the full CSV in memory). Authenticated deployed-host real-owner UAT
+  remains open.
 
 ## Web port contract — owner-scoped storage foundation (Slice A)
 

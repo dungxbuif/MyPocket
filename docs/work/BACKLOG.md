@@ -51,6 +51,17 @@ no-revoke with Bearer isolation, deep-link refresh and no storage secret. A
 committed create whose browser response was dropped is not retried. UI expiry
 creation is not claimed; authenticated deployed-host UAT remains open.
 
+Settings CSV export now passes a disposable real-API/Chromium acceptance (1/1,
+twice) at 375 px/1440 px with two owners. Owner A's 122 supported-API rows
+download through the real `/account/settings` route with a UTF-8 BOM, exact
+eight-column header, descending order, account-timezone boundary dates,
+comma/quote/newline/formula escaping, resolved names and S1 with/location
+values. Two clicks re-fetch all sources under the stored Bearer; a deep-link
+refresh and both widths pass without overflow; and an owner switch while A's
+ledger GET is held aborts A's export with no A file/status before B exports its
+own rows under B's Bearer. Storage, console and URLs stay free of CSV contents
+and credentials. Deployed-host UAT and the web reminder contract remain open.
+
 The web wallet detail action and `/account/wallets/$walletId`
 route are now implemented locally with 13/13 fixture navigation/Chromium
 checks for basic, goal and credit wallets, edit refresh, owner isolation, deep
