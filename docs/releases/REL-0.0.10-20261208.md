@@ -2,7 +2,7 @@
 artifact_type: release_note
 version: 0.0.10
 date: 2026-12-08
-status: draft
+status: blocked
 source_tag: prod-0.0.10
 ---
 
@@ -32,15 +32,21 @@ browser reminder client in Draft MR !17 remains excluded.
 
 ## Production acceptance
 
-Pending protected app and ops receipts, image digests, public routes, schema
-readback and authenticated deployed-host UAT. Release approval remains with
-the human owner.
+Source commit `e9c5e50b42573ef20ba655261e0e1ccc52a3cbcb` passed protected
+app pipeline [#171](https://gitlab.dungxbuif.com/homelab/mypocket/-/pipelines/171).
+Ops pipeline
+[#172](https://gitlab.dungxbuif.com/homelab/homelab-ops/-/pipelines/172)
+failed at the worker update and restored the previous API and worker specs.
+Schema 63 was already current and web was not updated. The diagnostic receipt
+showed only the image field differed. VM100 task history and the failed
+worker's log revealed the cause: the live API and worker both had
+`WEB_PUSH_ENABLED=true` with no VAPID fields, so the new worker exited 1 and
+Swarm rolled its image back. This tag was **not deployed**.
 
 ## Known issues
 
-- The worker spec mismatch from 0.0.9 is not yet explained. The next receipt
-  will record field paths if it recurs; another failure must stop the rollout
-  pending design review.
+- [Ops MR !14](https://gitlab.dungxbuif.com/homelab/homelab-ops/-/merge_requests/14)
+  corrects the unconfigured runtime flag during the next protected rollout.
 - Daily reminder browser client, full native-to-web and offline parity, and
   authenticated deployed-host UAT remain open in the
   [validation matrix](../work/VALIDATION_MATRIX.md).
