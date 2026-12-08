@@ -139,6 +139,58 @@ The web create form now matches the native `Thêm tài sản` catalog contract i
   UTF-8 limits and failing/empty/recovered catalog states. Disposable real API
   acceptance and deployed-host UAT remain open.
 
+## Web trade create with optional wallet settlement — 2026-12-08
+
+The web `Ghi giao dịch` form now matches the native trade/settlement contract in
+`SecondaryFeatureViews.swift`:
+
+- `app/src/services/portfolio.ts` types `PortfolioTradeInput` and
+  `PortfolioTradeSettlementInput` (`wallet_id`, `principal_category_id`,
+  `principal_included_in_reports`, optional `fee_category_id`,
+  `fee_included_in_reports`). `createPortfolioTrade` forwards the caller's exact
+  body and stable `Idempotency-Key` to the owner-authenticated
+  `POST /api/v1/portfolio/assets/{id}/trades` and never generates or retries a
+  key itself. Omitting `settlement` keeps the trade portfolio-only.
+- Settlement stays off by default. Turning it on lazily loads the existing
+  owner-scoped `GET /api/v1/wallets` and `GET /api/v1/categories`. Only
+  non-credit VND wallets are offered. Principal categories are active expense
+  categories for a buy and active income categories for a sell, filtered with
+  the same `categoryAppliesToTransaction` policy as the transaction editor
+  (wallet restriction or unrestricted). The fee, only when `fee > 0`, uses an
+  active expense category for the same wallet; at zero fee the fee category is
+  omitted from the payload. Principal and fee each expose their
+  `included_in_reports` switch.
+- A confirmed trade clears its draft/key, resets the opt-in editor and reloads
+  the owner-scoped summary plus every trade history. The occurred instant is
+  account-local noon via `instantFromLocalDateTime`, not browser-local noon;
+  quantity must be positive with at most 8 decimals and VND price/fee must be
+  non-negative safe integers, rejected before any write.
+- While a trade POST is pending, the trade and settlement controls are disabled
+  and the handlers reject same-tick edits. This keeps the visible draft and
+  frozen body/key stable until the response is resolved.
+- The canonical body (including settlement) is frozen with one
+  `Idempotency-Key`. Three synchronous clicks send one POST. An ambiguous
+  network/5xx/unreadable response keeps the draft and replays the exact same
+  body/key; any edit or owner switch invalidates the frozen identity. A
+  definitive 409 never claims success, keeps the draft and starts a new retry
+  identity. Late option or write callbacks from a previous owner cannot paint
+  or reload for the new owner.
+- Option loading, empty eligible-wallet and no-applicable-category states are
+  truthful, keep create disabled and offer a `Tải lại ví và danh mục` retry.
+  Asset creation, metadata/delete, unit/source and correction flows are
+  unchanged.
+- Focused proofs: `npm run test:portfolio-trade-settlement-service` covers the
+  exact settlement body, zero-fee omission, caller-owned key and 409/5xx
+  propagation; `npm run test:portfolio-trade-settlement-ui` drives the real
+  panel in disposable Chromium at 375px through portfolio-only create,
+  account-local noon, lazy owner-scoped options, buy/sell/wallet filtering,
+  both report toggles, zero fee, exact-body/key retry, edit/owner invalidation,
+  409, option error/empty states, late-callback isolation, held-POST form lock
+  and 375px layout. `npm run test:portfolio-trade-settlement-real-api` proves
+  buy/sell settlement, lost-response UI retry, exact-key receipt replay and
+  portfolio-only wallet isolation against disposable Go API/PostgreSQL/Redis.
+  Deployed-host UAT remains open.
+
 ## Native list/detail redesign — 2026-11-26
 
 Supersedes the card layout described below where they differ.

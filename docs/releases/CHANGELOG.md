@@ -12,6 +12,12 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added optional Portfolio trade settlement to an eligible VND wallet with
+  direction-aware categories, fee and report options, and a stable retry key.
+  Service contracts pass 7/7; Chromium UI passes 13/13 at 375 px on macOS and
+  root Linux Docker, including a held-POST form lock. Disposable real API
+  acceptance passes 1/1 for lost-response retry, receipt replay, buy/sell and
+  portfolio-only ledger isolation. Deployed-host UAT remains open.
 - Required a backend catalog unit when creating Portfolio assets and kept one
   stable idempotency key/body for ambiguous retries. Service contracts pass
   5/5 and Chromium UI passes 11/11 at 375 px on macOS and root Linux Docker.
@@ -28,7 +34,7 @@ shared_fields: [status]
 - Added a protected-tag Chromium gate before web image build. The original
   four recurring and Portfolio owner/browser suites pass 23/23; correction and
   asset metadata pass 8/8 each; unit/source passes 6/6; catalog-first creation
-  passes 11/11. All browser suites ran
+  passes 11/11; trade settlement passes 13/13. All browser suites ran
   on macOS and root Linux Docker. The protected GitLab pipeline is still
   awaiting its first source tag.
 - Added typed Portfolio trade-correction preview and commit calls, forwarding

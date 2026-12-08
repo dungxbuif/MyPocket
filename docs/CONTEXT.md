@@ -30,7 +30,7 @@ The local web image serves root, a deep link and static assets when the
 disposable Docker network provides the production `mypocket-api` DNS alias.
 The clean web dependency lockfile now passes a high-severity npm audit, and
 the tag-only `test:web` job enforces that gate. A separate protected-tag
-`test:web:browser` job runs eight owner/recurring/Portfolio Chromium suites
+`test:web:browser` job runs nine owner/recurring/Portfolio Chromium suites
 before the web image can build; the original four passed 23/23 in root Linux
 Docker and macOS, correction and asset metadata passed 8/8 each, and unit/source
 passed 6/6 in both, and catalog-first creation passed 11/11 in both.
@@ -49,6 +49,15 @@ Portfolio asset creation now requires a catalog unit, enforces backend UTF-8
 limits and reuses one body/key after an ambiguous response. Service contracts
 pass 5/5 and Chromium UI passes 11/11 at 375 px on macOS and root Linux.
 Real-API create receipt replay and public UAT remain open.
+Portfolio trade creation now offers optional wallet settlement with an eligible
+VND wallet, direction-appropriate principal category, optional fee category and
+separate report flags. The trade body and caller-owned idempotency key are
+frozen across ambiguous retries; owner changes discard pending state. Service
+contracts pass 7/7 and Chromium UI passes 13/13 at 375 px on macOS and root
+Linux Docker, including a held-POST form lock. Disposable real Go API,
+PostgreSQL, Redis and Chromium acceptance passes 1/1 for a buy after a lost
+response, exact-key receipt replay, a sell and no ledger side effect for a
+portfolio-only trade. Public UAT remains open.
 The ops web identity is enrolled
 on `homelab-ops/main`; live web remains 0/0 and public `/` still returns 404.
 The recurring web panel now binds its state and asynchronous callbacks to the

@@ -120,6 +120,32 @@ export type PortfolioPriceSourceUpdate =
   | { expected_version: number; price_mode: "manual" }
   | { expected_version: number; price_mode: "automatic"; product_id: string };
 
+/**
+ * Opt-in wallet settlement for a newly created trade. The backend creates the
+ * principal row (expense for a buy, income for a sell) and, only when `fee > 0`,
+ * a separate expense fee row in the same transaction as the trade. `fee_category_id`
+ * must be omitted when the fee is zero.
+ */
+export type PortfolioTradeSettlementInput = {
+  wallet_id: string;
+  principal_category_id: string;
+  principal_included_in_reports: boolean;
+  fee_category_id?: string;
+  fee_included_in_reports: boolean;
+};
+
+/** Exact `POST /portfolio/assets/{id}/trades` body. Omitting `settlement` keeps
+ * the trade portfolio-only and never touches a wallet balance. */
+export type PortfolioTradeInput = {
+  side: "buy" | "sell";
+  quantity: string;
+  unit_price: number;
+  fee: number;
+  occurred_at: string;
+  note?: string;
+  settlement?: PortfolioTradeSettlementInput;
+};
+
 export type PortfolioTradeCorrectionReplacement = {
   side: "buy" | "sell";
   quantity: string;
@@ -166,7 +192,15 @@ export const updatePortfolioAssetUnit = (assetID: string, input: PortfolioAssetU
 export const updatePortfolioPriceSource = (assetID: string, input: PortfolioPriceSourceUpdate) => apiRequest<PortfolioAsset>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}/price-source`, { method: "PATCH", body: JSON.stringify(input) }, getStoredToken());
 /** Deletes an unused asset. The API answers 409 once any trade exists and keeps that history. */
 export const deletePortfolioAsset = (assetID: string) => apiRequest<null>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}`, { method: "DELETE" }, getStoredToken());
-export const createPortfolioTrade = (assetID: string, input: { side: "buy" | "sell"; quantity: string; unit_price: number; fee: number; occurred_at: string; note?: string }) => apiRequest<PortfolioTrade>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}/trades`, { method: "POST", body: JSON.stringify(input) }, getStoredToken());
+/**
+ * Creates a trade. When the caller opts into wallet settlement the exact
+ * backend `settlement` object is sent inside the body. The caller owns the
+ * stable `Idempotency-Key` and must reuse it with the exact same canonical body
+ * (including settlement) when a previous attempt ended without a definitive
+ * response; the service never generates or retries.
+ */
+export const createPortfolioTrade = (assetID: string, input: PortfolioTradeInput, idempotencyKey?: string) =>
+  apiRequest<PortfolioTrade>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}/trades`, { method: "POST", ...(idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : {}), body: JSON.stringify(input) }, getStoredToken());
 export const fetchPortfolioTrades = (assetID: string) => apiRequest<PortfolioTrade[]>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}/trades`, {}, getStoredToken());
 
 const portfolioTradeCorrectionsPath = (assetID: string) => `/api/v1/portfolio/assets/${encodeURIComponent(assetID)}/trade-corrections`;

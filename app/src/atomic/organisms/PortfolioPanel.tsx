@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BaseButton } from "../atoms/BaseButton";
 import { BaseModal } from "../atoms/BaseModal";
+import { BaseSwitch } from "../atoms/BaseSwitch";
 import { BaseSelect, BaseTextArea, BaseTextInput, FormField } from "../atoms/FormField";
 import { SectionTitle } from "../atoms/SectionTitle";
 import { StatusMessage } from "../atoms/StatusMessage";
@@ -9,9 +10,12 @@ import { Text } from "../atoms/Text";
 import { BaseBottomSheet } from "../molecules/BaseBottomSheet";
 import { formatVND } from "../utils/format";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
-import { dateKeyAt, instantFromLocalDateTime } from "../../services/accountTime";
+import { dateKeyAt, instantFromLocalDateTime, todayDateKey } from "../../services/accountTime";
 import { ApiError } from "../../services/api";
-import { commitPortfolioTradeCorrection, createPortfolioAsset, createPortfolioTrade, deletePortfolioAsset, fetchPortfolioCatalogConfig, fetchPortfolioSummary, fetchPortfolioTrades, previewPortfolioTradeCorrection, updatePortfolioAsset, updatePortfolioAssetUnit, updatePortfolioPrice, updatePortfolioPriceSource, type PortfolioAsset, type PortfolioAssetCreateInput, type PortfolioCatalogConfig, type PortfolioCatalogUnit, type PortfolioMarketProduct, type PortfolioPriceSourceUpdate, type PortfolioSummary, type PortfolioTrade, type PortfolioTradeCorrectionInput, type PortfolioTradeCorrectionResult } from "../../services/portfolio";
+import { fetchCategories, type Category } from "../../services/categories";
+import { categoryAppliesToTransaction } from "../../services/transactionLogic";
+import { fetchWallets, type Wallet } from "../../services/wallets";
+import { commitPortfolioTradeCorrection, createPortfolioAsset, createPortfolioTrade, deletePortfolioAsset, fetchPortfolioCatalogConfig, fetchPortfolioSummary, fetchPortfolioTrades, previewPortfolioTradeCorrection, updatePortfolioAsset, updatePortfolioAssetUnit, updatePortfolioPrice, updatePortfolioPriceSource, type PortfolioAsset, type PortfolioAssetCreateInput, type PortfolioCatalogConfig, type PortfolioCatalogUnit, type PortfolioMarketProduct, type PortfolioPriceSourceUpdate, type PortfolioSummary, type PortfolioTrade, type PortfolioTradeCorrectionInput, type PortfolioTradeCorrectionResult, type PortfolioTradeInput, type PortfolioTradeSettlementInput } from "../../services/portfolio";
 
 const today = new Date().toISOString().slice(0, 10);
 
@@ -201,6 +205,57 @@ function isAmbiguousMutationError(error: unknown) {
   return error.code === "NETWORK" || error.code === "INVALID_RESPONSE" || error.status >= 500;
 }
 
+/** Opt-in wallet settlement selections; mirrors the native trade editor. */
+type SettlementDraft = {
+  walletID: string;
+  principalCategoryID: string;
+  feeCategoryID: string;
+  principalIncludedInReports: boolean;
+  feeIncludedInReports: boolean;
+};
+
+const EMPTY_SETTLEMENT: SettlementDraft = {
+  walletID: "",
+  principalCategoryID: "",
+  feeCategoryID: "",
+  principalIncludedInReports: false,
+  feeIncludedInReports: false,
+};
+
+/** Frozen trade body plus the caller-owned stable retry key. */
+type FrozenTradeCreate = {
+  assetID: string;
+  body: PortfolioTradeInput;
+  json: string;
+  key: string;
+};
+
+/** Settlement wallets are ordinary VND wallets; credit cards are never offered. */
+function eligibleSettlementWallets(wallets: Wallet[]) {
+  return wallets.filter(wallet => wallet.type !== "credit" && wallet.currency === "VND");
+}
+
+/**
+ * Active categories that accept this direction in the selected wallet, using
+ * the same web category policy as the ordinary transaction editor. A category
+ * with no wallet restriction applies to every wallet.
+ */
+function settlementCategoryOptions(categories: Category[], wallet: Wallet | undefined, kind: "expense" | "income") {
+  if (!wallet) return [];
+  return categories.filter(category => category.kind === kind && category.is_active !== false && categoryAppliesToTransaction(category, kind, wallet.id, wallet.type));
+}
+
+/** The exact backend settlement projection; fee identity is omitted at zero fee. */
+function buildTradeSettlement(settlement: SettlementDraft, walletID: string, principalCategoryID: string, feeCategoryID: string, fee: number): PortfolioTradeSettlementInput {
+  return {
+    wallet_id: walletID,
+    principal_category_id: principalCategoryID,
+    principal_included_in_reports: settlement.principalIncludedInReports,
+    ...(fee > 0 ? { fee_category_id: feeCategoryID } : {}),
+    fee_included_in_reports: settlement.feeIncludedInReports,
+  };
+}
+
 export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; refreshKey?: number }) {
   const timezone = useAccountTimezone();
   const [summary, setSummary] = useState<PortfolioSummary | null>(null);
@@ -212,7 +267,17 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
   const [assetCreateError, setAssetCreateError] = useState("");
   const [assetCreateNotice, setAssetCreateNotice] = useState("");
   const frozenAssetCreateRef = useRef<FrozenAssetCreate | null>(null);
-  const [tradeForm, setTradeForm] = useState({ assetID: "", side: "buy" as "buy" | "sell", quantity: "", unitPrice: "", fee: "0", occurredAt: today });
+  const [tradeForm, setTradeForm] = useState({ assetID: "", side: "buy" as "buy" | "sell", quantity: "", unitPrice: "", fee: "0", occurredAt: todayDateKey(timezone) });
+  const [tradeNotice, setTradeNotice] = useState("");
+  const frozenTradeCreateRef = useRef<FrozenTradeCreate | null>(null);
+  // Wallet settlement is opt-in. The wallet/category options are loaded lazily
+  // when the owner enables it, then kept for that owner only. The epoch guard
+  // prevents a late option response from painting under a newer owner.
+  const [settlementEnabled, setSettlementEnabled] = useState(false);
+  const [settlement, setSettlement] = useState<SettlementDraft>(EMPTY_SETTLEMENT);
+  const [settlementOptions, setSettlementOptions] = useState<{ wallets: Wallet[]; categories: Category[] } | null>(null);
+  const [settlementOptionsStatus, setSettlementOptionsStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [settlementOptionsError, setSettlementOptionsError] = useState("");
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   // Synchronous write lock shared by create/trade/price. `saving` only lands
@@ -340,6 +405,27 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
     }
   }, []);
 
+  // Owner-scoped ledger options for optional wallet settlement. Loading is
+  // lazy: it only starts when the owner turns settlement on, so portfolio-only
+  // trade creation keeps its existing request surface. A late response from a
+  // previous owner is discarded before it can paint a wallet or category.
+  const loadSettlementOptions = useCallback(async () => {
+    const ownerEpoch = ownerEpochRef.current;
+    setSettlementOptionsStatus("loading");
+    setSettlementOptionsError("");
+    try {
+      const [wallets, categories] = await Promise.all([fetchWallets(), fetchCategories()]);
+      if (ownerEpochRef.current !== ownerEpoch) return;
+      setSettlementOptions({ wallets, categories });
+      setSettlementOptionsStatus("ready");
+    } catch (nextError) {
+      if (ownerEpochRef.current !== ownerEpoch) return;
+      setSettlementOptions(null);
+      setSettlementOptionsStatus("error");
+      setSettlementOptionsError(nextError instanceof Error ? nextError.message : "Không thể tải ví và danh mục để liên kết dòng tiền.");
+    }
+  }, []);
+
   useEffect(() => {
     const ownerChanged = ownerRef.current !== ownerID;
     ownerRef.current = ownerID;
@@ -355,7 +441,17 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
       setAssetCreateError("");
       setAssetCreateNotice("");
       frozenAssetCreateRef.current = null;
-      setTradeForm({ assetID: "", side: "buy", quantity: "", unitPrice: "", fee: "0", occurredAt: today });
+      setTradeForm({ assetID: "", side: "buy", quantity: "", unitPrice: "", fee: "0", occurredAt: todayDateKey(timezone) });
+      setTradeNotice("");
+      frozenTradeCreateRef.current = null;
+      // Drop the previous owner's settlement toggle, selections, options and
+      // errors. A late option/write callback is invalidated by the owner epoch
+      // before it can paint under the new owner.
+      setSettlementEnabled(false);
+      setSettlement(EMPTY_SETTLEMENT);
+      setSettlementOptions(null);
+      setSettlementOptionsStatus("idle");
+      setSettlementOptionsError("");
       setPriceDrafts({});
       // Drop the correction editor, review and frozen retry identity of the
       // previous owner; its late callbacks are invalidated by the session id.
@@ -400,6 +496,77 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
 
   const assets = summary?.assets ?? [];
   const selectedAsset = useMemo(() => assets.find(asset => asset.id === tradeForm.assetID), [assets, tradeForm.assetID]);
+
+  const principalKind: "expense" | "income" = tradeForm.side === "buy" ? "expense" : "income";
+  const principalCategoryLabel = tradeForm.side === "buy" ? "Danh mục vốn mua" : "Danh mục tiền bán";
+  const settlementWallets = useMemo(() => eligibleSettlementWallets(settlementOptions?.wallets ?? []), [settlementOptions]);
+  const settlementWallet = useMemo(() => settlementWallets.find(wallet => wallet.id === settlement.walletID), [settlementWallets, settlement.walletID]);
+  const principalCategoryOptions = useMemo(() => settlementCategoryOptions(settlementOptions?.categories ?? [], settlementWallet, principalKind), [settlementOptions, settlementWallet, principalKind]);
+  const feeCategoryOptions = useMemo(() => settlementCategoryOptions(settlementOptions?.categories ?? [], settlementWallet, "expense"), [settlementOptions, settlementWallet]);
+  const tradeFeeValue = Number(tradeForm.fee.trim() || "0");
+  const tradeFeeValid = Number.isSafeInteger(tradeFeeValue) && tradeFeeValue >= 0;
+  const tradeFeePositive = tradeFeeValid && tradeFeeValue > 0;
+  const settlementReady = !settlementEnabled || (
+    settlementOptionsStatus === "ready" &&
+    !!settlementWallet &&
+    principalCategoryOptions.some(category => category.id === settlement.principalCategoryID) &&
+    (!tradeFeePositive || feeCategoryOptions.some(category => category.id === settlement.feeCategoryID))
+  );
+
+  // Keep the selected wallet/categories valid after an option load, a side
+  // change or a wallet change. Native prefills the first eligible option; the
+  // updater recomputes from the latest state so a default queued by an earlier
+  // render can never clobber a wallet the owner just picked.
+  useEffect(() => {
+    if (!settlementEnabled || !settlementOptions) return;
+    const wallets = eligibleSettlementWallets(settlementOptions.wallets);
+    const categories = settlementOptions.categories;
+    setSettlement(current => {
+      const wallet = wallets.find(entry => entry.id === current.walletID) ?? wallets[0];
+      const walletID = wallet?.id ?? "";
+      const principals = settlementCategoryOptions(categories, wallet, principalKind);
+      const fees = settlementCategoryOptions(categories, wallet, "expense");
+      const principalCategoryID = principals.some(entry => entry.id === current.principalCategoryID) ? current.principalCategoryID : (principals[0]?.id ?? "");
+      const feeCategoryID = fees.some(entry => entry.id === current.feeCategoryID) ? current.feeCategoryID : (fees[0]?.id ?? "");
+      if (current.walletID === walletID && current.principalCategoryID === principalCategoryID && current.feeCategoryID === feeCategoryID) return current;
+      return { ...current, walletID, principalCategoryID, feeCategoryID };
+    });
+  }, [settlementEnabled, settlementOptions, settlement.walletID, settlement.principalCategoryID, settlement.feeCategoryID, principalKind]);
+
+  const invalidateTradeCreate = () => {
+    frozenTradeCreateRef.current = null;
+    setTradeNotice("");
+  };
+
+  // A trade write freezes the exact canonical body/key for the whole request.
+  // Allowing an edit mid-flight would either mutate the body under the retry
+  // identity or let the confirmed response clear a draft the owner typed while
+  // waiting. `saving` only disables the visible controls after a render, so the
+  // handlers also refuse a same-tick synthetic change; `activeWriteRef` is the
+  // synchronous truth and covers every write in this panel.
+  const tradeDraftLocked = () => activeWriteRef.current !== null;
+
+  const updateTradeForm = (patch: Partial<typeof tradeForm>) => {
+    if (tradeDraftLocked()) return;
+    // Any edit invalidates the frozen retry identity: the canonical body changed.
+    invalidateTradeCreate();
+    setTradeForm(current => ({ ...current, ...patch }));
+  };
+
+  const updateSettlement = (patch: Partial<SettlementDraft>) => {
+    if (tradeDraftLocked()) return;
+    invalidateTradeCreate();
+    setSettlement(current => ({ ...current, ...patch }));
+  };
+
+  const toggleSettlement = (enabled: boolean) => {
+    if (tradeDraftLocked()) return;
+    invalidateTradeCreate();
+    setSettlementEnabled(enabled);
+    if (enabled && settlementOptionsStatus !== "ready" && settlementOptionsStatus !== "loading") {
+      void loadSettlementOptions();
+    }
+  };
 
   const beginWrite = () => {
     if (activeWriteRef.current !== null) return null;
@@ -472,12 +639,68 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
   };
 
   const addTrade = async () => {
-    if (activeWriteRef.current !== null || !tradeForm.assetID || !tradeForm.quantity || !tradeForm.unitPrice || !tradeForm.occurredAt) return;
-    const unitPrice = Number(tradeForm.unitPrice);
-    const fee = Number(tradeForm.fee || 0);
+    if (activeWriteRef.current !== null || !tradeForm.assetID || !tradeForm.quantity.trim() || !tradeForm.unitPrice.trim() || !tradeForm.occurredAt) return;
+    const quantity = tradeForm.quantity.trim().replace(",", ".");
+    if (!/^\d+(?:\.\d{1,8})?$/.test(quantity) || Number(quantity) <= 0) {
+      setError("Khối lượng phải là số thập phân dương, tối đa 8 chữ số sau dấu phẩy.");
+      return;
+    }
+    const unitPrice = Number(tradeForm.unitPrice.trim());
+    const feeText = tradeForm.fee.trim();
+    const fee = feeText === "" ? 0 : Number(feeText);
     if (!Number.isSafeInteger(unitPrice) || unitPrice < 0 || !Number.isSafeInteger(fee) || fee < 0) {
       setError("Giá và phí phải là số nguyên VND không âm.");
       return;
+    }
+    // Positive quantity is encoded at account-local noon, not browser-local noon.
+    let occurredAt: string;
+    try {
+      occurredAt = instantFromLocalDateTime(`${tradeForm.occurredAt}T12:00:00`, timezone);
+    } catch {
+      setError("Ngày giao dịch không hợp lệ trong múi giờ tài khoản.");
+      return;
+    }
+    let settlementInput: PortfolioTradeSettlementInput | undefined;
+    if (settlementEnabled) {
+      if (settlementOptionsStatus !== "ready") {
+        setError("Chưa tải được ví và danh mục để liên kết dòng tiền. Tải lại rồi thử lại.");
+        return;
+      }
+      const wallet = settlementWallets.find(entry => entry.id === settlement.walletID);
+      if (!wallet) {
+        setError("Chọn ví VND không phải thẻ tín dụng để liên kết dòng tiền.");
+        return;
+      }
+      const principals = settlementCategoryOptions(settlementOptions?.categories ?? [], wallet, principalKind);
+      if (!principals.some(category => category.id === settlement.principalCategoryID)) {
+        setError(tradeForm.side === "buy" ? "Chọn danh mục vốn mua (chi) hợp lệ cho ví đã chọn." : "Chọn danh mục tiền bán (thu) hợp lệ cho ví đã chọn.");
+        return;
+      }
+      if (fee > 0) {
+        const fees = settlementCategoryOptions(settlementOptions?.categories ?? [], wallet, "expense");
+        if (!fees.some(category => category.id === settlement.feeCategoryID)) {
+          setError("Chọn danh mục phí (chi) hợp lệ cho ví đã chọn.");
+          return;
+        }
+      }
+      settlementInput = buildTradeSettlement(settlement, wallet.id, settlement.principalCategoryID, settlement.feeCategoryID, fee);
+    }
+    const body: PortfolioTradeInput = {
+      side: tradeForm.side,
+      quantity,
+      unit_price: unitPrice,
+      fee,
+      occurred_at: occurredAt,
+      ...(settlementInput ? { settlement: settlementInput } : {}),
+    };
+    // Freeze the exact canonical body with one stable key. A retry after an
+    // ambiguous response reuses the same body/key; an edit or owner switch
+    // clears it first, so a retry can never append a second trade.
+    const canonical = JSON.stringify(body);
+    let frozen = frozenTradeCreateRef.current;
+    if (!frozen || frozen.assetID !== tradeForm.assetID || frozen.json !== canonical) {
+      frozen = { assetID: tradeForm.assetID, body, json: canonical, key: crypto.randomUUID() };
+      frozenTradeCreateRef.current = frozen;
     }
     // Lock before the request starts so repeated clicks in the same tick
     // cannot submit the same trade twice.
@@ -486,15 +709,37 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
     const ownerEpoch = ownerEpochRef.current;
     try {
       setSaving(true);
-      await createPortfolioTrade(tradeForm.assetID, { side: tradeForm.side, quantity: tradeForm.quantity.trim(), unit_price: unitPrice, fee, occurred_at: new Date(`${tradeForm.occurredAt}T12:00:00`).toISOString() });
+      setError("");
+      setTradeNotice("");
+      await createPortfolioTrade(frozen.assetID, frozen.body, frozen.key);
       if (ownerEpochRef.current !== ownerEpoch) return;
+      // Only a server-confirmed create clears the draft/key and repaints.
+      frozenTradeCreateRef.current = null;
       setTradeForm(form => ({ ...form, quantity: "", unitPrice: "", fee: "0" }));
+      // The opt-in editor resets after a confirmed trade, matching native.
+      setSettlementEnabled(false);
+      setSettlement(EMPTY_SETTLEMENT);
+      setTradeNotice("");
       // Reload both the summary and every per-asset history so the painted
       // position and the chronological trade list reflect the server.
       await load();
     } catch (nextError) {
       if (ownerEpochRef.current !== ownerEpoch) return;
-      setError(nextError instanceof Error ? nextError.message : "Không thể lưu giao dịch danh mục.");
+      const message = nextError instanceof Error ? nextError.message : "Không thể lưu giao dịch danh mục.";
+      if (isAmbiguousMutationError(nextError)) {
+        // The trade may already exist under this key; keep the frozen body/key
+        // so the retry replays the receipt instead of appending a duplicate.
+        setTradeNotice("Không nhận được phản hồi chắc chắn từ máy chủ. Bản nháp được giữ nguyên; nhấn Lưu giao dịch để thử lại bằng cùng mã chống trùng.");
+      } else {
+        // A definitive rejection created nothing, so the receipt is not reusable.
+        frozenTradeCreateRef.current = null;
+        setTradeNotice("");
+        if (nextError instanceof ApiError && nextError.status === 409) {
+          setError(`Không thể ghi giao dịch (409): ${message} Bản nháp vẫn được giữ; hãy kiểm tra lại vị thế rồi thử lại.`);
+        } else {
+          setError(`Không thể ghi giao dịch danh mục. ${message}`);
+        }
+      }
     } finally {
       endWrite(writeID);
       if (ownerEpochRef.current === ownerEpoch) setSaving(false);
@@ -929,7 +1174,34 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
     {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
     <SurfaceCard padding="md"><SectionTitle title="Tổng danh mục" /><div className="mt-3 grid grid-cols-2 gap-2"><Metric label="Giá vốn" value={summary.total_cost_basis} /><Metric label="Giá trị hiện tại" value={summary.total_market_value} unknown={summary.total_market_value == null} /><Metric label="Lãi/lỗ chưa thực hiện" value={summary.total_unrealized_pnl} unknown={summary.total_unrealized_pnl == null} /></div></SurfaceCard>
     <SurfaceCard padding="md"><SectionTitle title="Thêm tài sản" /><div className="mt-3 space-y-3"><div className="grid gap-3 sm:grid-cols-2"><FormField label="Mã"><BaseTextInput aria-label="Mã tài sản mới" value={assetForm.symbol} disabled={saving} onChange={event => updateAssetForm({ symbol: event.target.value })} placeholder="VN30F" /></FormField><FormField label="Tên"><BaseTextInput aria-label="Tên tài sản mới" value={assetForm.name} disabled={saving} onChange={event => updateAssetForm({ name: event.target.value })} placeholder="Quỹ chỉ số" /></FormField></div><FormField label="Đơn vị"><BaseSelect aria-label="Đơn vị tài sản mới" value={assetForm.unit} disabled={saving || !catalog || assetCatalogEmpty || catalogBusy} onChange={event => updateAssetForm({ unit: event.target.value })}><option value="">Chọn đơn vị</option>{assetCreateUnits.map(unit => <option key={unit.code} value={unit.code}>{unit.label}</option>)}</BaseSelect></FormField>{assetCatalogLoading ? <StatusMessage variant="plain">Đang tải danh mục đơn vị...</StatusMessage> : null}{assetCatalogEmpty ? <StatusMessage variant="plain">Danh mục chưa có đơn vị khả dụng. Tải lại danh mục rồi thử lại.</StatusMessage> : null}{catalogError ? <StatusMessage tone="danger">{catalogError}</StatusMessage> : null}{!assetCatalogLoading ? <BaseButton variant="ghost" size="sm" disabled={catalogBusy} onClick={() => void loadCatalog()}>{catalogBusy ? "Đang tải danh mục..." : "Tải lại danh mục"}</BaseButton> : null}{!assetCreateReady && (assetForm.symbol.trim() || assetForm.name.trim()) ? <StatusMessage variant="plain" tone="danger">{assetCreateDraft}</StatusMessage> : null}{assetCreateError ? <StatusMessage tone="danger">{assetCreateError}</StatusMessage> : null}{assetCreateNotice ? <StatusMessage>{assetCreateNotice}</StatusMessage> : null}</div><BaseButton className="mt-3 w-full" disabled={saving || !assetCreateReady} loading={saving} onClick={() => void addAsset()}>Thêm tài sản</BaseButton></SurfaceCard>
-    <SurfaceCard padding="md"><SectionTitle title="Ghi giao dịch" /><div className="mt-3 space-y-3"><FormField label="Tài sản"><BaseSelect value={tradeForm.assetID} onChange={event => setTradeForm({ ...tradeForm, assetID: event.target.value })}><option value="">Chọn tài sản</option>{assets.map(asset => <option key={asset.id} value={asset.id}>{asset.symbol} · {asset.name}</option>)}</BaseSelect></FormField><div className="grid grid-cols-2 gap-3"><FormField label="Loại"><BaseSelect value={tradeForm.side} onChange={event => setTradeForm({ ...tradeForm, side: event.target.value as "buy" | "sell" })}><option value="buy">Mua</option><option value="sell">Bán</option></BaseSelect></FormField><FormField label="Khối lượng"><BaseTextInput value={tradeForm.quantity} onChange={event => setTradeForm({ ...tradeForm, quantity: event.target.value })} inputMode="decimal" placeholder="1.5" /></FormField><FormField label="Giá đơn vị"><BaseTextInput value={tradeForm.unitPrice} onChange={event => setTradeForm({ ...tradeForm, unitPrice: event.target.value })} inputMode="numeric" placeholder="100000" /></FormField><FormField label="Phí"><BaseTextInput value={tradeForm.fee} onChange={event => setTradeForm({ ...tradeForm, fee: event.target.value })} inputMode="numeric" /></FormField><FormField label="Ngày"><BaseTextInput type="date" value={tradeForm.occurredAt} onChange={event => setTradeForm({ ...tradeForm, occurredAt: event.target.value })} /></FormField></div><BaseButton className="w-full" disabled={saving || !selectedAsset || !tradeForm.quantity || !tradeForm.unitPrice} loading={saving} onClick={() => void addTrade()}>Lưu giao dịch</BaseButton></div></SurfaceCard>
+    <SurfaceCard padding="md"><SectionTitle title="Ghi giao dịch" /><div className="mt-3 space-y-3">
+      <FormField label="Tài sản"><BaseSelect value={tradeForm.assetID} disabled={saving} onChange={event => updateTradeForm({ assetID: event.target.value })}><option value="">Chọn tài sản</option>{assets.map(asset => <option key={asset.id} value={asset.id}>{asset.symbol} · {asset.name}</option>)}</BaseSelect></FormField>
+      <div className="grid grid-cols-2 gap-3">
+        <FormField label="Loại"><BaseSelect value={tradeForm.side} disabled={saving} onChange={event => updateTradeForm({ side: event.target.value as "buy" | "sell" })}><option value="buy">Mua</option><option value="sell">Bán</option></BaseSelect></FormField>
+        <FormField label="Khối lượng"><BaseTextInput value={tradeForm.quantity} disabled={saving} onChange={event => updateTradeForm({ quantity: event.target.value })} inputMode="decimal" placeholder="1.5" /></FormField>
+        <FormField label="Giá đơn vị"><BaseTextInput value={tradeForm.unitPrice} disabled={saving} onChange={event => updateTradeForm({ unitPrice: event.target.value })} inputMode="numeric" placeholder="100000" /></FormField>
+        <FormField label="Phí"><BaseTextInput value={tradeForm.fee} disabled={saving} onChange={event => updateTradeForm({ fee: event.target.value })} inputMode="numeric" /></FormField>
+        <FormField label="Ngày"><BaseTextInput type="date" value={tradeForm.occurredAt} disabled={saving} onChange={event => updateTradeForm({ occurredAt: event.target.value })} /></FormField>
+      </div>
+      <BaseSwitch label={tradeForm.side === "buy" ? "Trừ tiền từ ví" : "Cộng tiền vào ví"} checked={settlementEnabled} disabled={saving} onChange={event => toggleSettlement(event.target.checked)} />
+      {settlementEnabled ? <div className="space-y-3">
+        {settlementOptionsStatus === "loading" ? <StatusMessage variant="plain">Đang tải ví và danh mục để liên kết dòng tiền...</StatusMessage> : null}
+        {settlementOptionsStatus === "error" ? <StatusMessage tone="danger">{settlementOptionsError || "Không thể tải ví và danh mục để liên kết dòng tiền."}</StatusMessage> : null}
+        {settlementOptionsStatus === "ready" && settlementWallets.length === 0 ? <StatusMessage variant="plain">Chưa có ví VND nào có thể liên kết. Tạo ví VND (không phải thẻ tín dụng) trước khi bật liên kết ví.</StatusMessage> : null}
+        <FormField label="Ví VND"><BaseSelect aria-label="Ví VND" value={settlement.walletID} disabled={saving || settlementOptionsStatus !== "ready" || settlementWallets.length === 0} onChange={event => updateSettlement({ walletID: event.target.value })}><option value="">Chọn ví</option>{settlementWallets.map(wallet => <option key={wallet.id} value={wallet.id}>{wallet.name}</option>)}</BaseSelect></FormField>
+        <FormField label={principalCategoryLabel}><BaseSelect aria-label={principalCategoryLabel} value={settlement.principalCategoryID} disabled={saving || settlementOptionsStatus !== "ready" || !settlementWallet} onChange={event => updateSettlement({ principalCategoryID: event.target.value })}><option value="">Chọn danh mục</option>{principalCategoryOptions.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</BaseSelect></FormField>
+        {settlementOptionsStatus === "ready" && settlementWallet && principalCategoryOptions.length === 0 ? <StatusMessage variant="plain">Ví đã chọn chưa có danh mục {tradeForm.side === "buy" ? "chi (vốn mua)" : "thu (tiền bán)"} đang hoạt động và áp dụng cho ví này.</StatusMessage> : null}
+        <BaseSwitch label="Tính dòng vốn vào báo cáo" checked={settlement.principalIncludedInReports} disabled={saving} onChange={event => updateSettlement({ principalIncludedInReports: event.target.checked })} />
+        {tradeFeePositive ? <>
+          <FormField label="Danh mục phí"><BaseSelect aria-label="Danh mục phí" value={settlement.feeCategoryID} disabled={saving || settlementOptionsStatus !== "ready" || !settlementWallet} onChange={event => updateSettlement({ feeCategoryID: event.target.value })}><option value="">Chọn danh mục phí</option>{feeCategoryOptions.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</BaseSelect></FormField>
+          {settlementOptionsStatus === "ready" && settlementWallet && feeCategoryOptions.length === 0 ? <StatusMessage variant="plain">Ví đã chọn chưa có danh mục chi (phí) đang hoạt động và áp dụng cho ví này.</StatusMessage> : null}
+          <BaseSwitch label="Tính phí vào báo cáo" checked={settlement.feeIncludedInReports} disabled={saving} onChange={event => updateSettlement({ feeIncludedInReports: event.target.checked })} />
+        </> : null}
+        {settlementOptionsStatus !== "loading" ? <BaseButton variant="ghost" size="sm" disabled={saving} onClick={() => void loadSettlementOptions()}>Tải lại ví và danh mục</BaseButton> : null}
+      </div> : null}
+      {tradeNotice ? <StatusMessage>{tradeNotice}</StatusMessage> : null}
+      <BaseButton className="w-full" aria-label="Lưu giao dịch" disabled={saving || !selectedAsset || !tradeForm.quantity.trim() || !tradeForm.unitPrice.trim() || !tradeForm.occurredAt || (settlementEnabled && !settlementReady)} loading={saving} onClick={() => void addTrade()}>Lưu giao dịch</BaseButton>
+    </div></SurfaceCard>
     {assets.length === 0 ? <StatusMessage variant="plain">Chưa có tài sản. Thêm tài sản để bắt đầu ghi lịch sử mua bán.</StatusMessage> : <div className="space-y-3">{assets.map(asset => <AssetCard key={asset.id} asset={asset} position={summary.positions.find(position => position.asset_id === asset.id)} trades={tradesByAsset[asset.id]} historyLoading={historyLoading} timezone={timezone} priceDraft={priceDrafts[asset.id] ?? (asset.latest_price != null ? String(asset.latest_price) : "")} onPriceDraft={value => setPriceDrafts(current => ({ ...current, [asset.id]: value }))} onSavePrice={() => void savePrice(asset)} correctionDisabled={saving || correctionBusy} onCorrect={(trade, operation) => openCorrection(asset, trade, operation)} actionsDisabled={saving || correctionBusy || metadataBusy || deleteBusy || unitSourceBusy} canDelete={Array.isArray(tradesByAsset[asset.id]) && tradesByAsset[asset.id].length === 0} onEdit={() => openAssetMetadata(asset)} onEditUnitSource={() => openUnitSource(asset)} onDelete={() => openDeleteAsset(asset)} />)}</div>}
     {metadataDraft ? <AssetMetadataSheet draft={metadataDraft} error={metadataError} busy={metadataBusy} onChange={updateAssetMetadata} onSave={() => void saveAssetMetadata()} onClose={closeAssetMetadata} /> : null}
     {deleteTarget ? <PortfolioDeleteConfirm asset={deleteTarget} error={deleteError} busy={deleteBusy} onCancel={closeDeleteAsset} onConfirm={() => void confirmDeleteAsset()} /> : null}
