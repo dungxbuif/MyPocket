@@ -15,6 +15,9 @@ shared_fields: [status]
 - Added a protected-tag Chromium gate before web image build. Four recurring
   and Portfolio owner/browser suites pass 23/23 in root Linux Docker and macOS;
   the protected GitLab pipeline is still awaiting its first source tag.
+- Added typed Portfolio trade-correction preview and commit calls, forwarding
+  the caller's stable idempotency key. The editor and real API correction
+  acceptance remain open.
 - Bound Portfolio loads, form state and write callbacks to the authenticated
   owner. A delayed old-owner response and a new-owner 401 cannot reveal the
   previous owner's assets; Chromium owner-switch acceptance passes 7/7. Added

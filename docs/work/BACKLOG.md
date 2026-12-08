@@ -49,6 +49,8 @@ Portfolio owner isolation now passes real Chromium A/B, logout, 401 and empty
 state checks (7/7). Per-asset trade history and post-create readback now pass
 real Chromium checks (5/5), including owner switch, timezone and write-lock
 race. Trade correction and deployed-host checks remain open.
+The web correction preview/commit adapter is typed and covered by a focused
+service test; editor, reviewed confirmation and real API proof are next.
 Offline runtime Slice C foundation is local: the strict capability gate and
 owner-bound wake controller pass focused contract tests. A pure create receipt
 validator passes its focused suite. The

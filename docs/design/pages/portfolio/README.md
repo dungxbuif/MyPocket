@@ -13,6 +13,11 @@ quantity, unit price, fee and account-timezone date. Creating a trade refreshes
 the summary and history. `npm run test:portfolio-trade-history` checks readback,
 duplicate submit blocking, old-owner response isolation and history 401 in
 Chromium. Trade correction and deployed-host acceptance remain open.
+The web service adapter now types the immutable correction preview/commit pair
+and forwards the caller's stable `Idempotency-Key` on commit only. The
+portfolio correction editor, preview review, commit retry and real API
+acceptance remain open; `npm run test:portfolio-correction-service` verifies
+the transport contract without claiming a completed user flow.
 
 ## Native list/detail redesign — 2026-11-26
 

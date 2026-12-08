@@ -6482,3 +6482,7 @@ Not proven: notification delivery on a device, offline save of details, place en
 ## Protected web browser release gate — 2026-12-08
 
 - `test:web:browser` is restricted to the existing protected `prod-<semver>` source-tag rule. It installs Debian Chromium and runs the recurring owner/draft and Portfolio owner/history suites before `build:web:image`. Local YAML parsing verified the rule and `needs` edge; `scripts/mypocket-promotion-contract.test.sh` passed. The same four suites passed 23/23 in a disposable root Linux Docker container with Chromium 156 and 23/23 on macOS. The Linux root launch uses `--no-sandbox` and `--disable-dev-shm-usage`; a root Chromium launch without the flags was observed to fail. Live GitLab tag pipeline and production route remain unverified.
+
+## Portfolio web correction transport — 2026-12-08
+
+- `cd app && npm run test:portfolio-correction-service`: PASS 6/6. The typed adapter sends owner Bearer on both calls, the same asset-scoped body to preview and commit, no idempotency key on preview, the caller-supplied stable key on commit, and preserves 409 conflict status/payload. `node --test --test-concurrency=1 scripts/portfolio-auth.test.mjs scripts/portfolio-correction-service.test.mjs`: PASS 8/8 without concurrent Vite dependency-scan noise. This proves transport only; correction editor and disposable real API acceptance remain open.
