@@ -65,8 +65,10 @@ quantity, VND price, fee and account-timezone date; Chromium history acceptance
 passes 5/5, including post-create readback and an A/B write-lock race. Trade
 correction and deployed-host UAT remain open.
 The typed web correction client now supports owner-authenticated preview and
-commit with caller-supplied idempotency keys. Its focused service contract
-passes; the browser editor and real API correction flow remain open.
+commit with caller-supplied idempotency keys. The browser editor now offers
+replace/void, before/after review and frozen retry identity; Chromium passes
+8/8 including timezone, ambiguous response, 409 and owner switch. Disposable
+real API correction proof and deployed-host UAT remain open.
 Ordinary web transaction and transfer creates now keep a stable request key
 while an open draft is unchanged. A network failure preserves the form and shows
 an uncertain-write warning; local Chromium offline-then-online retry produced

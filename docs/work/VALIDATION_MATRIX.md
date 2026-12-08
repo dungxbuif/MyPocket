@@ -6486,3 +6486,7 @@ Not proven: notification delivery on a device, offline save of details, place en
 ## Portfolio web correction transport — 2026-12-08
 
 - `cd app && npm run test:portfolio-correction-service`: PASS 6/6. The typed adapter sends owner Bearer on both calls, the same asset-scoped body to preview and commit, no idempotency key on preview, the caller-supplied stable key on commit, and preserves 409 conflict status/payload. `node --test --test-concurrency=1 scripts/portfolio-auth.test.mjs scripts/portfolio-correction-service.test.mjs`: PASS 8/8 without concurrent Vite dependency-scan noise. This proves transport only; correction editor and disposable real API acceptance remain open.
+
+## Portfolio web correction editor — 2026-12-08
+
+- `cd app && npm run test:portfolio-correction-ui`: PASS 8/8 in disposable Chromium against the real React panel and owner-scoped fixture API. Covers replace and void, source prefill, preview with no write/key, exact body/key on commit, review invalidation after edits, account-timezone changed date, ambiguous response retry with identical body/key and disabled close, 409 draft retention, and late preview/commit after owner switch. Coordinator reran the focused suite independently before reconciliation. This is browser transport/UI evidence; disposable real Go API/PostgreSQL revision and replay proof, 375px inspection and deployed-host UAT remain open.

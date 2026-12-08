@@ -105,6 +105,7 @@ test:web:browser:
     - >-
       node --test --test-concurrency=1 scripts/portfolio-owner-switch.test.mjs
       scripts/portfolio-trade-history.test.mjs
+      scripts/portfolio-correction-ui.test.mjs
       scripts/recurring-owner-switch.test.mjs
       scripts/recurring-draft-parity.test.mjs
 

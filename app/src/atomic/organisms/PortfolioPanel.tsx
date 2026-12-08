@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BaseButton } from "../atoms/BaseButton";
-import { BaseSelect, BaseTextInput, FormField } from "../atoms/FormField";
+import { BaseSelect, BaseTextArea, BaseTextInput, FormField } from "../atoms/FormField";
 import { SectionTitle } from "../atoms/SectionTitle";
 import { StatusMessage } from "../atoms/StatusMessage";
 import { SurfaceCard } from "../atoms/SurfaceCard";
 import { Text } from "../atoms/Text";
+import { BaseBottomSheet } from "../molecules/BaseBottomSheet";
 import { formatVND } from "../utils/format";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
-import { dateKeyAt } from "../../services/accountTime";
-import { createPortfolioAsset, createPortfolioTrade, fetchPortfolioSummary, fetchPortfolioTrades, type PortfolioAsset, type PortfolioSummary, type PortfolioTrade, updatePortfolioPrice } from "../../services/portfolio";
+import { dateKeyAt, instantFromLocalDateTime } from "../../services/accountTime";
+import { ApiError } from "../../services/api";
+import { commitPortfolioTradeCorrection, createPortfolioAsset, createPortfolioTrade, fetchPortfolioSummary, fetchPortfolioTrades, previewPortfolioTradeCorrection, type PortfolioAsset, type PortfolioSummary, type PortfolioTrade, type PortfolioTradeCorrectionInput, type PortfolioTradeCorrectionResult, updatePortfolioPrice } from "../../services/portfolio";
 
 const today = new Date().toISOString().slice(0, 10);
 
@@ -17,6 +19,93 @@ function formatTradeDate(value: string, timezone: string) {
   if (!dateKey) return value;
   const [year, month, day] = dateKey.split("-");
   return `${day}/${month}/${year}`;
+}
+
+type CorrectionOperation = "replace" | "void";
+
+type CorrectionDraft = {
+  assetID: string;
+  sourceTrade: PortfolioTrade;
+  operation: CorrectionOperation;
+  side: "buy" | "sell";
+  quantity: string;
+  unitPrice: string;
+  fee: string;
+  occurredOn: string;
+  note: string;
+  reason: string;
+};
+
+type CorrectionReview = {
+  assetID: string;
+  body: PortfolioTradeCorrectionInput;
+  result: PortfolioTradeCorrectionResult;
+};
+
+type FrozenCorrection = {
+  assetID: string;
+  body: PortfolioTradeCorrectionInput;
+  key: string;
+};
+
+/** Replace and void both review the exact JSON body that commit will send. */
+function buildCorrectionBody(draft: CorrectionDraft, assetVersion: number, timezone: string): PortfolioTradeCorrectionInput | string {
+  const reason = draft.reason.trim();
+  if (!reason) return "Nhập lý do sửa hoặc hủy giao dịch.";
+  const body: PortfolioTradeCorrectionInput = {
+    source_trade_id: draft.sourceTrade.id,
+    expected_asset_version: assetVersion,
+    operation: draft.operation,
+    reason,
+  };
+  if (draft.operation === "void") return body;
+  const quantity = draft.quantity.trim().replace(",", ".");
+  if (!/^\d+(?:\.\d{1,8})?$/.test(quantity) || Number(quantity) <= 0) return "Khối lượng phải lớn hơn 0 và có tối đa 8 chữ số thập phân.";
+  const unitPrice = Number(draft.unitPrice);
+  const fee = Number(draft.fee.trim() || "0");
+  if (!Number.isSafeInteger(unitPrice) || unitPrice < 0) return "Giá đơn vị phải là số nguyên VND không âm.";
+  if (!Number.isSafeInteger(fee) || fee < 0) return "Phí phải là số nguyên VND không âm.";
+  if (!draft.occurredOn) return "Chọn ngày giao dịch.";
+  // Keep the source timestamp verbatim when the reviewed date was not changed;
+  // that keeps retries deterministic and does not shift the original instant.
+  // A changed date means noon in the authenticated account timezone, not noon
+  // in whatever timezone the browser happens to run in.
+  const originalDateKey = dateKeyAt(draft.sourceTrade.occurred_at, timezone);
+  let occurredAt = draft.sourceTrade.occurred_at;
+  if (draft.occurredOn !== originalDateKey) {
+    try {
+      occurredAt = instantFromLocalDateTime(`${draft.occurredOn}T12:00:00`, timezone);
+    } catch {
+      return "Ngày giao dịch không hợp lệ trong múi giờ tài khoản.";
+    }
+  }
+  const note = draft.note.trim();
+  return {
+    ...body,
+    replacement: { side: draft.side, quantity, unit_price: unitPrice, fee, occurred_at: occurredAt, ...(note ? { note } : {}) },
+  };
+}
+
+function formatSignedVND(delta: number) {
+  return delta > 0 ? `+${formatVND(delta)}` : formatVND(delta);
+}
+
+function formatQuantity(value: number) {
+  const rounded = Math.round(value * 1e8) / 1e8;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(8).replace(/0+$/, "").replace(/\.$/, "");
+}
+
+function formatSignedQuantity(delta: number) {
+  const rounded = Math.round(delta * 1e8) / 1e8;
+  const text = formatQuantity(Math.abs(rounded));
+  return rounded > 0 ? `+${text}` : rounded < 0 ? `-${text}` : "0";
+}
+
+function isAmbiguousCorrectionError(error: unknown) {
+  if (!(error instanceof ApiError)) return true;
+  // A lost connection, a 5xx or an unreadable success body may all mean the
+  // revision was committed. Only a server decision (4xx) is definitive.
+  return error.code === "NETWORK" || error.code === "INVALID_RESPONSE" || error.status >= 500;
 }
 
 export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; refreshKey?: number }) {
@@ -37,6 +126,19 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
   const writeSequenceRef = useRef(0);
   const activeWriteRef = useRef<number | null>(null);
 
+  // Correction editor state. `correctionSessionRef` invalidates every pending
+  // preview/commit callback when the editor closes, the draft is edited or the
+  // owner changes, so a late response can never paint into a newer review.
+  const [correction, setCorrection] = useState<CorrectionDraft | null>(null);
+  const [correctionReview, setCorrectionReview] = useState<CorrectionReview | null>(null);
+  const [correctionError, setCorrectionError] = useState("");
+  const [correctionNotice, setCorrectionNotice] = useState("");
+  const [correctionBusy, setCorrectionBusy] = useState(false);
+  const [correctionFrozen, setCorrectionFrozen] = useState(false);
+  const correctionLockRef = useRef(false);
+  const correctionSessionRef = useRef(0);
+  const frozenCorrectionRef = useRef<FrozenCorrection | null>(null);
+
   // Generation guard mirroring RecurringPanel's native loadGeneration contract:
   // a response from an abandoned load (owner switch, refresh, logout) never
   // paints, and a failed reload drops the previously painted summary instead
@@ -45,7 +147,10 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
   const ownerEpochRef = useRef(0);
   const ownerRef = useRef(ownerID);
 
-  useEffect(() => () => { ++ownerEpochRef.current; }, [ownerID]);
+  useEffect(() => () => {
+    ++ownerEpochRef.current;
+    ++correctionSessionRef.current;
+  }, [ownerID]);
 
   const load = useCallback(async () => {
     const generation = ++generationRef.current;
@@ -107,6 +212,17 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
       setAssetForm({ symbol: "", name: "" });
       setTradeForm({ assetID: "", side: "buy", quantity: "", unitPrice: "", fee: "0", occurredAt: today });
       setPriceDrafts({});
+      // Drop the correction editor, review and frozen retry identity of the
+      // previous owner; its late callbacks are invalidated by the session id.
+      correctionSessionRef.current += 1;
+      correctionLockRef.current = false;
+      frozenCorrectionRef.current = null;
+      setCorrection(null);
+      setCorrectionReview(null);
+      setCorrectionError("");
+      setCorrectionNotice("");
+      setCorrectionBusy(false);
+      setCorrectionFrozen(false);
       // Release the current owner's write lock without letting a late write
       // from the previous owner clear the next owner's lock (sequence ids).
       activeWriteRef.current = null;
@@ -204,6 +320,154 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
     }
   };
 
+  const openCorrection = (asset: PortfolioAsset, trade: PortfolioTrade, operation: CorrectionOperation) => {
+    if (activeWriteRef.current !== null) return;
+    correctionSessionRef.current += 1;
+    correctionLockRef.current = false;
+    frozenCorrectionRef.current = null;
+    setCorrectionReview(null);
+    setCorrectionError("");
+    setCorrectionNotice("");
+    setCorrectionFrozen(false);
+    setCorrection({
+      assetID: asset.id,
+      sourceTrade: trade,
+      operation,
+      // Immutable source fields are prefilled for replace; void ignores them.
+      side: trade.side,
+      quantity: trade.quantity,
+      unitPrice: String(trade.unit_price),
+      fee: String(trade.fee),
+      occurredOn: dateKeyAt(trade.occurred_at, timezone) ?? today,
+      note: trade.note ?? "",
+      reason: "",
+    });
+  };
+
+  const updateCorrection = (patch: Partial<CorrectionDraft>) => {
+    if (correctionFrozen) return;
+    // Editing after a review invalidates that review before the first commit.
+    correctionSessionRef.current += 1;
+    frozenCorrectionRef.current = null;
+    setCorrectionReview(null);
+    setCorrectionError("");
+    setCorrectionNotice("");
+    setCorrection(current => current ? { ...current, ...patch } : current);
+  };
+
+  const closeCorrection = () => {
+    correctionSessionRef.current += 1;
+    correctionLockRef.current = false;
+    frozenCorrectionRef.current = null;
+    setCorrection(null);
+    setCorrectionReview(null);
+    setCorrectionError("");
+    setCorrectionNotice("");
+    setCorrectionFrozen(false);
+  };
+
+  // While a lost/ambiguous commit is frozen, the only safe exits are a keyed
+  // retry or an owner switch/logout (which tears the panel down). Dismissing
+  // the sheet would discard the retry identity and could double-apply the
+  // revision under a new key.
+  const requestCloseCorrection = () => {
+    if (correctionFrozen) return;
+    closeCorrection();
+  };
+
+  const previewCorrection = async () => {
+    if (!correction || correctionLockRef.current || activeWriteRef.current !== null) return;
+    // An ambiguous commit may already own the server receipt; retry that exact
+    // body/key instead of building a second review with a new identity.
+    if (frozenCorrectionRef.current) {
+      setCorrectionNotice("Lần xác nhận trước chưa có kết quả chắc chắn. Nhấn Xác nhận sửa để thử lại bằng cùng mã chống trùng.");
+      return;
+    }
+    const asset = assets.find(entry => entry.id === correction.assetID);
+    if (!asset || typeof asset.version !== "number") {
+      setCorrectionError("Chưa có phiên bản tài sản hiện tại. Làm mới danh mục rồi thử lại.");
+      return;
+    }
+    const body = buildCorrectionBody(correction, asset.version, timezone);
+    if (typeof body === "string") {
+      setCorrectionError(body);
+      return;
+    }
+    const ownerEpoch = ownerEpochRef.current;
+    const sessionID = correctionSessionRef.current;
+    correctionLockRef.current = true;
+    setCorrectionBusy(true);
+    setCorrectionError("");
+    setCorrectionNotice("");
+    try {
+      const result = await previewPortfolioTradeCorrection(correction.assetID, body);
+      if (ownerEpochRef.current !== ownerEpoch || correctionSessionRef.current !== sessionID) return;
+      setCorrectionReview({ assetID: correction.assetID, body, result });
+    } catch (nextError) {
+      if (ownerEpochRef.current !== ownerEpoch || correctionSessionRef.current !== sessionID) return;
+      setCorrectionError(nextError instanceof Error ? nextError.message : "Không thể xem trước thay đổi.");
+    } finally {
+      if (ownerEpochRef.current === ownerEpoch) {
+        correctionLockRef.current = false;
+        setCorrectionBusy(false);
+      }
+    }
+  };
+
+  const commitCorrection = async () => {
+    if (!correction || !correctionReview || correctionLockRef.current || activeWriteRef.current !== null) return;
+    // Freeze the reviewed body with one idempotency key. A retry after a lost
+    // or ambiguous response reuses this exact pair; only an explicit edit or a
+    // definitive rejection drops it.
+    let frozen = frozenCorrectionRef.current;
+    if (!frozen) {
+      frozen = { assetID: correction.assetID, body: correctionReview.body, key: crypto.randomUUID() };
+      frozenCorrectionRef.current = frozen;
+      setCorrectionFrozen(true);
+    }
+    const writeID = beginWrite();
+    if (writeID === null) return;
+    const ownerEpoch = ownerEpochRef.current;
+    const sessionID = correctionSessionRef.current;
+    correctionLockRef.current = true;
+    setCorrectionBusy(true);
+    setSaving(true);
+    setCorrectionError("");
+    setCorrectionNotice("");
+    try {
+      await commitPortfolioTradeCorrection(frozen.assetID, frozen.body, frozen.key);
+      if (ownerEpochRef.current !== ownerEpoch || correctionSessionRef.current !== sessionID) return;
+      frozenCorrectionRef.current = null;
+      closeCorrection();
+      // A committed correction changes the position and the replayed history.
+      await load();
+    } catch (nextError) {
+      if (ownerEpochRef.current !== ownerEpoch || correctionSessionRef.current !== sessionID) return;
+      const message = nextError instanceof Error ? nextError.message : "Không thể xác nhận sửa giao dịch.";
+      if (isAmbiguousCorrectionError(nextError)) {
+        setCorrectionNotice("Không nhận được phản hồi chắc chắn từ máy chủ. Bản nháp được giữ nguyên; nhấn Xác nhận sửa để thử lại bằng cùng mã chống trùng. Không thể đóng trình sửa cho đến khi lần thử lại có kết quả.");
+      } else {
+        // The server rejected the reviewed body, so that review is no longer
+        // confirmable; the draft stays for correction.
+        frozenCorrectionRef.current = null;
+        setCorrectionFrozen(false);
+        setCorrectionReview(null);
+        if (nextError instanceof ApiError && nextError.status === 409) {
+          setCorrectionError(`Xung đột phiên bản (409): ${message} Bản nháp vẫn được giữ; hãy làm mới danh mục rồi xem lại thay đổi trước khi xác nhận.`);
+        } else {
+          setCorrectionError(message);
+        }
+      }
+    } finally {
+      endWrite(writeID);
+      if (ownerEpochRef.current === ownerEpoch) {
+        correctionLockRef.current = false;
+        setCorrectionBusy(false);
+        setSaving(false);
+      }
+    }
+  };
+
   if (loading && !summary) return <StatusMessage>Đang tải danh mục đầu tư...</StatusMessage>;
   if (!summary) return <div className="space-y-3"><StatusMessage tone="danger">{error || "Không thể tải danh mục đầu tư."}</StatusMessage><BaseButton variant="ghost" onClick={() => void load()}>Thử lại</BaseButton></div>;
 
@@ -213,13 +477,14 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
     <SurfaceCard padding="md"><SectionTitle title="Tổng danh mục" /><div className="mt-3 grid grid-cols-2 gap-2"><Metric label="Giá vốn" value={summary.total_cost_basis} /><Metric label="Giá trị hiện tại" value={summary.total_market_value} unknown={summary.total_market_value == null} /><Metric label="Lãi/lỗ chưa thực hiện" value={summary.total_unrealized_pnl} unknown={summary.total_unrealized_pnl == null} /></div></SurfaceCard>
     <SurfaceCard padding="md"><SectionTitle title="Thêm tài sản" /><div className="mt-3 grid gap-3 sm:grid-cols-2"><FormField label="Mã"><BaseTextInput value={assetForm.symbol} onChange={event => setAssetForm({ ...assetForm, symbol: event.target.value })} placeholder="VN30F" /></FormField><FormField label="Tên"><BaseTextInput value={assetForm.name} onChange={event => setAssetForm({ ...assetForm, name: event.target.value })} placeholder="Quỹ chỉ số" /></FormField></div><BaseButton className="mt-3 w-full" disabled={saving || !assetForm.symbol.trim() || !assetForm.name.trim()} loading={saving} onClick={() => void addAsset()}>Thêm tài sản</BaseButton></SurfaceCard>
     <SurfaceCard padding="md"><SectionTitle title="Ghi giao dịch" /><div className="mt-3 space-y-3"><FormField label="Tài sản"><BaseSelect value={tradeForm.assetID} onChange={event => setTradeForm({ ...tradeForm, assetID: event.target.value })}><option value="">Chọn tài sản</option>{assets.map(asset => <option key={asset.id} value={asset.id}>{asset.symbol} · {asset.name}</option>)}</BaseSelect></FormField><div className="grid grid-cols-2 gap-3"><FormField label="Loại"><BaseSelect value={tradeForm.side} onChange={event => setTradeForm({ ...tradeForm, side: event.target.value as "buy" | "sell" })}><option value="buy">Mua</option><option value="sell">Bán</option></BaseSelect></FormField><FormField label="Khối lượng"><BaseTextInput value={tradeForm.quantity} onChange={event => setTradeForm({ ...tradeForm, quantity: event.target.value })} inputMode="decimal" placeholder="1.5" /></FormField><FormField label="Giá đơn vị"><BaseTextInput value={tradeForm.unitPrice} onChange={event => setTradeForm({ ...tradeForm, unitPrice: event.target.value })} inputMode="numeric" placeholder="100000" /></FormField><FormField label="Phí"><BaseTextInput value={tradeForm.fee} onChange={event => setTradeForm({ ...tradeForm, fee: event.target.value })} inputMode="numeric" /></FormField><FormField label="Ngày"><BaseTextInput type="date" value={tradeForm.occurredAt} onChange={event => setTradeForm({ ...tradeForm, occurredAt: event.target.value })} /></FormField></div><BaseButton className="w-full" disabled={saving || !selectedAsset || !tradeForm.quantity || !tradeForm.unitPrice} loading={saving} onClick={() => void addTrade()}>Lưu giao dịch</BaseButton></div></SurfaceCard>
-    {assets.length === 0 ? <StatusMessage variant="plain">Chưa có tài sản. Thêm tài sản để bắt đầu ghi lịch sử mua bán.</StatusMessage> : <div className="space-y-3">{assets.map(asset => <AssetCard key={asset.id} asset={asset} position={summary.positions.find(position => position.asset_id === asset.id)} trades={tradesByAsset[asset.id]} historyLoading={historyLoading} timezone={timezone} priceDraft={priceDrafts[asset.id] ?? (asset.latest_price != null ? String(asset.latest_price) : "")} onPriceDraft={value => setPriceDrafts(current => ({ ...current, [asset.id]: value }))} onSavePrice={() => void savePrice(asset)} />)}</div>}
+    {assets.length === 0 ? <StatusMessage variant="plain">Chưa có tài sản. Thêm tài sản để bắt đầu ghi lịch sử mua bán.</StatusMessage> : <div className="space-y-3">{assets.map(asset => <AssetCard key={asset.id} asset={asset} position={summary.positions.find(position => position.asset_id === asset.id)} trades={tradesByAsset[asset.id]} historyLoading={historyLoading} timezone={timezone} priceDraft={priceDrafts[asset.id] ?? (asset.latest_price != null ? String(asset.latest_price) : "")} onPriceDraft={value => setPriceDrafts(current => ({ ...current, [asset.id]: value }))} onSavePrice={() => void savePrice(asset)} correctionDisabled={saving || correctionBusy} onCorrect={(trade, operation) => openCorrection(asset, trade, operation)} />)}</div>}
+    {correction ? <CorrectionSheet draft={correction} review={correctionReview} error={correctionError} notice={correctionNotice} busy={correctionBusy} frozen={correctionFrozen} timezone={timezone} onChange={updateCorrection} onPreview={() => void previewCorrection()} onCommit={() => void commitCorrection()} onClose={requestCloseCorrection} /> : null}
   </section>;
 }
 
 function Metric({ label, value, unknown = false }: { label: string; value?: number; unknown?: boolean }) { return <SurfaceCard padding="sm" tone="muted" elevation="flat"><Text size="xs" tone="secondary">{label}</Text><Text numeric weight="bold" className="mt-1">{unknown ? "Chưa có giá" : formatVND(value ?? 0)}</Text></SurfaceCard>; }
 
-function AssetCard({ asset, position, trades, historyLoading, timezone, priceDraft, onPriceDraft, onSavePrice }: { asset: PortfolioAsset; position?: PortfolioSummary["positions"][number]; trades?: PortfolioTrade[]; historyLoading: boolean; timezone: string; priceDraft: string; onPriceDraft: (value: string) => void; onSavePrice: () => void }) {
+function AssetCard({ asset, position, trades, historyLoading, timezone, priceDraft, onPriceDraft, onSavePrice, correctionDisabled, onCorrect }: { asset: PortfolioAsset; position?: PortfolioSummary["positions"][number]; trades?: PortfolioTrade[]; historyLoading: boolean; timezone: string; priceDraft: string; onPriceDraft: (value: string) => void; onSavePrice: () => void; correctionDisabled: boolean; onCorrect: (trade: PortfolioTrade, operation: CorrectionOperation) => void }) {
   return <SurfaceCard padding="md">
     <div className="flex items-start justify-between gap-3"><div><Text weight="bold">{asset.symbol}</Text><Text size="sm" tone="secondary">{asset.name}</Text></div><Text numeric size="sm" weight="semibold">{position?.quantity ?? "0"}</Text></div>
     <div className="mt-3 grid grid-cols-2 gap-2"><Metric label="Giá vốn" value={position?.cost_basis ?? 0} /><Metric label="Bình quân" value={position?.average_cost ?? 0} /><Metric label="Giá trị" value={position?.market_value} unknown={position?.market_value == null} /><Metric label="Lãi/lỗ" value={position?.unrealized_pnl} unknown={position?.unrealized_pnl == null} /></div>
@@ -228,7 +493,65 @@ function AssetCard({ asset, position, trades, historyLoading, timezone, priceDra
       <div className="flex items-center justify-between gap-2"><Text size="xs" tone="secondary" weight="semibold">Lịch sử giao dịch</Text>{trades ? <Text size="xs" tone="secondary">{trades.length} giao dịch</Text> : null}</div>
       {trades === undefined && historyLoading ? <Text size="xs" tone="secondary" className="mt-1">Đang tải lịch sử giao dịch...</Text>
         : !trades || trades.length === 0 ? <Text size="xs" tone="secondary" className="mt-1">Chưa có giao dịch.</Text>
-        : <ul className="mt-2 space-y-2">{trades.map(trade => <li key={trade.id} className="flex items-start justify-between gap-3"><div><Text size="sm" weight="semibold">{trade.side === "buy" ? "Mua" : "Bán"} {trade.quantity}</Text><Text size="xs" tone="secondary" numeric>Đơn giá {formatVND(trade.unit_price)} · Phí {formatVND(trade.fee)}</Text></div><Text size="xs" tone="secondary" className="shrink-0">{formatTradeDate(trade.occurred_at, timezone)}</Text></li>)}</ul>}
+        : <ul className="mt-2 space-y-2">{trades.map(trade => <li key={trade.id}><div className="flex items-start justify-between gap-3"><div><Text size="sm" weight="semibold">{trade.side === "buy" ? "Mua" : "Bán"} {trade.quantity}</Text><Text size="xs" tone="secondary" numeric>Đơn giá {formatVND(trade.unit_price)} · Phí {formatVND(trade.fee)}</Text></div><Text size="xs" tone="secondary" className="shrink-0">{formatTradeDate(trade.occurred_at, timezone)}</Text></div><div className="mt-1 flex flex-wrap gap-1"><BaseButton variant="ghost" size="sm" aria-label={`Sửa giao dịch ${trade.id}`} disabled={correctionDisabled} onClick={() => onCorrect(trade, "replace")}>Sửa giao dịch</BaseButton><BaseButton variant="ghost" size="sm" aria-label={`Hủy giao dịch ${trade.id}`} disabled={correctionDisabled} onClick={() => onCorrect(trade, "void")}>Hủy giao dịch</BaseButton></div></li>)}</ul>}
     </div>
   </SurfaceCard>;
+}
+
+function CorrectionSheet({ draft, review, error, notice, busy, frozen, timezone, onChange, onPreview, onCommit, onClose }: { draft: CorrectionDraft; review: CorrectionReview | null; error: string; notice: string; busy: boolean; frozen: boolean; timezone: string; onChange: (patch: Partial<CorrectionDraft>) => void; onPreview: () => void; onCommit: () => void; onClose: () => void }) {
+  const isReplace = draft.operation === "replace";
+  const inputsDisabled = busy || frozen;
+  const reasonReady = draft.reason.trim().length > 0;
+  return <BaseBottomSheet presentation="form" title={isReplace ? "Sửa giao dịch" : "Hủy giao dịch"} closeLabel="Đóng" closingDisabled={busy || frozen} onClose={onClose}
+    footer={<div className="flex gap-2">
+      <BaseButton className="flex-1" variant="secondary" size="lg" disabled={inputsDisabled || !reasonReady} onClick={onPreview}>Xem thay đổi</BaseButton>
+      <BaseButton className="flex-1" size="lg" disabled={!review || busy} loading={busy} loadingLabel="Đang xử lý..." onClick={onCommit}>Xác nhận sửa</BaseButton>
+    </div>}>
+    <div className="space-y-3">
+      <StatusMessage variant="plain">Giao dịch gốc vẫn được giữ trong lịch sử kiểm toán. Bản {isReplace ? "sửa" : "hủy"} là một bản ghi bất biến và không tạo bút toán ví.</StatusMessage>
+      <SurfaceCard tone="form" padding="md">
+        <div className="flex items-start justify-between gap-3"><div><Text size="xs" tone="secondary">Giao dịch gốc</Text><Text weight="semibold">{draft.sourceTrade.side === "buy" ? "Mua" : "Bán"} {draft.sourceTrade.quantity}</Text><Text size="xs" tone="secondary" numeric>Đơn giá {formatVND(draft.sourceTrade.unit_price)} · Phí {formatVND(draft.sourceTrade.fee)}</Text></div><Text size="xs" tone="secondary" className="shrink-0">{formatTradeDate(draft.sourceTrade.occurred_at, timezone)}</Text></div>
+        {isReplace ? <div className="mt-3 space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <FormField label="Loại"><BaseSelect value={draft.side} disabled={inputsDisabled} onChange={event => onChange({ side: event.target.value as "buy" | "sell" })}><option value="buy">Mua</option><option value="sell">Bán</option></BaseSelect></FormField>
+            <FormField label="Khối lượng"><BaseTextInput value={draft.quantity} disabled={inputsDisabled} inputMode="decimal" onChange={event => onChange({ quantity: event.target.value })} /></FormField>
+            <FormField label="Giá đơn vị"><BaseTextInput value={draft.unitPrice} disabled={inputsDisabled} inputMode="numeric" onChange={event => onChange({ unitPrice: event.target.value })} /></FormField>
+            <FormField label="Phí"><BaseTextInput value={draft.fee} disabled={inputsDisabled} inputMode="numeric" onChange={event => onChange({ fee: event.target.value })} /></FormField>
+            <FormField label="Ngày"><BaseTextInput type="date" value={draft.occurredOn} disabled={inputsDisabled} onChange={event => onChange({ occurredOn: event.target.value })} /></FormField>
+          </div>
+          <FormField label="Ghi chú"><BaseTextInput variant="inline" value={draft.note} disabled={inputsDisabled} onChange={event => onChange({ note: event.target.value })} /></FormField>
+        </div> : <div className="mt-3"><Text size="xs" tone="secondary">Hủy sẽ đảo toàn bộ ảnh hưởng của giao dịch này lên vị thế và tính lại lịch sử theo thứ tự.</Text></div>}
+        <div className="mt-3">
+          <FormField label="Lý do"><BaseTextArea aria-label="Lý do" value={draft.reason} disabled={inputsDisabled} onChange={event => onChange({ reason: event.target.value })} placeholder="Ví dụ: nhập sai giá đơn vị" /></FormField>
+        </div>
+      </SurfaceCard>
+      {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
+      {notice ? <StatusMessage>{notice}</StatusMessage> : null}
+      {review ? <CorrectionReviewCard review={review} /> : <Text size="xs" tone="secondary">Chưa có thay đổi nào được xác nhận. Nhấn Xem thay đổi để xem vị thế trước/sau.</Text>}
+    </div>
+  </BaseBottomSheet>;
+}
+
+function CorrectionReviewCard({ review }: { review: CorrectionReview }) {
+  const { before, after } = review.result;
+  const quantityDelta = Number(after.quantity) - Number(before.quantity);
+  const costDelta = after.cost_basis - before.cost_basis;
+  const averageDelta = after.average_cost - before.average_cost;
+  const realizedDelta = after.realized_pnl - before.realized_pnl;
+  return <SurfaceCard tone="muted" padding="md">
+    <Text weight="bold">Xem trước thay đổi</Text>
+    <div className="mt-2 space-y-2">
+      <ReviewDelta label="Khối lượng" before={before.quantity} after={after.quantity} delta={formatSignedQuantity(quantityDelta)} negative={quantityDelta < 0} />
+      <ReviewDelta label="Giá vốn" before={formatVND(before.cost_basis)} after={formatVND(after.cost_basis)} delta={formatSignedVND(costDelta)} negative={costDelta < 0} />
+      <ReviewDelta label="Giá bình quân" before={formatVND(before.average_cost)} after={formatVND(after.average_cost)} delta={formatSignedVND(averageDelta)} negative={averageDelta < 0} />
+      <ReviewDelta label="Lãi/lỗ thực hiện" before={formatVND(before.realized_pnl)} after={formatVND(after.realized_pnl)} delta={formatSignedVND(realizedDelta)} negative={realizedDelta < 0} />
+    </div>
+    <Text size="xs" tone="secondary" className="mt-3">Phiên bản danh mục: {review.body.expected_asset_version} → {review.result.asset_version}</Text>
+    <Text size="xs" tone="secondary" className="break-all">Giao dịch bị ảnh hưởng: {review.result.affected_trade_ids.length > 0 ? review.result.affected_trade_ids.join(", ") : "Không có"}</Text>
+    <Text size="xs" tone="secondary">Bản sửa: {review.result.revision_id} · Không ghi sổ ví.</Text>
+  </SurfaceCard>;
+}
+
+function ReviewDelta({ label, before, after, delta, negative }: { label: string; before: string; after: string; delta: string; negative: boolean }) {
+  return <div className="flex items-start justify-between gap-2"><Text size="xs" tone="secondary">{label}</Text><div className="text-right"><Text size="sm" numeric>{before} → {after}</Text><Text size="xs" tone={negative ? "danger" : "action"} numeric>{delta}</Text></div></div>;
 }
