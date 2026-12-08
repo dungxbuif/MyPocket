@@ -16,7 +16,10 @@ shared_fields: [status]
   browser check now runs in the Chromium job, while PWA and AI contracts stay
   in Node Alpine. Linux-root Chromium receives its required launch flags.
   Local Alpine web tests pass 219/219 and root Linux Chromium passes the AI
-  browser flow plus 125/125 suites; production deployment remains pending.
+  browser flow plus 125/125 suites. The corrected protected `prod-0.0.8`
+  release passed app pipeline #167 and ops pipeline #168; web/API/worker are
+  1/1 and the public root/deep links return 200. Authenticated production UAT
+  and whole-app parity remain open.
 - Fenced the wallet list to the authenticated owner across first-frame
   transition, late reads and a late delete. A Chromium suite captured the
   prior leak and cross-owner refresh before the fix, then passed 9/9 at 375 px

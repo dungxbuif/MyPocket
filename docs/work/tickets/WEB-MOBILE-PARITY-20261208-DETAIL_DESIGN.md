@@ -8,6 +8,16 @@ updated: 2026-12-08
 
 # Restore MyPocket web with native feature parity
 
+## Delivery status — 2026-12-08
+
+The initial production-state inventory below is the pre-release baseline.
+Protected `prod-0.0.8` subsequently passed app pipeline #167 and ops pipeline
+#168. Web/API/worker are 1/1 on VM100; the Pi5 edge serves the web root and
+deep links while `/api/v1/health` remains 200. Authenticated deployed-host UAT
+and whole-app parity rows remain open in the
+[matrix](WEB-MOBILE-PARITY-20261208-MATRIX.md). The release receipt is
+`homelab-ops/docs/deployments/2026-12-08-mypocket-web-golive.md`.
+
 ## Owner intent and authority
 
 The owner asked on 2026-12-08 to port the whole MyPocket mobile app to web, restore the web service and expose it. The owner delegated implementation to OpenCode using local Qwen4 or FPT DeepSeek V4.1 Flash / GLM 5.3, with this Codex task coordinating the plan and quality loop. This document records the implementation decision before code changes. The existing `money.dungxbuif.com` host is the target because it already serves the production API and historically served the web app. Do not change production financial data to test UI parity.
