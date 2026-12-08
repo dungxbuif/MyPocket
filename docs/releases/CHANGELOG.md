@@ -15,7 +15,10 @@ shared_fields: [status]
 - Added a separate `Chi tiết` action to each web wallet row and an
   owner-scoped `/account/wallets/$walletId` route for basic, goal and credit
   detail. The main row still opens the scoped ledger. Local browser checks pass
-  13/13; disposable real-API and deployed-host UAT remain open.
+  13/13. Disposable real-API/Chromium acceptance passes 1/1 for API-created
+  basic/goal/credit wallets, scoped ledger, a real transaction edit with SQL
+  readback, deep links, two-owner and 401 isolation at 375 px and desktop.
+  Deployed-host UAT remains open.
 - Added disposable real-API Chromium Notifications acceptance for inbox order,
   local-midnight dates, read-state persistence, real 404 rollback and two-owner
   isolation at 375 px (1/1). Controlled rows are seeded only in a disposable

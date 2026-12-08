@@ -118,7 +118,10 @@ foreign and 401 targets show an unavailable/error state. Owner-scoped
 generation guards prevent prior-account reads or late mutation callbacks from
 painting or refreshing the new account. Browser fixture checks pass 13/13 for
 mobile/desktop layout, deep links, reload, edit refresh and owner switching;
-disposable real-API and deployed-host UAT remain open.
+disposable real-API acceptance now passes 1/1 for API-created basic/goal/credit
+wallets, distinct detail and scoped-ledger actions, one real edit with SQL
+readback, deep-link reload, two-owner isolation, real 401 and 375 px/desktop
+layout. Full create/activate UI lifecycle and deployed-host UAT remain open.
 
 Task 4 verification plan: run the focused Wallets, Categories/Recurring, and
 Jars/Months reference tests; the native base/project guards; and a Release

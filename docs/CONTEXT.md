@@ -32,8 +32,11 @@ remain open. The web wallet list now has a separate detail action and an
 owner-scoped `/account/wallets/$walletId` route for basic/goal/credit wallets;
 the main row still opens the scoped ledger. Fixture Chromium and navigation
 checks pass 13/13 at 375 px and desktop, including deep link, owner change,
-401 and edit refresh. Disposable real-API and deployed-host wallet UAT remain
-open.
+401 and edit refresh. Disposable real Go API/PostgreSQL/Redis/Chromium
+acceptance also passes 1/1 for API-created basic/goal/credit wallets,
+distinct detail and scoped-ledger actions, transaction edit with SQL readback,
+deep links, two-owner isolation, real 401 and 375 px/desktop layout.
+Deployed-host wallet UAT remains open.
 
 The root React app is being restored for `money.dungxbuif.com` with the mobile
 workflow inventory in [the web parity matrix](work/tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md).
