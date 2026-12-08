@@ -52,7 +52,11 @@ const jarsRoute = createRoute({
   validateSearch: (search: Record<string, unknown>) => ({ month: typeof search.month === "string" ? search.month : undefined }),
 });
 const monthDetailRoute = createRoute({ getParentRoute: () => rootRoute, path: "months/$month" });
-const reportsRoute = createRoute({ getParentRoute: () => rootRoute, path: "reports" });
+const reportsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "reports",
+  validateSearch: (search: Record<string, unknown>): { month?: string } => ({ month: typeof search.month === "string" ? search.month : undefined }),
+});
 const accountRoute = createRoute({ getParentRoute: () => rootRoute, path: "account" });
 const groupsRoute = createRoute({ getParentRoute: () => rootRoute, path: "account/groups" });
 const groupNewRoute = createRoute({ getParentRoute: () => rootRoute, path: "account/groups/new" });

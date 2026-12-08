@@ -12,6 +12,24 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added native-parity month navigation to web Reports. `ReportPeriodPicker`
+  renders accessible `Tháng trước`/`Tháng sau` controls with `Kỳ báo cáo` and
+  `Tháng MM/YYYY`, disables the future button at the account-local current
+  month, and keeps the control visible while loading or showing an error.
+  `/reports?month=YYYY-MM` now survives reload, deep link and browser Back;
+  absent, malformed and future values resolve to the current month without
+  requesting the invalid period. Month changes reuse the exact
+  owner/month/wallet snapshot gate, so the new month paints loading immediately
+  and late abandoned-month report/Insider responses cannot repaint it. The
+  existing owner-switch test was extended without weakening its assertions:
+  `npm run test:reports-owner-switch` went RED first at the absent month
+  control and now passes 15/15 in real Chromium, including distinct monthly
+  totals, exact scope requests, stale suppression, malformed/future resolution,
+  owner isolation on a URL month and 375 px/1440 px layout.
+  `npm run check:design`, `npm run test:design` and `npm run build` pass. No
+  API, schema, authentication, runtime or dependency change; authenticated
+  deployed-host Reports UAT remains open.
+
 - Fixed the web `/months/{YYYY-MM}` report range to show the inclusive
   account-local calendar dates (`01/12/2026 – 31/12/2026`) with the short
   `theo múi giờ tài khoản` disclosure instead of a time-of-day, the raw IANA

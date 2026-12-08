@@ -251,7 +251,11 @@ UAT remains open.
 Reports now binds its report, Money Insider, wallets and selected wallet to an
 exact owner/month/wallet scope. Its first owner-switch render shows loading,
 and late requests from the previous owner cannot repaint or refill the picker.
-Chromium passes 7/7 on macOS and root Linux at 375 px and desktop widths;
+The web month picker now matches native: accessible previous/next controls,
+`Kỳ báo cáo`/`Tháng MM/YYYY`, an account-local current-month future limit, and
+`/reports?month=YYYY-MM` through reload, deep link and browser Back. Exact
+month/owner/wallet requests, abandoned-month suppression, malformed/future
+resolution and 375 px/1440 px layout; all Chromium checks pass 15/15 on macOS;
 deployed-host Reports UAT remains open.
 The Sổ nợ direct-repayment sequence now captures one owner token for both the
 transaction create and obligation link. Its panel hides A's rows on the first

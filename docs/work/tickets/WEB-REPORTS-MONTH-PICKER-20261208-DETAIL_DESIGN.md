@@ -1,7 +1,7 @@
 ---
 artifact_type: ticket_detail_design
 id: WEB-REPORTS-MONTH-PICKER-20261208
-status: ready
+status: in_review
 owner: shared
 updated: 2026-12-08
 approval: owner-approved web parity implementation plan
@@ -21,6 +21,55 @@ The [web parity matrix](WEB-MOBILE-PARITY-20261208-MATRIX.md) records Reports mo
 - TDD: add a browser regression that first fails because the control is absent; prove month navigation, account-timezone boundary, URL reload/Back, two distinct monthly report/Insider totals, late old-month response suppression, no future request, 375/1440 px layout and owner isolation. Prefer extending the existing `reports-owner-switch-ui.test.mjs` browser harness; a disposable real-API run is useful if it can be bounded to this slice. Do not weaken existing assertions. Follow Rule 10.
 
 Reuse `BaseButton`, `Text`, `StatusMessage`, `WalletScopeSelector`, `SurfaceCard`, charts and `SectionTitle`; new presentation composition can be a molecule if needed. No custom button, literal color, API/schema/runtime/auth change, or architecture boundary change. Desktop still uses the established centered web shell. AI report analysis, offline cache behavior and deployed-host authenticated UAT remain separate.
+
+## Execution evidence — local green, deployed UAT open
+
+Implemented `ReportPeriodPicker` (molecule) with `BaseButton`/`Text` and shared
+month helpers; `reportPeriod.ts` for search parsing, current-month resolution
+and `Tháng MM/YYYY`; controlled/uncontrolled month props in `ReportsPanel`; and
+the `/reports?month=` search binding plus navigation in
+`FinancePrototypePage`/`router.tsx`. The exact-scope snapshot gate is unchanged
+and now keys the selected URL month. Reused bases: `BaseButton`, `Text`,
+`SurfaceCard`, `StatusMessage`, `SectionTitle`, `WalletScopeSelector`, charts.
+No raw control, literal color, base override, API/schema/security/runtime or
+architecture change.
+
+RED: extended `app/scripts/reports-owner-switch-ui.test.mjs` and ran
+`cd app && npm run test:reports-owner-switch`. Result 15 tests / 6 pass /
+9 fail; first failure `AssertionError: Reports must render previous and next
+month controls` (log `/tmp/reports-month-red.log`). Existing owner-isolation
+checks still passed at red.
+
+GREEN: same command passes 15/15 in real Chromium on macOS. New cases prove
+current-month label and disabled future button with no future request; two
+distinct historical monthly report/Insider totals with exact month, owner Bearer
+and aggregate wallet scope; URL month across real document reload, deep link and
+browser Back; malformed `2026-13` and future query resolution without invalid
+requests; late abandoned-month response suppression; owner A's URL-month total
+hidden after B takes over; and 375 px/1440 px layout. The pre-existing
+first-frame, deferred-response, error and wallet-picker assertions are
+unchanged. The static source check now also asserts the page passes
+`requestedMonth`/`onMonthChange`, the router validates `month`, and the panel
+keeps optional controlled props.
+
+`cd app && npm run check:design`, `npm run test:design` (all suites) and
+`npm run build` pass; `npm run typecheck` passes as part of build. Loop guard:
+six focused runs were needed in total — initial RED, a wallet-fixture
+sequencing fix, a source-assertion regex fix, the first all-green run, one
+optional historical-retry attempt that failed on its own fixture setup and was
+removed, then a final 15/15 confirmation. No product path failed three times and
+each non-green run had a distinct harness/assertion cause; product code was
+changed once. Retry does not own month state — the page-controlled
+`requestedMonth` stays selected while `setRetry` only reissues the same scope —
+so the removed optional case does not weaken the required month proof. Docs
+reconciled: [Reports page spec](../../design/pages/reports/README.md),
+[parity matrix](WEB-MOBILE-PARITY-20261208-MATRIX.md) row 3,
+[validation matrix](../VALIDATION_MATRIX.md), [context](../../CONTEXT.md),
+[backlog](../BACKLOG.md), [changelog](../../releases/CHANGELOG.md). No ADR
+needed: no durable contract, data or architecture change. Known gap:
+authenticated deployed-host Reports UAT remains open; a disposable real-API run
+was not added because the browser fixture already exercises the production
+services and the slice needs no backend change.
 
 ## Alternatives, risks, verification and reconciliation
 
