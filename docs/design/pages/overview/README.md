@@ -82,6 +82,23 @@ Implementation update: the month card is connected to the authenticated month AP
 
 Automated proof: `npm run check:design`, `npm run test:design`, and `npm run build` pass. `npm run test:calendar` covers account-local month selection. Weekly report totals are additionally covered by deterministic web and native tests for timezone boundaries and excluded transaction kinds. Runtime proof must still verify totals after a persisted transaction change and note independence. Owner browser UAT is pending; AI narrative and other report modules are outside this screen.
 
+## Web shortcut browser acceptance — 2026-12-08
+
+`cd app && npm run test:overview-shortcuts` (3/3) drives the real root page,
+`OverviewPanel`, TanStack router, shared bases and destination panels in
+disposable Chromium with only `window.fetch` stubbed for a synthetic owner. The
+wall clock is pinned to `2026-11-30T17:30:00Z` (already `2026-12-01 00:30` in
+`Asia/Ho_Chi_Minh`, still November in UTC) and the browser timezone is UTC. At
+375 px and 1440 px, the visible `Quản lý`, `Xem chi tiết` and `Hũ tháng` buttons
+are clicked and must land on the exact `/account/wallets`, `/months/2026-12`
+and `/jars?month=2026-12` route/search; each destination must paint its own
+panel under the authenticated Bearer; a full document reload must keep the
+route and content; and no width may overflow horizontally or log a fatal
+console error. The account-local month assertion is proven non-vacuous by a
+temporary UTC-account negative run. Test only: no product code changed.
+Authenticated deployed-host shortcut UAT remains open, as do totals after a
+persisted transaction change and note independence.
+
 ## Hũ trong Tổng quan — implemented 2026-11-03
 
 Thẻ tháng thêm hai `MPGroupedRow`: "Hũ: còn có thể chi tổng X" và "Chưa phân bổ tháng này: Y", dữ liệu từ `GET /jars?month=`; nút "Xem hũ tháng" giữ nguyên. Xem [JARS-AS-WALLET-CARDS](../../../work/tickets/JARS-AS-WALLET-CARDS-20261103-DETAIL_DESIGN.md).
