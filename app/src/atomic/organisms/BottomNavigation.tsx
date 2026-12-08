@@ -1,11 +1,11 @@
-import { Home, MessageCircle, Plus, ReceiptText, Settings } from "lucide-react";
+import { Home, PieChart, Plus, ReceiptText, Settings } from "lucide-react";
 import type { PrototypeTab } from "../pages/FinancePrototypePage";
 import { BaseFab, BaseNavigationItem } from "../atoms/BaseNavigation";
 
 const items = [
   { key: "overview", label: "Tổng quan", icon: Home },
   { key: "transactions", label: "Giao dịch", icon: ReceiptText },
-  { key: "assistant", label: "Trợ lý", icon: MessageCircle },
+  { key: "budgets", label: "Ngân sách", icon: PieChart },
   { key: "account", label: "Tài khoản", icon: Settings },
 ] as const;
 

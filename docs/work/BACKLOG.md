@@ -28,6 +28,14 @@ unauthenticated mobile/desktop rendering passed. The protected browser gate
 passed 125/125 on retry after one Portfolio settlement flake. Authenticated
 deployed-host UAT and incomplete parity-matrix rows remain open.
 
+Native shell navigation now matches the native source: the web bottom nav is
+overview/transactions/budgets/account plus the centered Add, and the Account
+`Trợ lý tài chính` row opens an immersive `/assistant` with hidden shell header,
+nav, Feedback bubble and install prompt plus a shared Back header to Account.
+A real-root Chromium acceptance passes 3/3 at 375 px/1440 px (including direct
+deep link refresh and advisor error), focused contracts pass 3/3, and both are
+wired into the protected web CI jobs. Deployed-host UAT remains open.
+
 [Plan](../superpowers/plans/2026-12-08-mypocket-web-port.md) ·
 [mobile matrix](tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md) ·
 [offline audit](tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md).

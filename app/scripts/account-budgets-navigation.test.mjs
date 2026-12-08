@@ -8,8 +8,9 @@ const server = await createServer({ server: { middlewareMode: true }, appType: "
 try {
   const { BottomNavigation } = await server.ssrLoadModule("/src/atomic/organisms/BottomNavigation.tsx");
   const nav = renderToStaticMarkup(React.createElement(BottomNavigation, { tab: "transactions", onTabChange() {}, onAdd() {} }));
-  test("bottom navigation keeps budgets out of primary destinations", () => {
-    assert.doesNotMatch(nav, /Ngân sách/);
+  test("bottom navigation mirrors native budgets placement", () => {
+    assert.match(nav, /Ngân sách/);
+    assert.doesNotMatch(nav, /Trợ lý/);
     assert.match(nav, /Giao dịch/);
     assert.match(nav, /Tài khoản/);
   });

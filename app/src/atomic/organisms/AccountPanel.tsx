@@ -7,7 +7,7 @@ import { StatusMessage } from "../atoms/StatusMessage";
 import { Text } from "../atoms/Text";
 import { getStoredToken, updateAccountTimezone, type UserProfile } from "../../services/auth";
 import { ProfileHeroCard } from "../molecules/ProfileHeroCard";
-import { Wallet, Layers3, MessageSquareText, PieChart, BarChart3, Repeat2, Plane, ChartNoAxesCombined, HandCoins, CreditCard, Bell, Landmark, KeyRound, Settings, CalendarDays } from "lucide-react";
+import { Wallet, Layers3, MessageCircle, MessageSquareText, PieChart, BarChart3, Repeat2, Plane, ChartNoAxesCombined, HandCoins, CreditCard, Bell, Landmark, KeyRound, Settings, CalendarDays } from "lucide-react";
 import { AccountMenuRow } from "../molecules/AccountMenuRow";
 import { SurfaceCard } from "../atoms/SurfaceCard";
 import { accountMonthKey } from "../../services/accountTime";
@@ -86,6 +86,8 @@ export function AccountPanel({
         <AccountMenuRow onClick={() => void navigate({ to: "/months/$month", params: { month: accountMonthKey(new Date(), timezone) } })} icon={CalendarDays} label="Tháng" />
         <Divider className="mx-4" />
         <AccountMenuRow to="/reports" icon={BarChart3} label="Báo cáo" />
+        <Divider className="mx-4" />
+        <AccountMenuRow to="/assistant" icon={MessageCircle} label="Trợ lý tài chính" />
         <Divider className="mx-4" />
         <AccountMenuRow to="/account/feedback" icon={MessageSquareText} label="Phản hồi" />
       </SurfaceCard>

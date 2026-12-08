@@ -2,7 +2,7 @@
 artifact_type: screen_spec
 id: FINANCE_ASSISTANT_SCREEN
 status: implemented_local
-updated: 2026-09-22
+updated: 2026-12-08
 ---
 
 # Finance Assistant `/assistant`
@@ -192,12 +192,30 @@ and production evidence remain intentionally unclaimed.
 
 ## Navigation
 
-The current shell has four navigation items—overview, transactions, assistant
-and account—with the Add FAB occupying the centered fifth grid slot. Budgets
-remain an account destination rather than a primary tab. The Add FAB remains
-owned by `BaseFab`; the assistant slot is a normal `BaseNavigationItem`. The
-native shell mirrors this contract through `MPShellNavigation` and
-`MPBottomNavigation`.
+Native authority (updated 2026-12-08): the main shell has the four destinations
+overview, transactions, budgets and account, with the Add FAB occupying the
+centered fifth grid slot (`MainTabView.swift`). Budgets is a primary bottom-nav
+tab; Assistant is not. Assistant opens from the account menu row **Trợ lý tài
+chính** as a full-screen experience (`MoreView.swift`). Web parity now matches
+this: `BottomNavigation` renders Tổng quan, Giao dịch, Ngân sách, Tài khoản plus
+the shared `BaseFab` Add, and `AccountPanel` exposes `/assistant`. The `/budgets`
+typed route is the primary budget destination; `/account/budgets` remains a
+compatibility route.
+
+The `/assistant` route is immersive: it hides the shell header, bottom
+navigation, Feedback bubble and install prompt while active, and renders the
+shared `PageBackHeader` with `backTo="/account"`. Back therefore returns to
+Account on every state, including a loading/error state or a direct deep link;
+browser Back may still follow prior history. The shell's Quick Add queue status
+is also kept outside the Assistant view. The back header owns the single
+page-level heading; the conversation heading is a subordinate section heading.
+The route and conversation
+persistence are unchanged. This section supersedes the earlier “Assistant tab /
+four shell items” prose above and in the 2026-10-14/2026-11-01 history.
+
+The Add FAB remains owned by `BaseFab`; the destination items are normal
+`BaseNavigationItem`s. Native mirrors the four destinations through
+`MPBottomNavigation`, and the centered Add still owns the native Add action.
 
 The markdown contract is covered by `node scripts/ai-advisor-markdown.test.mjs`.
 

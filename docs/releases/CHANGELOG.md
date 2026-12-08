@@ -12,6 +12,15 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Aligned the root web shell with the native navigation source: the bottom
+  navigation is now Tổng quan, Giao dịch, Ngân sách, Tài khoản plus the centered
+  Add, and Assistant moved to a `Trợ lý tài chính` Account row. `/assistant` is
+  now immersive — it hides the shell header, bottom navigation, Feedback bubble
+  and install prompt, and shows a shared Back header to `/account` in loading,
+  error and direct-deep-link states. A real-root Chromium acceptance passes 3/3
+  at 375 px and 1440 px with no horizontal overflow; focused source contracts
+  pass 3/3 and `npm run check:design`, `npm run test:design` and `npm run build`
+  pass. Deployed-host authenticated UAT remains open.
 - Added a disposable real-API acceptance for the web `/account/settings` CSV
   export: owner A's 122 transactions are seeded only through the supported
   transaction API, and headless Chromium downloads the file through the real
