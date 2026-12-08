@@ -70,6 +70,7 @@
     "test:wallet-detail-browser": "node --test --test-concurrency=1 scripts/wallet-detail-owner-switch-ui.test.mjs scripts/wallet-detail-route-ui.test.mjs",
     "test:wallet-detail-real-api": "node --test scripts/wallet-detail-real-api.test.mjs",
     "test:wallet-lifecycle-real-api": "node --test scripts/wallet-lifecycle-real-api.test.mjs",
+    "test:budgets-real-api": "node --test scripts/budgets-real-api.test.mjs",
     "test:wallet-management-owner-switch": "node --test scripts/wallet-management-owner-switch-ui.test.mjs",
     "test:release-gate": "node --test scripts/pwa-release-gate.test.mjs && npm run test:ai",
     "typecheck": "tsc --noEmit",

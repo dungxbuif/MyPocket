@@ -62,6 +62,14 @@ horizontal overflow; focused source contracts pass 3/3, and the contracts are
 in `test:web`/`test:web:browser`. `check:design`, `test:design` and `build`
 pass. Authenticated deployed-host UAT remains open.
 
+Budgets now has a disposable Go API/PostgreSQL/Redis/Vite/Chromium acceptance
+run (1/1) at 375 px and 1440 px. It proves form create/edit/reload on `/budgets`
+and `/account/budgets`, exact one-PATCH edits, API/read-only-SQL readback, real
+API-computed spent from a supported transaction, a second wallet-scoped budget
+at 1440 px, owner-B empty-list/404 isolation with Bearer separation, and no
+overflow or fatal console error. Test only; authenticated deployed-host UAT
+remains open.
+
 Notifications now has a disposable Go API/PostgreSQL/Redis/Chromium acceptance
 run (1/1) at 375 px. It proves real list/mark-read, persisted state, a real
 404 rollback, timezone dates and two-owner isolation. The goal-wallet

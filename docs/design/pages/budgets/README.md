@@ -22,7 +22,7 @@ Native recurring periods, deterministic forecasts and report drilldowns are
 implemented. Server notifications remain unsupported, and browser/owner visual
 acceptance is still pending; no fake controls or data are shown for either gap.
 
-Metadata edits retain the original timestamp boundaries when corresponding visible date fields are unchanged, even after switching browser timezone. Intentional date edits use the current browser-local calendar. Owner account timezone persistence remains separate. API persistence proof and real empty/editor browser inspection recorded in the linked design; full browser CRUD/owner sign-off pending.
+Metadata edits retain the original timestamp boundaries when corresponding visible date fields are unchanged, even after switching browser timezone. Intentional date edits use the current browser-local calendar. Owner account timezone persistence remains separate. API persistence proof and real empty/editor browser inspection recorded in the linked design; disposable real-API create/edit/reload and owner isolation now pass locally (see below), while authenticated deployed-host sign-off remains pending.
 
 ## Native budget-report hierarchy — Task 5 reference redesign
 
@@ -82,3 +82,28 @@ Review remediation evidence (2026-10-27): the four owned reference test classes
 passed 24/24 and the normally signed `MyPocketIOSTests` target passed 422/422 on
 the iPhone 16 iOS 18.5 simulator. The Release warnings-as-errors build,
 base-component guard, and project verification also passed.
+
+## Web real-API acceptance — 2026-12-08
+
+`app/scripts/budgets-real-api.test.mjs` (`npm run test:budgets-real-api`)
+drives the existing `BudgetsPanel` and `BudgetEditorForm` against a unique
+disposable Go API/PostgreSQL/Redis stack, real Vite and headless Chromium. It
+does not change the composition: `ScreenHeader`, `SurfaceCard`, `MetricBox`,
+`BudgetGauge`, `BudgetProgressItem`, `BaseButton`, `BaseBottomSheet`,
+`BudgetEditorForm`, `AmountField` and `DateField` remain the rendered bases.
+
+At 375 px owner A creates through the form, verifies the POST/API/read-only SQL
+row, reloads `/budgets` and the `/account/budgets` compatibility route, edits
+name/limit with exactly one PATCH, and reloads the edited values. A supported
+transaction API seed proves the row and summary spent/remaining figures match
+the API. At 1440 px a second wallet-scoped budget repeats create/edit/reload.
+Owner B sees an empty list on both routes and cannot PATCH owner A's budget
+(real 404); every post-switch browser request uses B's Bearer; SQL stays
+owner-scoped. Both widths have no horizontal overflow, no fatal console error,
+and cleanup removes only the test's own resources.
+
+Evidence: `npm run test:budgets-real-api` PASS 1/1 (7.4 s), `check:design`,
+`test:design` (7/7 plus base contracts), `typecheck` and `build` PASS. This is a
+local acceptance gate because it needs local PostgreSQL/Redis/Go/Chrome.
+Authenticated deployed-host `/budgets` UAT remains open. No product/API/schema/
+runtime/design-contract change and no ADR.

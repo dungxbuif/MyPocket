@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: WEB-BUDGETS-REAL-API-20261208
-status: ready
+status: verified
 owner: shared
 updated: 2026-12-08
 ---
@@ -60,3 +60,41 @@ acceptance gate. Update the parity matrix row 2, validation matrix, Budgets
 page proof, changelog, context and backlog with actual results and remaining
 deployed-host UAT. Docs review: no public API, schema, architecture or ADR
 change is intended. Any discovered change needs a separate decision.
+
+## Evidence (2026-12-08)
+
+`app/scripts/budgets-real-api.test.mjs` and
+`app/package.json` `test:budgets-real-api` are implemented. The test builds and
+runs a unique disposable PostgreSQL database, isolated Redis, the real Go
+migration/API binaries, the real Vite root app and headless Chromium at 375 px
+and 1440 px. It does not stub HTTP and uses read-only SQL only.
+
+Owner A starts empty on `/budgets`. At 375 px the test creates a budget through
+the real `BudgetEditorForm` sheet (default all-wallet/all-group scope), verifies
+the POST body, API response and SQL row, performs a full reload/deep link, edits
+name and limit through the same sheet with exactly one `PATCH /budgets/{id}`,
+reloads and verifies the edited values. It seeds one expense only through
+`POST /api/v1/transactions`, then verifies the API-computed spent and remaining
+figures in the summary and row against the API response. It repeats a full
+wallet-scoped form create/edit/reload at 1440 px, proves `/account/budgets`
+paints the same persisted rows, and checks no horizontal overflow or fatal
+console error at both widths. Owner B sees an empty list on both routes, cannot
+`PATCH` owner A's budget (real 404), every post-switch browser request uses B's
+Bearer, and SQL keeps B empty. Cleanup drops only its own database, Redis,
+Vite/Chrome processes, Chrome profile and build directory.
+
+Commands and results:
+
+- `cd app && npm run test:budgets-real-api` — PASS 1/1 (7.4 s).
+- `cd app && npm run check:design` — PASS.
+- `cd app && npm run test:design` — PASS 7/7 plus the base contracts.
+- `cd app && npm run typecheck` — PASS.
+- `cd app && npm run build` — PASS (Vite chunk-size warning only).
+
+The real-API test needs local PostgreSQL/Redis/Go/Chrome and is therefore
+recorded as a local acceptance gate rather than added to the protected Alpine
+`test:web`/`test:web:browser` jobs. No product code, public API, schema,
+migration, authentication/authorization, runtime or design-contract change was
+made, so no ADR is required. Authenticated deployed-host `/budgets` UAT remains
+open outside this slice. The pre-existing untracked draft at the test path was
+replaced by this verified implementation; no tracked work was reverted.
