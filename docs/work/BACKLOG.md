@@ -72,6 +72,22 @@ at 1440 px, owner-B empty-list/404 isolation with Bearer separation, and no
 overflow or fatal console error. It is a local gate because it needs local
 PostgreSQL/Redis/Go/Chrome; authenticated deployed-host UAT remains open.
 
+Jars now passes a disposable real-API/Vite/Chromium acceptance
+(`npm run test:jars-real-api`, 1/1) at 375 px and 1440 px: form create of a fixed
+jar with exactly one POST, one monthly PUT edit to 150,000 VND for `2026-12`,
+reload with API/SQL readback, then a real month-selector change to `2027-01`
+where the server copies December's 150,000 VND configuration under the same
+stable jar ID. Editing only January to 25% uses exactly one PUT for `2027-01`
+and API/read-only-SQL/reopened-sheet proof leaves December's fixed 150,000 VND
+snapshot intact. Both deep links reload; the run has one jar POST, two monthly
+PUTs and no DELETE; both 1440 px month views and the enabled `Sửa tháng này`
+action are reachable without horizontal overflow. Owner B is a fresh browser
+document, not a same-instance handoff: B sees no A jar/stable ID and B's report
+plus cross-owner month PUTs return real 404s without changing A. It is a local
+gate because it needs local PostgreSQL/Redis/Go/Chrome. Remove-from-month,
+manual/AI assignment, cumulative-history UI, same-instance handoff and
+authenticated deployed-host `/jars` UAT remain open.
+
 Notifications now passes disposable real-API/Chromium acceptance at 375 px:
 two-owner list and mark-read isolation, persisted read state, account-timezone
 dates and real 404 rollback. Goal preference delivery and deployed-host UAT

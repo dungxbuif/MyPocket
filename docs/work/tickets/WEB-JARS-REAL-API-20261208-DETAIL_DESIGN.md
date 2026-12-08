@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: WEB-JARS-REAL-API-20261208
-status: in_progress
+status: verified
 owner: ai
 updated: 2026-12-08
 ---
@@ -72,3 +72,56 @@ path or five total fix/test cycles and leave a Draft MR for review.
 
 Approval: this is a verification slice under the owner's approved web parity
 design and plan; it introduces no new user-facing or server contract.
+
+## Evidence (2026-12-08)
+
+`app/scripts/jars-real-api.test.mjs` and `app/package.json`
+`test:jars-real-api` are implemented. The test builds and runs a unique
+disposable PostgreSQL database, isolated loopback Redis, the real Go
+migration/API binaries, the real Vite root app and headless Chromium at 375 px
+and 1440 px. It does not stub HTTP and uses read-only SQL only.
+
+Owner A opens `/jars?month=2026-12` at 375 px and starts with the real empty
+month state. A fixed-allocation jar is created through the real month sheet:
+the test asserts exactly one `POST /api/v1/jars`, the sent body, the API
+response and the SQL configuration row. "Sửa tháng này" then edits that same
+jar to 150,000 VND with exactly one `PUT /api/v1/jars/{id}/months/2026-12`, and
+the reloaded summary/row plus API and SQL readback show the edit. Changing to
+`2027-01` through the real `Chọn tháng cho hũ` selector issues a real January
+GET; the test asserts the server-initialized January configuration keeps the
+same stable jar ID and copies December's 150,000 VND fixed allocation. Editing
+only January to a 25% allocation issues exactly one
+`PUT /api/v1/jars/{id}/months/2027-01`; the test then proves through the API,
+read-only SQL and a reopened sheet that January is percent 25 (2500 basis
+points) while December still holds its fixed 150,000 VND snapshot. Both deep
+links are reloaded and read back, and the whole run contains exactly one jar
+POST and exactly two monthly PUTs with no jar DELETE.
+
+At 1440 px both month views lay out without horizontal overflow and the
+"Sửa tháng này" action is enabled, horizontally reachable and opens/closes the
+sheet without issuing a write. Owner B is then loaded as a FRESH browser
+document (the owner-A boot script is removed and only B's stored session is
+present), not as a same-instance handoff. B's browser and owner API see no A
+jar or stable ID, B's cumulative read and cross-owner December/January PUTs
+return real 404s, and API plus SQL confirm A's two month rows are unchanged and
+B has no jar rows. Every browser API request carries the active owner's Bearer;
+tokens/passwords never appear in URLs, browser console output or the captured
+API process output. Cleanup drops only its own database, Redis, Vite/API/Chrome
+processes, Chrome profile and build directory.
+
+Commands and results:
+
+- `cd app && npm run test:jars-real-api` — PASS 1/1 (9.1 s; 1 test, 0 fail).
+- `cd app && npm run check:design` — PASS (332 valid local doc links).
+- `cd app && npm run test:design` — PASS 7/7 plus the base contracts.
+- `cd app && npm run typecheck` — PASS.
+- `cd app && npm run build` — PASS (Vite chunk-size warning only).
+- `git diff --check` — PASS.
+
+No product code changed; no trustworthy product defect was reproduced. The
+real-API test needs local PostgreSQL/Redis/Go/Chrome, so it is recorded as a
+local acceptance gate rather than added to the protected Alpine
+`test:web`/`test:web:browser` jobs. No public API, schema, migration,
+authentication/authorization, runtime or design-contract change was made, so no
+ADR is required. Authenticated deployed-host `/jars` UAT and a same-instance
+first-frame owner-handoff proof remain open outside this slice.

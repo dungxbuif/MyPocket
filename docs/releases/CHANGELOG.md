@@ -31,6 +31,26 @@ shared_fields: [status]
   runtime or design-contract behavior changed. Authenticated deployed-host
   shortcut UAT remains open.
 
+- Added `app/scripts/jars-real-api.test.mjs` and `npm run test:jars-real-api`, a
+  disposable Go API/PostgreSQL/Redis/Vite/Chromium acceptance for the existing
+  Jars page. Owner A creates a fixed jar through the real month sheet (exactly
+  one POST), edits December to 150,000 VND through "Sửa tháng này" (exactly one
+  PUT for `2026-12`), reloads, then switches to `2027-01` through the real
+  `Chọn tháng cho hũ` selector. The server copies December's 150,000 VND
+  configuration into January under the same stable jar ID; editing only January
+  to 25% (exactly one PUT for `2027-01`) is proven by API, read-only SQL and a
+  reopened sheet to leave December's fixed 150,000 VND snapshot intact. Both
+  deep links reload and read back; the run has exactly one jar POST, two
+  monthly PUTs and no DELETE; both 1440 px month views and the enabled action
+  are reachable without horizontal overflow. Owner B is a fresh browser
+  document (not a same-instance handoff): B sees no A jar/stable ID and B's
+  report plus cross-owner month PUTs return real 404s with A unchanged, with
+  Bearer separation and no token/password in URLs, console or captured API
+  output. Test only: no product, API, schema, runtime or design-contract
+  behavior changed. Local gate PASS 1/1; remove-from-month, manual/AI
+  assignment, cumulative-history UI, same-instance handoff and authenticated
+  deployed-host `/jars` UAT remain open.
+
 - Added `app/scripts/budgets-real-api.test.mjs` and
   `npm run test:budgets-real-api`, a disposable Go API/PostgreSQL/Redis/Vite/
   Chromium acceptance for the existing Budgets page. It proves form
