@@ -351,7 +351,7 @@ export function FinancePrototypePage() {
         <QuickAddQueueStatus snapshot={queueSnapshot} onRetry={() => { void queueLifecycleRef.current?.retryNow(); }} />
         {location.pathname === "/" ? <OverviewPanel masked={masked} refreshKey={transactionRefresh} /> : null}
         {location.pathname === "/jars" ? <JarManagementPanel masked={masked} refreshKey={transactionRefresh} /> : null}
-        {/\/months\/[^/]+$/.test(location.pathname) ? <MonthDetailPanel month={decodeURIComponent(location.pathname.split("/").at(-1) ?? "")} masked={masked} refreshKey={transactionRefresh} /> : null}
+        {/\/months\/[^/]+$/.test(location.pathname) ? <MonthDetailPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} month={decodeURIComponent(location.pathname.split("/").at(-1) ?? "")} masked={masked} refreshKey={transactionRefresh} /> : null}
         {tab === "transactions" ? <TransactionsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh((value) => value + 1)} /> : null}
         {tab === "budgets" ? <BudgetsPanel masked={masked} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value=>value+1)} /> : null}
         {tab === "assistant" ? <FinanceAssistantPanel ownerID={auth.user?.id ?? ""} masked={masked} /> : null}

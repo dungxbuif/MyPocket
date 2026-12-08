@@ -30,7 +30,7 @@ The local web image serves root, a deep link and static assets when the
 disposable Docker network provides the production `mypocket-api` DNS alias.
 The clean web dependency lockfile now passes a high-severity npm audit, and
 the tag-only `test:web` job enforces that gate. A separate protected-tag
-`test:web:browser` job runs nine owner/recurring/Portfolio Chromium suites
+`test:web:browser` job runs ten owner/recurring/Portfolio/Months Chromium suites
 before the web image can build; the original four passed 23/23 in root Linux
 Docker and macOS, correction and asset metadata passed 8/8 each, and unit/source
 passed 6/6 in both, and catalog-first creation passed 11/11 in both.
@@ -58,6 +58,10 @@ Linux Docker, including a held-POST form lock. Disposable real Go API,
 PostgreSQL, Redis and Chromium acceptance passes 1/1 for a buy after a lost
 response, exact-key receipt replay, a sell and no ledger side effect for a
 portfolio-only trade. Public UAT remains open.
+The Months route now binds summary and note state to owner and month, blocks
+late GET/PUT/DELETE readback after an account change, and hides the previous
+scope in the first transition render. Chromium checks pass 10/10 on macOS and
+root Linux at 375 px; deployed-host Months UAT remains open.
 The ops web identity is enrolled
 on `homelab-ops/main`; live web remains 0/0 and public `/` still returns 404.
 The recurring web panel now binds its state and asynchronous callbacks to the

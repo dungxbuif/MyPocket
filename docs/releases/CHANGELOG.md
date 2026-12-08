@@ -12,6 +12,10 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Bound the Months summary and note editor to the authenticated owner and
+  selected month. Late read/write callbacks cannot repaint the next owner,
+  and the first transition frame hides the prior scope. Chromium passes 10/10
+  on macOS and root Linux at 375 px; deployed-host UAT remains open.
 - Added optional Portfolio trade settlement to an eligible VND wallet with
   direction-aware categories, fee and report options, and a stable retry key.
   Service contracts pass 7/7; Chromium UI passes 13/13 at 375 px on macOS and

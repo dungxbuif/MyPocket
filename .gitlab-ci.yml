@@ -116,6 +116,7 @@ test:web:browser:
       scripts/portfolio-trade-settlement-ui.test.mjs
       scripts/recurring-owner-switch.test.mjs
       scripts/recurring-draft-parity.test.mjs
+      scripts/months-owner-switch-ui.test.mjs
 
 build:image:
   stage: build
