@@ -332,6 +332,54 @@ test("ambiguous pay timeout reuses the retained key so a retry replays instead o
   assert.ok(linkCall, "the replayed transaction id is the one that gets linked");
 });
 
+test("owner switch mid-payment keeps A's captured token for the link and never sends B's Bearer", async () => {
+  resetCalls();
+  const ownerA = storedSession;
+  let releaseCreate;
+  const createGate = new Promise(resolve => { releaseCreate = resolve; });
+  responder = async () => {
+    const call = calls[calls.length - 1];
+    if (call.url === "/api/v1/transactions" && call.options.method === "POST") {
+      // Hold the 201 while the owner switches, then answer as if A's row committed.
+      await createGate;
+      return new Response(JSON.stringify({ data: { ...baseTransaction, id: "txn-held" } }), { status: 201, headers: { "content-type": "application/json" } });
+    }
+    // The switch revoked A's old token: the link must fail, never retrying under B.
+    if (call.options.headers.get("Authorization") === "Bearer owner-a-token") {
+      return new Response(JSON.stringify({ title: "Unauthorized", status: 401, detail: "session revoked" }), { status: 401, headers: { "content-type": "application/problem+json" } });
+    }
+    return new Response(JSON.stringify({ data: emptyObligation }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+
+  try {
+    const pending = api.recordObligationRepayment({ id: "debt-1", direction: "borrowed" }, {
+      wallet_id: "cash", category_id: "cat-1", amount: 200000, occurred_at: "2026-12-08T09:00:00Z", note: "trả A",
+    }, "obligation-payment-key-switch");
+
+    // The create is in flight under A; wait for it to hit the wire.
+    while (calls.length === 0) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls[0].url, "/api/v1/transactions");
+    assert.equal(calls[0].options.headers.get("Authorization"), "Bearer owner-a-token", "the create starts on A's session");
+    assert.equal(calls[0].options.headers.get("Idempotency-Key"), "obligation-payment-key-switch", "the create keeps the retained key");
+
+    // Owner switch while the create response is held.
+    storedSession = { token: "owner-b-token", user: { id: "owner-b", name: "B", email: "b@example.test", timezone: "Asia/Ho_Chi_Minh", timezone_confirmed: true, created_at: "2026-01-01T00:00:00Z" } };
+    releaseCreate();
+
+    const outcome = await pending;
+    const linkCall = calls.find(call => call.url === "/api/v1/obligations/debt-1/repayments/txn-held");
+    assert.ok(linkCall, "the created transaction is linked on A's obligation");
+    assert.equal(linkCall.options.headers.get("Authorization"), "Bearer owner-a-token", "the link stays on A's captured token");
+    assert.ok(!calls.some(call => call.options.headers.get("Authorization") === "Bearer owner-b-token"), "B's Bearer is never sent for A's obligation or transaction");
+    assert.equal(outcome.status, "transaction_created", "a revoked old token surfaces the partial outcome, never a B-token link");
+    assert.equal(outcome.transaction.id, "txn-held");
+    assert.equal(calls.filter(call => call.url === "/api/v1/transactions" && call.options.method === "POST").length, 1, "no second create under either session");
+  } finally {
+    storedSession = ownerA;
+    releaseCreate();
+  }
+});
+
 test("pay retry identity rotates only on obligation or draft change", () => {
   const draft = { wallet_id: "cash", category_id: "cat-1", amount: 200000, occurred_at: "2026-12-08T09:00:00Z", note: "  trả nợ  " };
   const first = api.nextObligationPayIntent(null, "debt-1", draft);

@@ -188,8 +188,13 @@ export function fetchTransactions(): Promise<Transaction[]> {
   return apiRequest<Transaction[]>(TRANSACTION_API_PATH, {}, getStoredToken());
 }
 
-export function createTransaction(input: TransactionInput, idempotencyKey?: string): Promise<Transaction> {
-  return apiRequest<Transaction>(TRANSACTION_API_PATH, { method: "POST", headers: writeHeaders(idempotencyKey), body: JSON.stringify(input) }, getStoredToken());
+/**
+ * `token` is optional: callers that own a multi-call operation pass the session
+ * captured at its start so the write cannot follow an owner switch mid-flight.
+ * Default callers still read the current session at call time.
+ */
+export function createTransaction(input: TransactionInput, idempotencyKey?: string, token?: string): Promise<Transaction> {
+  return apiRequest<Transaction>(TRANSACTION_API_PATH, { method: "POST", headers: writeHeaders(idempotencyKey), body: JSON.stringify(input) }, token ?? getStoredToken());
 }
 
 export function updateTransaction(id: string, input: TransactionInput): Promise<Transaction> {

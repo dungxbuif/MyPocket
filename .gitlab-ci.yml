@@ -119,6 +119,7 @@ test:web:browser:
       scripts/months-owner-switch-ui.test.mjs
       scripts/reports-owner-switch-ui.test.mjs
       scripts/credit-owner-switch-ui.test.mjs
+      scripts/obligations-owner-switch-ui.test.mjs
 
 build:image:
   stage: build

@@ -78,8 +78,8 @@ export function archiveObligation(id: string, expectedVersion: number): Promise<
 }
 
 /** Links an existing transaction as principal repayment; never creates a wallet row. */
-export function linkObligationRepayment(obligationID: string, transactionID: string): Promise<Obligation> {
-  return apiRequest<Obligation>(obligationRepaymentPath(obligationID, transactionID), { method: "POST" }, getStoredToken());
+export function linkObligationRepayment(obligationID: string, transactionID: string, token?: string): Promise<Obligation> {
+  return apiRequest<Obligation>(obligationRepaymentPath(obligationID, transactionID), { method: "POST" }, token ?? getStoredToken());
 }
 
 /** Removes the link only; the transaction stays in the ledger. */
@@ -105,6 +105,10 @@ export async function recordObligationRepayment(
   input: ObligationRepaymentDraft,
   idempotencyKey?: string,
 ): Promise<RecordObligationRepaymentOutcome> {
+  // One repayment operation owns one session: capture the owner token once so
+  // the create and its link can never cross into a session that replaced it
+  // (owner switch, logout or rotation) while the create was in flight.
+  const token = getStoredToken();
   const note = input.note?.trim();
   const transaction = await createTransaction({
     wallet_id: input.wallet_id,
@@ -116,10 +120,13 @@ export async function recordObligationRepayment(
     note: note ? note : undefined,
     included_in_reports: true,
     travel_event_id: null,
-  }, idempotencyKey);
+  }, idempotencyKey, token);
   try {
-    return { status: "linked", obligation: await linkObligationRepayment(obligation.id, transaction.id) };
+    return { status: "linked", obligation: await linkObligationRepayment(obligation.id, transaction.id, token) };
   } catch {
+    // A revoked/replaced session rejects the old token; `apiRequest` already
+    // binds refresh lineage, so surface the committed transaction instead of
+    // retrying the link under the new session's token.
     return { status: "transaction_created", transaction };
   }
 }

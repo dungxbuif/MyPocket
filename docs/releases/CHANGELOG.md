@@ -12,6 +12,12 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Bound Sổ nợ's transaction-create and repayment-link requests to one owner
+  token, and hid prior-owner rows in the first account-switch frame. Late A
+  repayment/archive completions no longer reload B or paint A under B.
+  Chromium owner-switch checks pass 4/4 on macOS and root Linux at 375 px;
+  the protected browser matrix passes 95/95 and Linux build passes.
+  Real-API and deployed-host acceptance remain open.
 - Guarded Credit wallet save/delete completions after an owner switch. A
   Chromium regression test first reproduced a late owner-A delete fetching A's
   statement with B's token; it now passes 5/5 at mobile and desktop widths.

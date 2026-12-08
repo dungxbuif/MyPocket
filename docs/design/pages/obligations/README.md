@@ -75,9 +75,13 @@ Slice source: [WEB-MOBILE-PARITY Task 2](../../../superpowers/plans/2026-12-08-m
 
 ## Quyền thao tác và API boundary
 
-- Every call is owner-scoped JWT from the stored session, read per request:
-  switching account changes the `Authorization` header of the next call; the
-  panel additionally resets state on `ownerID` change.
+- Independent calls read the current owner-scoped JWT at request start. The
+  two-step direct repayment captures one token before creating the transaction
+  and reuses it to link the resulting row; an account switch cannot send B's
+  Bearer against A's obligation. If A's token is revoked before the link, the
+  transaction remains created but unlinked. Return as A and link that existing
+  transaction; do not create a second wallet row. The panel resets state and
+  drops old mutation callbacks on `ownerID` change.
 - Consumes only: `GET|POST /api/v1/obligations`,
   `PATCH /api/v1/obligations/{id}`, `POST /api/v1/obligations/{id}/archive`,
   `POST|DELETE /api/v1/obligations/{id}/repayments/{transaction_id}`,
@@ -110,6 +114,11 @@ dịch`, `Gắn lại`, `Ghi trả nợ`, `Ghi khoản được trả`, `Sửa`,
   states, active/archived rows and action visibility, conflict editor (save
   disabled, reload action), pay sheet titles, candidate sheet suppression, and
   route/navigation ownership contracts.
+- `npm run test:obligations-owner-switch` — Chromium 4/4 at 375 px on macOS
+  and root Linux: first transition render hides A, then late A repayment and
+  archive completions cannot paint A, reload B or fire B's change callback.
+  The service test holds A's transaction response across a switch to B and
+  proves its link uses only A's captured Bearer.
 - `npm run check:design`, `npm run test:design`, `npm run build` in `app/`.
 
 ## Known gaps và quyết định ghi nhận
@@ -121,6 +130,5 @@ dịch`, `Gắn lại`, `Ghi trả nợ`, `Ghi khoản được trả`, `Sửa`,
   native).
 - `AccountMenuRow` now includes `/account/obligations` in its typed route
   union, so the account menu is a fully typed shared-base link.
-- Fixture browser E2E (refresh/deep link, 375px viewport, real login) and
-  coordinator diff review against native behavior are the slice's remaining
-  acceptance gates and are not claimed here.
+- Real-API browser acceptance for edit/archive, direct repayment timeout and
+  partial-link recovery, plus deployed-host mobile/desktop UAT, remain open.

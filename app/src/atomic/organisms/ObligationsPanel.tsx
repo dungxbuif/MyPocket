@@ -392,32 +392,56 @@ export function ObligationsPanel({ ownerID, refreshKey = 0, onChanged }: { owner
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [unlinkTarget, setUnlinkTarget] = useState<{ obligation: Obligation; transaction: Transaction } | null>(null);
   const [unlinkBusy, setUnlinkBusy] = useState(false);
+  // The owner that the painted rows, rows' dialogs and async state belong to.
+  // It advances only with the data it describes, so the first render after a
+  // prop-only owner change (before the clearing effect runs) cannot show the
+  // previous owner's rows or dialogs.
+  const [stateOwner, setStateOwner] = useState(ownerID);
 
   // Generation guard: responses from an abandoned load (owner switch, refresh,
   // logout) never paint, mirroring the native loadGeneration contract.
   const generationRef = useRef(0);
   const ownerRef = useRef(ownerID);
+  // Current owner updates during render, so a callback that resolves between
+  // the owner-change render and its effect already sees the new owner.
+  const currentOwnerRef = useRef(ownerID);
+  currentOwnerRef.current = ownerID;
+  // Every owner change, logout or unmount rotates this session. A mutation
+  // captures it before awaiting and may only touch state/load/onChanged while
+  // its session and owner are still current.
+  const mutationSessionRef = useRef(0);
   const viewRef = useRef(view);
   viewRef.current = view;
 
+  const operationIsCurrent = (operationOwner: string, session: number) =>
+    currentOwnerRef.current === operationOwner && mutationSessionRef.current === session;
+
   const load = useCallback(async () => {
     const generation = ++generationRef.current;
+    const loadOwner = currentOwnerRef.current;
     setLoading(true);
     const [active, archived, ledger] = await Promise.allSettled([fetchObligations(), fetchObligations(true), fetchTransactions()]);
-    if (generationRef.current !== generation) return;
+    if (generationRef.current !== generation || currentOwnerRef.current !== loadOwner) return;
     if (active.status === "fulfilled") setActiveRows(active.value);
     if (archived.status === "fulfilled") setArchivedRows(archived.value);
     if (ledger.status === "fulfilled") setTransactions(ledger.value);
     const primary = viewRef.current === "archived" ? archived : active;
     setError(primary.status === "rejected" ? (viewRef.current === "archived" ? "Không tải được các khoản đã lưu trữ." : "Không tải được sổ nợ.") : "");
+    setStateOwner(loadOwner);
     setLoading(false);
   }, []);
+
+  // Unmount/logout invalidates every pending mutation completion so a late
+  // write cannot clear a newer owner's lock or trigger its reload.
+  useEffect(() => () => { mutationSessionRef.current += 1; }, []);
 
   useEffect(() => {
     const ownerChanged = ownerRef.current !== ownerID;
     ownerRef.current = ownerID;
     if (ownerChanged) {
-      // Reset every view, draft and dialog so no Previous-owner row can repaint.
+      // Reset every view, draft, dialog and mutation lock so no previous-owner
+      // row can repaint and no old completion can touch the new owner.
+      mutationSessionRef.current += 1;
       setView("active");
       setActiveRows([]);
       setArchivedRows([]);
@@ -434,11 +458,30 @@ export function ObligationsPanel({ ownerID, refreshKey = 0, onChanged }: { owner
       setCreateIntent(null);
       setArchiveTarget(null);
       setUnlinkTarget(null);
+      setSaving(false);
+      setLinking(false);
+      setPaying(false);
+      setRetryBusy(false);
+      setArchiveBusy(false);
+      setUnlinkBusy(false);
+      setPayError("");
+      setPaySupport({ loading: false, wallets: [], categories: [] });
     }
     void load();
   }, [ownerID, refreshKey, load]);
 
-  const rows = view === "archived" ? archivedRows : activeRows;
+  const stateIsCurrent = stateOwner === ownerID;
+  const rows = stateIsCurrent ? (view === "archived" ? archivedRows : activeRows) : [];
+  const visibleView = stateIsCurrent ? view : "active";
+  const visibleError = stateIsCurrent ? error : "";
+  const visiblePendingLink = stateIsCurrent ? pendingLink : null;
+  const visiblePendingLinkError = stateIsCurrent ? pendingLinkError : "";
+  const visibleEditorState = stateIsCurrent ? editorState : null;
+  const visibleLinkTarget = stateIsCurrent ? linkTarget : null;
+  const visiblePayTarget = stateIsCurrent ? payTarget : null;
+  const visibleArchiveTarget = stateIsCurrent ? archiveTarget : null;
+  const visibleUnlinkTarget = stateIsCurrent ? unlinkTarget : null;
+  const showLoading = !stateIsCurrent || (loading && rows.length === 0);
 
   const allLinkedIDs = useMemo(() => {
     const ids = new Set<string>();
@@ -486,6 +529,9 @@ export function ObligationsPanel({ ownerID, refreshKey = 0, onChanged }: { owner
     setSaving(true);
     const mode = editorState.mode;
     const target = editorState.obligation;
+    const session = mutationSessionRef.current;
+    const operationOwner = currentOwnerRef.current;
+    const current = () => operationIsCurrent(operationOwner, session);
     try {
       if (mode === "create") {
         const intent = nextObligationCreateIntent(createIntent, parsed);
@@ -496,13 +542,16 @@ export function ObligationsPanel({ ownerID, refreshKey = 0, onChanged }: { owner
       } else {
         return;
       }
+      if (!current()) return;
       setEditorState(null);
       setEditorConflict(false);
       setEditorError("");
       if (mode === "create") setCreateIntent(null);
       await load();
+      if (!current()) return;
       onChanged?.();
     } catch (nextError) {
+      if (!current()) return;
       if (mode === "edit" && isObligationConflictError(nextError)) {
         setEditorConflict(true);
         setEditorError("Khoản vay đã được thay đổi ở nơi khác. Hãy tải lại phiên bản mới trước khi sửa tiếp.");
@@ -510,24 +559,30 @@ export function ObligationsPanel({ ownerID, refreshKey = 0, onChanged }: { owner
         setEditorError(nextError instanceof Error && nextError.message ? nextError.message : "Không lưu được khoản vay/nợ. Dữ liệu nhập vẫn được giữ lại.");
       }
     } finally {
-      setSaving(false);
+      if (current()) setSaving(false);
     }
   };
 
   const confirmArchive = async () => {
     if (!archiveTarget || archiveBusy) return;
     const target = archiveTarget;
+    const session = mutationSessionRef.current;
+    const operationOwner = currentOwnerRef.current;
+    const current = () => operationIsCurrent(operationOwner, session);
     setArchiveBusy(true);
     try {
       await archiveObligation(target.id, target.version);
+      if (!current()) return;
       setArchiveTarget(null);
       await load();
+      if (!current()) return;
       onChanged?.();
     } catch (nextError) {
+      if (!current()) return;
       setArchiveTarget(null);
       setError(isObligationConflictError(nextError) ? "Không thể lưu trữ khoản vay/nợ. Dữ liệu có thể đã thay đổi; hãy tải lại rồi thử lại." : "Không thể lưu trữ khoản vay/nợ. Cần kết nối mạng.");
     } finally {
-      setArchiveBusy(false);
+      if (current()) setArchiveBusy(false);
     }
   };
 
@@ -539,18 +594,24 @@ export function ObligationsPanel({ ownerID, refreshKey = 0, onChanged }: { owner
 
   const confirmLink = async () => {
     if (!linkTarget || !linkSelection || linking) return;
+    const session = mutationSessionRef.current;
+    const operationOwner = currentOwnerRef.current;
+    const current = () => operationIsCurrent(operationOwner, session);
     setLinking(true);
     try {
       await linkObligationRepayment(linkTarget.id, linkSelection);
+      if (!current()) return;
       setLinkTarget(null);
       setLinkSelection("");
       setLinkError("");
       await load();
+      if (!current()) return;
       onChanged?.();
     } catch {
+      if (!current()) return;
       setLinkError("Không thể gắn giao dịch trả gốc. Hãy kiểm tra chiều giao dịch và số còn lại.");
     } finally {
-      setLinking(false);
+      if (current()) setLinking(false);
     }
   };
 
@@ -563,9 +624,16 @@ export function ObligationsPanel({ ownerID, refreshKey = 0, onChanged }: { owner
     setPayDraft(retained ? retained.ui : { amount: String(obligation.remaining_amount), walletID: "", categoryID: "", occurredAt: localDateTimeAt(new Date(), timezone), note: "" });
     setPayError("");
     setPaySupport({ loading: true, wallets: [], categories: [] });
+    const session = mutationSessionRef.current;
+    const operationOwner = currentOwnerRef.current;
+    const current = () => operationIsCurrent(operationOwner, session);
     Promise.all([fetchWallets(), fetchCategories()])
-      .then(([wallets, categories]) => setPaySupport({ loading: false, wallets: payWalletOptions(wallets), categories }))
+      .then(([wallets, categories]) => {
+        if (!current()) return;
+        setPaySupport({ loading: false, wallets: payWalletOptions(wallets), categories });
+      })
       .catch(() => {
+        if (!current()) return;
         setPaySupport({ loading: false, wallets: [], categories: [] });
         setPayError("Không tải được Ví và Nhóm. Hãy thử lại.");
       });
@@ -601,8 +669,12 @@ export function ObligationsPanel({ ownerID, refreshKey = 0, onChanged }: { owner
     setPayIntents(current => ({ ...current, [payTarget.id]: { ...intent, ui: payDraft } }));
     setPaying(true);
     const target = payTarget;
+    const session = mutationSessionRef.current;
+    const operationOwner = currentOwnerRef.current;
+    const current = () => operationIsCurrent(operationOwner, session);
     try {
       const outcome = await recordObligationRepayment(target, payloadDraft, intent.key);
+      if (!current()) return;
       if (outcome.status === "linked") {
         setPayTarget(null);
         setPayError("");
@@ -618,13 +690,15 @@ export function ObligationsPanel({ ownerID, refreshKey = 0, onChanged }: { owner
         setPayIntents(current => clearObligationPayIntentSlot(current, target.id));
       }
       await load();
+      if (!current()) return;
       onChanged?.();
     } catch (nextError) {
+      if (!current()) return;
       // Keep the intent: the server may have committed, so only a reused retry
       // of the same draft is safe; changing the draft mints a fresh key on next submit.
       setPayError(nextError instanceof Error && nextError.message ? nextError.message : "Không ghi được giao dịch. Cần kết nối mạng.");
     } finally {
-      setPaying(false);
+      if (current()) setPaying(false);
     }
   };
 
@@ -632,16 +706,22 @@ export function ObligationsPanel({ ownerID, refreshKey = 0, onChanged }: { owner
     if (!pendingLink || retryBusy) return;
     setRetryBusy(true);
     const pending = pendingLink;
+    const session = mutationSessionRef.current;
+    const operationOwner = currentOwnerRef.current;
+    const current = () => operationIsCurrent(operationOwner, session);
     try {
       await linkObligationRepayment(pending.obligationID, pending.transactionID);
+      if (!current()) return;
       setPendingLink(null);
       setPendingLinkError("");
       await load();
+      if (!current()) return;
       onChanged?.();
     } catch {
+      if (!current()) return;
       setPendingLinkError("Chưa gắn được giao dịch vào khoản này. Thử lại giúp không tạo thêm giao dịch mới.");
     } finally {
-      setRetryBusy(false);
+      if (current()) setRetryBusy(false);
     }
   };
 
@@ -649,60 +729,66 @@ export function ObligationsPanel({ ownerID, refreshKey = 0, onChanged }: { owner
     if (!unlinkTarget || unlinkBusy) return;
     setUnlinkBusy(true);
     const target = unlinkTarget;
+    const session = mutationSessionRef.current;
+    const operationOwner = currentOwnerRef.current;
+    const current = () => operationIsCurrent(operationOwner, session);
     try {
       await unlinkObligationRepayment(target.obligation.id, target.transaction.id);
+      if (!current()) return;
       setUnlinkTarget(null);
       await load();
+      if (!current()) return;
       onChanged?.();
     } catch {
+      if (!current()) return;
       setUnlinkTarget(null);
       setError("Không thể gỡ liên kết. Cần kết nối mạng.");
     } finally {
-      setUnlinkBusy(false);
+      if (current()) setUnlinkBusy(false);
     }
   };
 
   return (
     <section className="space-y-3" aria-label="Sổ nợ">
       <ScreenHeader title="Sổ nợ" subtitle="Theo dõi khoản tôi vay và tôi cho vay. Gắn giao dịch trả gốc để cập nhật số còn lại." action={<div className="flex items-center gap-2"><BaseButton variant="chip" size="sm" onClick={() => void load()}>Làm mới</BaseButton><BaseButton variant="chip" size="sm" onClick={beginCreate}>Thêm</BaseButton></div>} />
-      {error && rows.length > 0 ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
-      {pendingLink ? (
-        <SurfaceCard padding="md" tone={pendingLinkError ? "danger" : "default"} role="status">
+      {visibleError && rows.length > 0 ? <StatusMessage tone="danger">{visibleError}</StatusMessage> : null}
+      {visiblePendingLink ? (
+        <SurfaceCard padding="md" tone={visiblePendingLinkError ? "danger" : "default"} role="status">
           <Text tone="secondary">Đã ghi giao dịch nhưng chưa gắn được vào khoản này.</Text>
-          {pendingLinkError ? <Text tone="danger">{pendingLinkError}</Text> : null}
+          {visiblePendingLinkError ? <Text tone="danger">{visiblePendingLinkError}</Text> : null}
           <BaseButton className="mt-2 w-full" variant="secondary" size="sm" loading={retryBusy} disabled={retryBusy} onClick={() => void retryPendingLink()}>Gắn lại</BaseButton>
         </SurfaceCard>
       ) : null}
-      <SegmentedControl value={view} options={[{ value: "active", label: "Đang theo dõi" }, { value: "archived", label: "Đã lưu trữ" }]} onChange={next => setView(next)} />
-      {loading && rows.length === 0 ? (
+      <SegmentedControl value={visibleView} options={[{ value: "active", label: "Đang theo dõi" }, { value: "archived", label: "Đã lưu trữ" }]} onChange={next => setView(next)} />
+      {showLoading ? (
         <StatusMessage>Đang tải sổ nợ…</StatusMessage>
-      ) : error && rows.length === 0 ? (
-        <ObligationsErrorState message={error} onRetry={() => void load()} />
+      ) : visibleError && rows.length === 0 ? (
+        <ObligationsErrorState message={visibleError} onRetry={() => void load()} />
       ) : rows.length === 0 ? (
-        <ObligationsEmptyState archived={view === "archived"} />
+        <ObligationsEmptyState archived={visibleView === "archived"} />
       ) : (
         <SurfaceCard padding="none">
           {rows.map((obligation, index) => (
             <Fragment key={obligation.id}>
               {index > 0 ? <Divider /> : null}
-              <ObligationRowCard obligation={obligation} linkedTransactions={linkedRepaymentTransactions(obligation, transactions)} archived={view === "archived"} timezone={timezone} onEdit={beginEdit} onArchive={setArchiveTarget} onBeginLink={beginLink} onBeginPay={beginPay} onUnlink={(row, transaction) => setUnlinkTarget({ obligation: row, transaction })} />
+              <ObligationRowCard obligation={obligation} linkedTransactions={linkedRepaymentTransactions(obligation, transactions)} archived={visibleView === "archived"} timezone={timezone} onEdit={beginEdit} onArchive={setArchiveTarget} onBeginLink={beginLink} onBeginPay={beginPay} onUnlink={(row, transaction) => setUnlinkTarget({ obligation: row, transaction })} />
             </Fragment>
           ))}
         </SurfaceCard>
       )}
-      {editorState ? (
-        <ObligationEditorSheet mode={editorState.mode} draft={draft} saving={saving} conflict={editorConflict} error={editorError} onClose={closeEditor} onDraftChange={setDraft} onSave={() => void saveEditor()} />
+      {visibleEditorState ? (
+        <ObligationEditorSheet mode={visibleEditorState.mode} draft={draft} saving={saving} conflict={editorConflict} error={editorError} onClose={closeEditor} onDraftChange={setDraft} onSave={() => void saveEditor()} />
       ) : null}
-      {linkTarget ? (
-        <RepaymentLinkSheet obligation={linkTarget} candidates={linkCandidates} selectedID={linkSelection} linking={linking} error={linkError} timezone={timezone} onClose={() => { if (!linking) { setLinkTarget(null); setLinkError(""); } }} onSelect={setLinkSelection} onLink={() => void confirmLink()} />
+      {visibleLinkTarget ? (
+        <RepaymentLinkSheet obligation={visibleLinkTarget} candidates={linkCandidates} selectedID={linkSelection} linking={linking} error={linkError} timezone={timezone} onClose={() => { if (!linking) { setLinkTarget(null); setLinkError(""); } }} onSelect={setLinkSelection} onLink={() => void confirmLink()} />
       ) : null}
-      {payTarget ? (
-        <PayObligationSheet obligation={payTarget} wallets={paySupport.wallets} categories={paySupport.categories} draft={payDraft} loading={paySupport.loading} paying={paying} error={payError} onClose={() => { if (!paying) { setPayTarget(null); setPayError(""); } }} onDraftChange={setPayDraft} onSubmit={() => void submitPay()} />
+      {visiblePayTarget ? (
+        <PayObligationSheet obligation={visiblePayTarget} wallets={paySupport.wallets} categories={paySupport.categories} draft={payDraft} loading={paySupport.loading} paying={paying} error={payError} onClose={() => { if (!paying) { setPayTarget(null); setPayError(""); } }} onDraftChange={setPayDraft} onSubmit={() => void submitPay()} />
       ) : null}
-      {archiveTarget ? (
+      {visibleArchiveTarget ? (
         <ObligationConfirmModal title="Lưu trữ khoản vay?" message="Lịch sử trả gốc được giữ lại. Khoản này sẽ không còn xuất hiện trong danh sách đang theo dõi." confirmLabel="Lưu trữ" busy={archiveBusy} onCancel={() => setArchiveTarget(null)} onConfirm={() => void confirmArchive()} />
       ) : null}
-      {unlinkTarget ? (
+      {visibleUnlinkTarget ? (
         <ObligationConfirmModal title="Gỡ liên kết trả gốc?" message="Giao dịch vẫn nằm trong sổ; chỉ số tiền còn nợ của khoản này tăng lại." confirmLabel="Gỡ liên kết" busy={unlinkBusy} onCancel={() => setUnlinkTarget(null)} onConfirm={() => void confirmUnlink()} />
       ) : null}
     </section>

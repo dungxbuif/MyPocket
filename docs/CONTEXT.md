@@ -30,9 +30,11 @@ The local web image serves root, a deep link and static assets when the
 disposable Docker network provides the production `mypocket-api` DNS alias.
 The clean web dependency lockfile now passes a high-severity npm audit, and
 the tag-only `test:web` job enforces that gate. A separate protected-tag
-`test:web:browser` job runs twelve owner/recurring/Portfolio/Months/Reports/Credit Chromium suites
-before the web image can build; the original four passed 23/23 in root Linux
-Docker and macOS, correction and asset metadata passed 8/8 each, and unit/source
+`test:web:browser` job runs thirteen owner/recurring/Portfolio/Months/Reports,
+Credit and Obligations Chromium suites before the web image can build. The
+matrix passes 95/95 on root Linux with the full-repo build gate. The original
+four passed 23/23 in root Linux Docker and macOS, correction and asset metadata
+passed 8/8 each, and unit/source
 passed 6/6 in both, and catalog-first creation passed 11/11 in both.
 Portfolio correction adds 8/8 Chromium editor tests in both environments and
 a separate disposable Go API/PostgreSQL/Redis/Chromium proof (1/1) for read-only
@@ -69,6 +71,11 @@ exact owner/month/wallet scope. Its first owner-switch render shows loading,
 and late requests from the previous owner cannot repaint or refill the picker.
 Chromium passes 7/7 on macOS and root Linux at 375 px and desktop widths;
 deployed-host Reports UAT remains open.
+The Sổ nợ direct-repayment sequence now captures one owner token for both the
+transaction create and obligation link. Its panel hides A's rows on the first
+B render and discards late A mutation callbacks. Focused Chromium owner-switch
+checks pass 4/4 at 375 px on macOS and root Linux; real-API and deployed-host
+Sổ nợ acceptance remain open.
 The Credit wallet panel now ignores a save or delete that completes after its
 owner component unmounts. A Chromium owner-switch test first reproduced a late
 owner-A delete that read A's statement with B's token; after the fix, 375 px
