@@ -84,6 +84,7 @@ export function CreditWalletPanel({ wallet, wallets, categories, onChanged }: { 
   const [deleteTarget, setDeleteTarget] = useState<Transaction | null>(null);
   const [deleting, setDeleting] = useState(false);
   const requestRef = useRef(0);
+  const liveRef = useRef(true);
   const sourceWallets = useMemo(() => wallets.filter(item => item.type !== "credit" && item.id !== wallet.id), [wallets, wallet.id]);
   const categoriesForKind = useMemo(() => {
     const type = kind === "refund" ? "income" : "expense";
@@ -101,6 +102,7 @@ export function CreditWalletPanel({ wallet, wallets, categories, onChanged }: { 
   };
 
   useEffect(() => {
+    liveRef.current = true;
     setStatement(null);
     setAction(null);
     setIntents(EMPTY_CREDIT_INTENTS);
@@ -109,7 +111,7 @@ export function CreditWalletPanel({ wallet, wallets, categories, onChanged }: { 
     setError("");
     setNotice("");
     load();
-    return () => { requestRef.current += 1; };
+    return () => { requestRef.current += 1; liveRef.current = false; };
   }, [wallet.id]);
 
   useEffect(() => { if (!sourceWalletID && sourceWallets[0]) setSourceWalletID(sourceWallets[0].id); }, [sourceWalletID, sourceWallets]);
@@ -171,6 +173,7 @@ export function CreditWalletPanel({ wallet, wallets, categories, onChanged }: { 
       } else {
         await createCreditPayment(wallet.id, { ...nextIntent.draft.input, occurred_at: nextIntent.occurred_at }, nextIntent.key);
       }
+      if (!liveRef.current) return;
       setAction(null);
       setIntents(current => clearCreditIntent(current, submittingAction));
       setAmount("");
@@ -178,9 +181,10 @@ export function CreditWalletPanel({ wallet, wallets, categories, onChanged }: { 
       load();
       onChanged();
     } catch (caught) {
+      if (!liveRef.current) return;
       setError(isAmbiguousCreditError(caught) ? COPY.ambiguous : COPY.saveError);
     } finally {
-      setSaving(false);
+      if (liveRef.current) setSaving(false);
     }
   };
 
@@ -192,15 +196,17 @@ export function CreditWalletPanel({ wallet, wallets, categories, onChanged }: { 
       setError("");
       setNotice("");
       await deleteCreditEntry(wallet.id, target.id);
+      if (!liveRef.current) return;
       setDeleteTarget(null);
       setNotice(COPY.deleted);
       load();
       onChanged();
     } catch {
+      if (!liveRef.current) return;
       setDeleteTarget(null);
       setError(COPY.deleteError);
     } finally {
-      setDeleting(false);
+      if (liveRef.current) setDeleting(false);
     }
   };
 

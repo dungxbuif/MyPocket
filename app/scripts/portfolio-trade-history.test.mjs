@@ -574,7 +574,9 @@ test("PortfolioPanel trade history: real Chromium against the real component", {
 
       const posts = await evaluate("window.__h.tradePostBodies()");
       assert.equal(posts.length, 1, "exactly one POST /trades request was issued");
-      const expectedOccurredAt = new Date("2026-12-06T12:00:00").toISOString();
+      // The account is Asia/Ho_Chi_Minh: local noon is 05:00 UTC regardless
+      // of the browser/container timezone.
+      const expectedOccurredAt = "2026-12-06T05:00:00.000Z";
       assert.deepEqual(posts[0], { side: "buy", quantity: "1.5", unit_price: 100000, fee: 2500, occurred_at: expectedOccurredAt }, "the POST body carries quantity, unit price VND, fee and occurred_at");
 
       await evaluate("window.__h.resolveWrite()");

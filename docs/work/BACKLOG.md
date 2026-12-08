@@ -33,7 +33,7 @@ release. Public `/` still returns 404 until the ops rollout and route cutover.
 The local arm64 web image serves root, deep links and assets with a disposable
 `mypocket-api` network alias. The three high dependency advisories were cleared
 by a clean lockfile update; `test:web` now gates release on a clean high-severity
-audit. A new `test:web:browser` job gates web image build on eleven Chromium
+audit. A new `test:web:browser` job gates web image build on twelve Chromium
 suites; the original four passed 23/23 in root-Linux Docker and macOS,
 Portfolio correction and metadata edit/delete passed 8/8 each, and unit/source
 passed 6/6 in each; catalog-first create passed 11/11. Protected GitLab tag
@@ -56,6 +56,10 @@ Reports owner/month/wallet isolation passes 7/7 Chromium checks on macOS and
 root Linux, including the first transition render, late A report/Insider/wallet
 responses, B wallet scope and error state at 375 px and desktop widths.
 Deployed-host Reports UAT remains open.
+Credit owner-switch Chromium checks pass 5/5 at 375 px and desktop. A late
+owner-A delete previously reloaded A's statement with B's token; the wallet
+panel now discards save/delete completions after unmount. Deployed-host Credit
+UAT and real-API payment/entry/delete acceptance remain open.
 Metadata
 service/browser tests pass 6/6 and 8/8, including UTF-8 byte limits, 375 px
 and root Linux Docker.

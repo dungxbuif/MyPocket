@@ -169,7 +169,11 @@ Slice: [WEB-MOBILE-PARITY Task 3](../../../superpowers/plans/2026-12-08-mypocket
   confirmation and reuse of `CreditWalletPanel` without duplicated mutation
   logic.
 - Web gates: `npm run check:design`, `npm run test:design`, `npm run build`.
-- Open gaps: coordinator must register `/account/credit`, add the account menu
-  row and mount this organism; browser E2E for statement, entry/payment,
-  ambiguous retry and delete on a seeded disposable credit wallet;
-  visual/responsive UAT at 375 px and desktop widths.
+- `npm run test:credit-owner-switch` passes 5/5 in Chromium at 375 px and
+  desktop. The first owner transition hides the old statement and actions;
+  late old-owner reads and a B 401 cannot reveal A. A red test caught a late
+  A delete issuing an A wallet read under B's token; save/delete callbacks now
+  stop after the wallet panel unmounts. This fixture test uses an owner-scoped
+  HTTP boundary.
+- Open gaps: disposable real-API statement, entry/payment, ambiguous retry
+  and delete acceptance; deployed-host mobile/desktop UAT.

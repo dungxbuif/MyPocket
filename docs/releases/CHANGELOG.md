@@ -12,6 +12,12 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Guarded Credit wallet save/delete completions after an owner switch. A
+  Chromium regression test first reproduced a late owner-A delete fetching A's
+  statement with B's token; it now passes 5/5 at mobile and desktop widths.
+  The protected Chromium matrix passes 91/91 in root Linux. A stale
+  trade-history test now expects account-local noon independently of the
+  runner timezone. Deployed-host Credit UAT remains open.
 - Bound Reports, Money Insider and wallet selection to the authenticated
   owner/month/wallet scope. The first switch frame hides prior-owner data;
   late responses cannot refill it. Chromium passes 7/7 on macOS and root

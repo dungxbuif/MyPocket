@@ -30,7 +30,7 @@ The local web image serves root, a deep link and static assets when the
 disposable Docker network provides the production `mypocket-api` DNS alias.
 The clean web dependency lockfile now passes a high-severity npm audit, and
 the tag-only `test:web` job enforces that gate. A separate protected-tag
-`test:web:browser` job runs eleven owner/recurring/Portfolio/Months/Reports Chromium suites
+`test:web:browser` job runs twelve owner/recurring/Portfolio/Months/Reports/Credit Chromium suites
 before the web image can build; the original four passed 23/23 in root Linux
 Docker and macOS, correction and asset metadata passed 8/8 each, and unit/source
 passed 6/6 in both, and catalog-first creation passed 11/11 in both.
@@ -69,6 +69,11 @@ exact owner/month/wallet scope. Its first owner-switch render shows loading,
 and late requests from the previous owner cannot repaint or refill the picker.
 Chromium passes 7/7 on macOS and root Linux at 375 px and desktop widths;
 deployed-host Reports UAT remains open.
+The Credit wallet panel now ignores a save or delete that completes after its
+owner component unmounts. A Chromium owner-switch test first reproduced a late
+owner-A delete that read A's statement with B's token; after the fix, 375 px
+and desktop checks pass 5/5, including first-frame privacy, late reads, B 401
+and mutation completion. Deployed-host Credit UAT remains open.
 The ops web identity is enrolled
 on `homelab-ops/main`; live web remains 0/0 and public `/` still returns 404.
 The recurring web panel now binds its state and asynchronous callbacks to the
