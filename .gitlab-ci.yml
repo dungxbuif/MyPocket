@@ -91,6 +91,7 @@ test:web:
       scripts/portfolio-trade-settlement-service.test.mjs
       scripts/account-credit-notifications-navigation.test.mjs
       scripts/account-budgets-navigation.test.mjs
+      scripts/native-shell-navigation.test.mjs
       scripts/settings-months-navigation.test.mjs
       scripts/wallet-detail-navigation.test.mjs
     - npm run build
@@ -130,6 +131,7 @@ test:web:browser:
       scripts/wallet-detail-route-ui.test.mjs
       scripts/transactions-search-owner-switch-ui.test.mjs
       scripts/wallet-management-owner-switch-ui.test.mjs
+      scripts/native-shell-navigation-ui.test.mjs
 
 build:image:
   stage: build

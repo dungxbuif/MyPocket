@@ -35,6 +35,17 @@ UAT and remaining parity-matrix rows are open. The earlier `prod-0.0.6` Chrome
 placement and `prod-0.0.7` nested Docker DNS/deploy failures were corrected
 before this release.
 
+Native shell navigation now matches the native source on the root web. The
+bottom navigation is `Tổng quan, Giao dịch, Ngân sách, Tài khoản` with the
+shared centered Add; Assistant is no longer a tab. Account exposes a
+`Trợ lý tài chính` row to a now-immersive `/assistant` that hides the shell
+header, bottom navigation, Feedback bubble and install prompt, and renders the
+shared Back header to `/account` in loading, error and direct-deep-link states.
+A real-root Chromium acceptance passes 3/3 at 375 px and 1440 px, with no
+horizontal overflow; focused source contracts pass 3/3, and the contracts are
+in `test:web`/`test:web:browser`. `check:design`, `test:design` and `build`
+pass. Authenticated deployed-host UAT remains open.
+
 Notifications now has a disposable Go API/PostgreSQL/Redis/Chromium acceptance
 run (1/1) at 375 px. It proves real list/mark-read, persisted state, a real
 404 rollback, timezone dates and two-owner isolation. The goal-wallet

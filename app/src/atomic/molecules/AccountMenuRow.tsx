@@ -8,7 +8,7 @@ type AccountMenuRowProps = {
   icon: LucideIcon;
   label: string;
 } & (
-  | { to: "/account/wallets" | "/account/groups" | "/account/feedback" | "/account/budgets" | "/account/recurring" | "/account/obligations" | "/account/travel" | "/account/portfolio" | "/account/credit" | "/account/notifications" | "/account/bank-imports" | "/account/api-keys" | "/account/settings" | "/reports"; onClick?: never }
+  | { to: "/account/wallets" | "/account/groups" | "/account/feedback" | "/account/budgets" | "/account/recurring" | "/account/obligations" | "/account/travel" | "/account/portfolio" | "/account/credit" | "/account/notifications" | "/account/bank-imports" | "/account/api-keys" | "/account/settings" | "/reports" | "/assistant"; onClick?: never }
   | { to?: never; onClick: () => void }
 );
 

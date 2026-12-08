@@ -32,6 +32,8 @@
     "test:portfolio-owner-switch": "node --test scripts/portfolio-owner-switch.test.mjs",
     "test:months-owner-switch": "node --test scripts/months-owner-switch-ui.test.mjs",
     "test:transactions-search-owner-switch": "node --test scripts/transactions-search-owner-switch-ui.test.mjs",
+    "test:native-shell-navigation": "node --test scripts/native-shell-navigation.test.mjs",
+    "test:native-shell-navigation-ui": "node --test --test-concurrency=1 scripts/native-shell-navigation-ui.test.mjs",
     "test:reports-owner-switch": "node --test scripts/reports-owner-switch-ui.test.mjs",
     "test:credit-owner-switch": "node --test scripts/credit-owner-switch-ui.test.mjs",
     "test:credit-real-api": "node --test scripts/credit-real-api.test.mjs",
