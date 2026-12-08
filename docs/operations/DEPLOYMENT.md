@@ -96,7 +96,7 @@ the promotion contract test:
 (cd backend && CGO_ENABLED=0 go test ./... -count=1)
 docker build --platform linux/amd64 -f backend/Dockerfile -t mypocket-preflight/api .
 docker build --platform linux/amd64 -f app/Dockerfile -t mypocket-preflight/web .
-sh scripts/mypocket-smoke-images.sh mypocket-preflight/api mypocket-preflight/web 61
+sh scripts/mypocket-smoke-images.sh mypocket-preflight/api mypocket-preflight/web 63
 sh scripts/mypocket-promotion-contract.test.sh
 (cd app && npm run check:design && npm run test:design && npm run test:release-gate \
   && node --test scripts/obligations.test.mjs scripts/obligations-ui.test.mjs \

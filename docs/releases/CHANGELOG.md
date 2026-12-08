@@ -12,6 +12,11 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Aligned the protected production promotion schema and local image smoke
+  instructions to migration 63 after the Web Push backend migrations landed.
+  The sender remains disabled by default and the browser client is not yet
+  included in a release.
+
 - Added the Web daily reminder backend delivery slice: migration 000063 turns
   the owner+local-date claim into a durable queue with state, attempts,
   availability and a worker lease, adds per-browser delivery targets and a

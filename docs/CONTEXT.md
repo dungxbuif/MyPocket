@@ -24,6 +24,12 @@ updated: 2026-12-08
 
 ## Root web restoration — live, parity UAT in progress, 2026-12-08
 
+Protected release preparation for the merged Web Push backend requires the
+source promotion schema to advance from 61 to 63. The version/guide alignment
+is on a focused branch; migration/worker tests and the local promotion
+contract pass. Client reminder work remains in Draft MR !17 and is not part
+of the next source tag.
+
 Protected source tag `prod-0.0.8` passed app pipeline #167 and promoted through
 ops pipeline #168. The web, API and worker are 1/1 on VM100; the Pi5 edge route
 serves `money.dungxbuif.com` and `money-web.dungxbuif.com` with the promoted
