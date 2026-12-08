@@ -101,6 +101,44 @@ The web panel now exposes the native `Đơn vị và nguồn giá` editor per as
   reload/retry, first-write 409, pending owner switch and manual price update.
   Disposable real API acceptance and deployed-host UAT remain open.
 
+## Web catalog-first asset creation — 2026-12-08
+
+The web create form now matches the native `Thêm tài sản` catalog contract in
+`SecondaryFeatureViews.swift`:
+
+- `app/src/services/portfolio.ts` types `PortfolioAssetCreateInput`
+  (`symbol`, `name`, `unit_label`) and sends exactly that body to the
+  owner-authenticated `POST /api/v1/portfolio/assets`, attaching the caller's
+  stable `Idempotency-Key` when supplied. Manual pricing is the default, so the
+  create request sends no product identity. Every call reads
+  `getStoredToken()` at call time.
+- The create section loads the existing owner-authenticated
+  `GET /api/v1/portfolio/catalog-config` on mount. The `Đơn vị` picker offers
+  only `asset_types[].units`; create stays disabled until a valid catalog unit
+  is selected. Loading, catalog error and empty-catalog states are shown inside
+  the section with a `Tải lại danh mục` retry action, and the section never
+  invents a free-text unit.
+- Symbol/name keep the same trimmed Go UTF-8 byte limits as the edit surface
+  (32/160 bytes), so a Vietnamese name that passes JavaScript length can no
+  longer reach the API only to be rejected server-side.
+- Creating freezes the canonical trimmed body with one `Idempotency-Key` per
+  body fingerprint. Three synchronous clicks send one POST. An ambiguous
+  network/5xx response keeps the draft and replays the exact same body/key on
+  retry; any edit or owner switch invalidates the frozen identity first. A
+  definitive 409 shows the duplicate-symbol refusal and keeps the draft without
+  claiming success. Only a server-confirmed create clears the draft/key and
+  reloads the owner-scoped summary; late responses from a previous owner cannot
+  paint or reload for the new owner.
+- The existing per-asset unit/source editor, metadata editor, delete gate and
+  trade correction flow are unchanged.
+- Focused proofs: `npm run test:portfolio-asset-create-service` covers the exact
+  body/key contract, token rotation and 409/5xx propagation;
+  `npm run test:portfolio-asset-create-ui` drives the real panel in disposable
+  Chromium at 375px through catalog gating, trimmed body, rapid-click blocking,
+  exact-body/key retry, edit/owner invalidation, in-flight owner isolation, 409,
+  UTF-8 limits and failing/empty/recovered catalog states. Disposable real API
+  acceptance and deployed-host UAT remain open.
+
 ## Native list/detail redesign — 2026-11-26
 
 Supersedes the card layout described below where they differ.

@@ -12,6 +12,10 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Required a backend catalog unit when creating Portfolio assets and kept one
+  stable idempotency key/body for ambiguous retries. Service contracts pass
+  5/5 and Chromium UI passes 11/11 at 375 px on macOS and root Linux Docker.
+  Real-API receipt replay and deployed-host acceptance remain open.
 - Added Portfolio unit and price-source editing from the backend catalog. The
   version from the unit PATCH fences the source PATCH; a failed step reloads
   actual server state and reports possible partial success. Service contracts
@@ -23,7 +27,8 @@ shared_fields: [status]
   root Linux Docker. Real-API metadata and deployed-host UAT remain open.
 - Added a protected-tag Chromium gate before web image build. The original
   four recurring and Portfolio owner/browser suites pass 23/23; correction and
-  asset metadata pass 8/8 each; unit/source passes 6/6. All browser suites ran
+  asset metadata pass 8/8 each; unit/source passes 6/6; catalog-first creation
+  passes 11/11. All browser suites ran
   on macOS and root Linux Docker. The protected GitLab pipeline is still
   awaiting its first source tag.
 - Added typed Portfolio trade-correction preview and commit calls, forwarding

@@ -62,6 +62,17 @@ export type PortfolioAssetUpdate = {
   name?: string;
 };
 
+/**
+ * Catalog-first asset creation. `unit_label` must be one of the units returned
+ * by `/api/v1/portfolio/catalog-config`; the server rejects free-text units.
+ * Manual pricing is the default, so no product identity is sent.
+ */
+export type PortfolioAssetCreateInput = {
+  symbol: string;
+  name: string;
+  unit_label: string;
+};
+
 /** Backend-owned unit taxonomy. Clients never invent a free-text unit label. */
 export type PortfolioCatalogUnit = {
   code: string;
@@ -139,7 +150,13 @@ export const fetchPortfolioSummary = () => apiRequest<PortfolioSummary>("/api/v1
 export const fetchPortfolioAssets = () => apiRequest<PortfolioAsset[]>("/api/v1/portfolio/assets", {}, getStoredToken());
 /** Enabled gold units and only the backend-configured exact products. */
 export const fetchPortfolioCatalogConfig = () => apiRequest<PortfolioCatalogConfig>("/api/v1/portfolio/catalog-config", {}, getStoredToken());
-export const createPortfolioAsset = (input: { symbol: string; name: string }) => apiRequest<PortfolioAsset>("/api/v1/portfolio/assets", { method: "POST", body: JSON.stringify(input) }, getStoredToken());
+/**
+ * Creates a catalog-first asset. The caller owns the stable `Idempotency-Key`
+ * and must reuse it with the exact same canonical body when a previous attempt
+ * ended without a definitive response; the service never generates or retries.
+ */
+export const createPortfolioAsset = (input: PortfolioAssetCreateInput, idempotencyKey?: string) =>
+  apiRequest<PortfolioAsset>("/api/v1/portfolio/assets", { method: "POST", ...(idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : {}), body: JSON.stringify(input) }, getStoredToken());
 export const updatePortfolioPrice = (assetID: string, latestPrice: number | null) => apiRequest<PortfolioAsset>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}/price`, { method: "PATCH", body: JSON.stringify({ latest_price: latestPrice }) }, getStoredToken());
 /** Renames an asset in place. The server keeps the same id, version history and trades. */
 export const updatePortfolioAsset = (assetID: string, input: PortfolioAssetUpdate) => apiRequest<PortfolioAsset>(`/api/v1/portfolio/assets/${encodeURIComponent(assetID)}`, { method: "PATCH", body: JSON.stringify(input) }, getStoredToken());

@@ -11,7 +11,7 @@ import { formatVND } from "../utils/format";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 import { dateKeyAt, instantFromLocalDateTime } from "../../services/accountTime";
 import { ApiError } from "../../services/api";
-import { commitPortfolioTradeCorrection, createPortfolioAsset, createPortfolioTrade, deletePortfolioAsset, fetchPortfolioCatalogConfig, fetchPortfolioSummary, fetchPortfolioTrades, previewPortfolioTradeCorrection, updatePortfolioAsset, updatePortfolioAssetUnit, updatePortfolioPrice, updatePortfolioPriceSource, type PortfolioAsset, type PortfolioCatalogConfig, type PortfolioMarketProduct, type PortfolioPriceSourceUpdate, type PortfolioSummary, type PortfolioTrade, type PortfolioTradeCorrectionInput, type PortfolioTradeCorrectionResult } from "../../services/portfolio";
+import { commitPortfolioTradeCorrection, createPortfolioAsset, createPortfolioTrade, deletePortfolioAsset, fetchPortfolioCatalogConfig, fetchPortfolioSummary, fetchPortfolioTrades, previewPortfolioTradeCorrection, updatePortfolioAsset, updatePortfolioAssetUnit, updatePortfolioPrice, updatePortfolioPriceSource, type PortfolioAsset, type PortfolioAssetCreateInput, type PortfolioCatalogConfig, type PortfolioCatalogUnit, type PortfolioMarketProduct, type PortfolioPriceSourceUpdate, type PortfolioSummary, type PortfolioTrade, type PortfolioTradeCorrectionInput, type PortfolioTradeCorrectionResult } from "../../services/portfolio";
 
 const today = new Date().toISOString().slice(0, 10);
 
@@ -86,6 +86,23 @@ function validateAssetMetadata(symbol: string, name: string): { symbol: string; 
   if (utf8ByteLength(nextName) > 160) return "Tên tài sản tối đa 160 byte UTF-8 (ký tự tiếng Việt có dấu chiếm nhiều byte).";
   return { symbol: nextSymbol, name: nextName };
 }
+
+/**
+ * Catalog-first creation: the unit is part of the canonical create body and must
+ * come from the backend catalog. Metadata (symbol/name) keeps the same trimmed
+ * UTF-8 byte limits as the edit surface. Manual pricing needs no product id.
+ */
+function validateAssetCreate(symbol: string, name: string, unit: string, units: PortfolioCatalogUnit[]): PortfolioAssetCreateInput | string {
+  const metadata = validateAssetMetadata(symbol, name);
+  if (typeof metadata === "string") return metadata;
+  const nextUnit = unit.trim();
+  if (!nextUnit) return "Chọn một đơn vị từ danh mục trước khi thêm tài sản.";
+  if (!units.some(entry => entry.code === nextUnit)) return "Đơn vị không có trong danh mục hiện tại. Tải lại danh mục rồi chọn lại.";
+  return { symbol: metadata.symbol, name: metadata.name, unit_label: nextUnit };
+}
+
+/** A frozen create body plus the stable retry key owned by the caller. */
+type FrozenAssetCreate = PortfolioAssetCreateInput & { key: string };
 
 /** A catalog product is only offered when it matches the selected confirmed unit
  * and the exact backend valuation contract. Display names are never identity. */
@@ -177,10 +194,10 @@ function formatSignedQuantity(delta: number) {
   return rounded > 0 ? `+${text}` : rounded < 0 ? `-${text}` : "0";
 }
 
-function isAmbiguousCorrectionError(error: unknown) {
+function isAmbiguousMutationError(error: unknown) {
   if (!(error instanceof ApiError)) return true;
   // A lost connection, a 5xx or an unreadable success body may all mean the
-  // revision was committed. Only a server decision (4xx) is definitive.
+  // write was committed. Only a server decision (4xx) is definitive.
   return error.code === "NETWORK" || error.code === "INVALID_RESPONSE" || error.status >= 500;
 }
 
@@ -191,7 +208,10 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
   const [historyLoading, setHistoryLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [assetForm, setAssetForm] = useState({ symbol: "", name: "" });
+  const [assetForm, setAssetForm] = useState({ symbol: "", name: "", unit: "" });
+  const [assetCreateError, setAssetCreateError] = useState("");
+  const [assetCreateNotice, setAssetCreateNotice] = useState("");
+  const frozenAssetCreateRef = useRef<FrozenAssetCreate | null>(null);
   const [tradeForm, setTradeForm] = useState({ assetID: "", side: "buy" as "buy" | "sell", quantity: "", unitPrice: "", fee: "0", occurredAt: today });
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -331,7 +351,10 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
       setTradesByAsset({});
       setHistoryLoading(false);
       setError("");
-      setAssetForm({ symbol: "", name: "" });
+      setAssetForm({ symbol: "", name: "", unit: "" });
+      setAssetCreateError("");
+      setAssetCreateNotice("");
+      frozenAssetCreateRef.current = null;
       setTradeForm({ assetID: "", side: "buy", quantity: "", unitPrice: "", fee: "0", occurredAt: today });
       setPriceDrafts({});
       // Drop the correction editor, review and frozen retry identity of the
@@ -371,8 +394,9 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
       setSaving(false);
     }
     void load();
+    void loadCatalog();
     return () => { ++generationRef.current; };
-  }, [ownerID, refreshKey, load]);
+  }, [ownerID, refreshKey, load, loadCatalog]);
 
   const assets = summary?.assets ?? [];
   const selectedAsset = useMemo(() => assets.find(asset => asset.id === tradeForm.assetID), [assets, tradeForm.assetID]);
@@ -387,21 +411,60 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
     if (activeWriteRef.current === writeID) activeWriteRef.current = null;
   };
 
+  const updateAssetForm = (patch: Partial<{ symbol: string; name: string; unit: string }>) => {
+    // Any edit invalidates the frozen retry identity: the canonical body changed.
+    frozenAssetCreateRef.current = null;
+    setAssetCreateError("");
+    setAssetCreateNotice("");
+    setAssetForm(current => ({ ...current, ...patch }));
+  };
+
   const addAsset = async () => {
-    if (activeWriteRef.current !== null || !assetForm.symbol.trim() || !assetForm.name.trim()) return;
+    if (activeWriteRef.current !== null) return;
+    const units = catalog?.asset_types.flatMap(type => type.units) ?? [];
+    const draft = validateAssetCreate(assetForm.symbol, assetForm.name, assetForm.unit, units);
+    if (typeof draft === "string") {
+      setAssetCreateError(draft);
+      return;
+    }
+    // Freeze the exact canonical body with one stable key. A retry after an
+    // ambiguous response reuses the same body/key; an edit or owner switch
+    // clears it first, so a new asset can never replay another draft's receipt.
+    let frozen = frozenAssetCreateRef.current;
+    if (!frozen || frozen.symbol !== draft.symbol || frozen.name !== draft.name || frozen.unit_label !== draft.unit_label) {
+      frozen = { ...draft, key: crypto.randomUUID() };
+      frozenAssetCreateRef.current = frozen;
+    }
     const writeID = beginWrite();
     if (writeID === null) return;
     const ownerEpoch = ownerEpochRef.current;
     try {
       setSaving(true);
-      const created = await createPortfolioAsset({ symbol: assetForm.symbol.trim(), name: assetForm.name.trim() });
+      setAssetCreateError("");
+      setAssetCreateNotice("");
+      const created = await createPortfolioAsset({ symbol: frozen.symbol, name: frozen.name, unit_label: frozen.unit_label }, frozen.key);
       if (ownerEpochRef.current !== ownerEpoch) return;
-      setAssetForm({ symbol: "", name: "" });
+      // Only a server-confirmed create clears the draft/key and repaints.
+      frozenAssetCreateRef.current = null;
+      setAssetForm({ symbol: "", name: "", unit: "" });
       setTradeForm(form => ({ ...form, assetID: form.assetID || created.id }));
       await load();
     } catch (nextError) {
       if (ownerEpochRef.current !== ownerEpoch) return;
-      setError(nextError instanceof Error ? nextError.message : "Không thể thêm tài sản.");
+      const message = nextError instanceof Error ? nextError.message : "Không thể thêm tài sản.";
+      if (isAmbiguousMutationError(nextError)) {
+        // The asset may already exist under this key; keep the frozen body/key
+        // so the retry replays the receipt instead of creating a duplicate.
+        setAssetCreateNotice("Không nhận được phản hồi chắc chắn từ máy chủ. Bản nháp được giữ nguyên; nhấn Thêm tài sản để thử lại bằng cùng mã chống trùng.");
+      } else {
+        // A definitive rejection created nothing, so the receipt is not reusable.
+        frozenAssetCreateRef.current = null;
+        if (nextError instanceof ApiError && nextError.status === 409) {
+          setAssetCreateError(`Mã tài sản đã tồn tại trong danh mục (409): ${message} Chọn mã khác rồi thêm lại.`);
+        } else {
+          setAssetCreateError(`Không thể thêm tài sản. Kiểm tra mã, tên và đơn vị rồi thử lại. ${message}`);
+        }
+      }
     } finally {
       endWrite(writeID);
       if (ownerEpochRef.current === ownerEpoch) setSaving(false);
@@ -585,7 +648,10 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
     unitSourceLockRef.current = false;
     setUnitSourceError("");
     setUnitSourceDraft(unitSourceDraftForAsset(asset));
-    void loadCatalog();
+    // The panel already loads the catalog for asset creation. Reuse it (or the
+    // in-flight load) instead of refetching; the sheet still offers an explicit
+    // reload, and an absent/failed catalog is fetched here.
+    if (!catalog && !catalogBusy) void loadCatalog();
   };
 
   const updateUnitSource = (patch: Partial<UnitSourceDraft>) => {
@@ -824,7 +890,7 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
     } catch (nextError) {
       if (ownerEpochRef.current !== ownerEpoch || correctionSessionRef.current !== sessionID) return;
       const message = nextError instanceof Error ? nextError.message : "Không thể xác nhận sửa giao dịch.";
-      if (isAmbiguousCorrectionError(nextError)) {
+      if (isAmbiguousMutationError(nextError)) {
         setCorrectionNotice("Không nhận được phản hồi chắc chắn từ máy chủ. Bản nháp được giữ nguyên; nhấn Xác nhận sửa để thử lại bằng cùng mã chống trùng. Không thể đóng trình sửa cho đến khi lần thử lại có kết quả.");
       } else {
         // The server rejected the reviewed body, so that review is no longer
@@ -852,12 +918,17 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
   if (!summary) return <div className="space-y-3"><StatusMessage tone="danger">{error || "Không thể tải danh mục đầu tư."}</StatusMessage><BaseButton variant="ghost" onClick={() => void load()}>Thử lại</BaseButton></div>;
 
   const unitSourceAsset = unitSourceDraft ? assets.find(asset => asset.id === unitSourceDraft.assetID) : undefined;
+  const assetCreateUnits = catalog ? catalog.asset_types.flatMap(type => type.units) : [];
+  const assetCreateDraft = validateAssetCreate(assetForm.symbol, assetForm.name, assetForm.unit, assetCreateUnits);
+  const assetCreateReady = typeof assetCreateDraft !== "string";
+  const assetCatalogEmpty = !!catalog && assetCreateUnits.length === 0;
+  const assetCatalogLoading = !catalogError && (!catalog || catalogBusy);
 
   return <section className="space-y-3">
     <header className="grid grid-cols-[1fr_auto] items-center"><div><Text as="h1" size="lg" weight="bold">Danh mục đầu tư</Text><Text size="sm" tone="secondary">Theo dõi mua bán độc lập với số dư ví</Text></div><BaseButton variant="chip" size="sm" onClick={() => void load()}>Làm mới</BaseButton></header>
     {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
     <SurfaceCard padding="md"><SectionTitle title="Tổng danh mục" /><div className="mt-3 grid grid-cols-2 gap-2"><Metric label="Giá vốn" value={summary.total_cost_basis} /><Metric label="Giá trị hiện tại" value={summary.total_market_value} unknown={summary.total_market_value == null} /><Metric label="Lãi/lỗ chưa thực hiện" value={summary.total_unrealized_pnl} unknown={summary.total_unrealized_pnl == null} /></div></SurfaceCard>
-    <SurfaceCard padding="md"><SectionTitle title="Thêm tài sản" /><div className="mt-3 grid gap-3 sm:grid-cols-2"><FormField label="Mã"><BaseTextInput value={assetForm.symbol} onChange={event => setAssetForm({ ...assetForm, symbol: event.target.value })} placeholder="VN30F" /></FormField><FormField label="Tên"><BaseTextInput value={assetForm.name} onChange={event => setAssetForm({ ...assetForm, name: event.target.value })} placeholder="Quỹ chỉ số" /></FormField></div><BaseButton className="mt-3 w-full" disabled={saving || !assetForm.symbol.trim() || !assetForm.name.trim()} loading={saving} onClick={() => void addAsset()}>Thêm tài sản</BaseButton></SurfaceCard>
+    <SurfaceCard padding="md"><SectionTitle title="Thêm tài sản" /><div className="mt-3 space-y-3"><div className="grid gap-3 sm:grid-cols-2"><FormField label="Mã"><BaseTextInput aria-label="Mã tài sản mới" value={assetForm.symbol} disabled={saving} onChange={event => updateAssetForm({ symbol: event.target.value })} placeholder="VN30F" /></FormField><FormField label="Tên"><BaseTextInput aria-label="Tên tài sản mới" value={assetForm.name} disabled={saving} onChange={event => updateAssetForm({ name: event.target.value })} placeholder="Quỹ chỉ số" /></FormField></div><FormField label="Đơn vị"><BaseSelect aria-label="Đơn vị tài sản mới" value={assetForm.unit} disabled={saving || !catalog || assetCatalogEmpty || catalogBusy} onChange={event => updateAssetForm({ unit: event.target.value })}><option value="">Chọn đơn vị</option>{assetCreateUnits.map(unit => <option key={unit.code} value={unit.code}>{unit.label}</option>)}</BaseSelect></FormField>{assetCatalogLoading ? <StatusMessage variant="plain">Đang tải danh mục đơn vị...</StatusMessage> : null}{assetCatalogEmpty ? <StatusMessage variant="plain">Danh mục chưa có đơn vị khả dụng. Tải lại danh mục rồi thử lại.</StatusMessage> : null}{catalogError ? <StatusMessage tone="danger">{catalogError}</StatusMessage> : null}{!assetCatalogLoading ? <BaseButton variant="ghost" size="sm" disabled={catalogBusy} onClick={() => void loadCatalog()}>{catalogBusy ? "Đang tải danh mục..." : "Tải lại danh mục"}</BaseButton> : null}{!assetCreateReady && (assetForm.symbol.trim() || assetForm.name.trim()) ? <StatusMessage variant="plain" tone="danger">{assetCreateDraft}</StatusMessage> : null}{assetCreateError ? <StatusMessage tone="danger">{assetCreateError}</StatusMessage> : null}{assetCreateNotice ? <StatusMessage>{assetCreateNotice}</StatusMessage> : null}</div><BaseButton className="mt-3 w-full" disabled={saving || !assetCreateReady} loading={saving} onClick={() => void addAsset()}>Thêm tài sản</BaseButton></SurfaceCard>
     <SurfaceCard padding="md"><SectionTitle title="Ghi giao dịch" /><div className="mt-3 space-y-3"><FormField label="Tài sản"><BaseSelect value={tradeForm.assetID} onChange={event => setTradeForm({ ...tradeForm, assetID: event.target.value })}><option value="">Chọn tài sản</option>{assets.map(asset => <option key={asset.id} value={asset.id}>{asset.symbol} · {asset.name}</option>)}</BaseSelect></FormField><div className="grid grid-cols-2 gap-3"><FormField label="Loại"><BaseSelect value={tradeForm.side} onChange={event => setTradeForm({ ...tradeForm, side: event.target.value as "buy" | "sell" })}><option value="buy">Mua</option><option value="sell">Bán</option></BaseSelect></FormField><FormField label="Khối lượng"><BaseTextInput value={tradeForm.quantity} onChange={event => setTradeForm({ ...tradeForm, quantity: event.target.value })} inputMode="decimal" placeholder="1.5" /></FormField><FormField label="Giá đơn vị"><BaseTextInput value={tradeForm.unitPrice} onChange={event => setTradeForm({ ...tradeForm, unitPrice: event.target.value })} inputMode="numeric" placeholder="100000" /></FormField><FormField label="Phí"><BaseTextInput value={tradeForm.fee} onChange={event => setTradeForm({ ...tradeForm, fee: event.target.value })} inputMode="numeric" /></FormField><FormField label="Ngày"><BaseTextInput type="date" value={tradeForm.occurredAt} onChange={event => setTradeForm({ ...tradeForm, occurredAt: event.target.value })} /></FormField></div><BaseButton className="w-full" disabled={saving || !selectedAsset || !tradeForm.quantity || !tradeForm.unitPrice} loading={saving} onClick={() => void addTrade()}>Lưu giao dịch</BaseButton></div></SurfaceCard>
     {assets.length === 0 ? <StatusMessage variant="plain">Chưa có tài sản. Thêm tài sản để bắt đầu ghi lịch sử mua bán.</StatusMessage> : <div className="space-y-3">{assets.map(asset => <AssetCard key={asset.id} asset={asset} position={summary.positions.find(position => position.asset_id === asset.id)} trades={tradesByAsset[asset.id]} historyLoading={historyLoading} timezone={timezone} priceDraft={priceDrafts[asset.id] ?? (asset.latest_price != null ? String(asset.latest_price) : "")} onPriceDraft={value => setPriceDrafts(current => ({ ...current, [asset.id]: value }))} onSavePrice={() => void savePrice(asset)} correctionDisabled={saving || correctionBusy} onCorrect={(trade, operation) => openCorrection(asset, trade, operation)} actionsDisabled={saving || correctionBusy || metadataBusy || deleteBusy || unitSourceBusy} canDelete={Array.isArray(tradesByAsset[asset.id]) && tradesByAsset[asset.id].length === 0} onEdit={() => openAssetMetadata(asset)} onEditUnitSource={() => openUnitSource(asset)} onDelete={() => openDeleteAsset(asset)} />)}</div>}
     {metadataDraft ? <AssetMetadataSheet draft={metadataDraft} error={metadataError} busy={metadataBusy} onChange={updateAssetMetadata} onSave={() => void saveAssetMetadata()} onClose={closeAssetMetadata} /> : null}

@@ -85,6 +85,7 @@ test:web:
       scripts/portfolio-correction-service.test.mjs
       scripts/portfolio-asset-metadata-service.test.mjs
       scripts/portfolio-unit-source-service.test.mjs
+      scripts/portfolio-asset-create-service.test.mjs
       scripts/account-credit-notifications-navigation.test.mjs
       scripts/account-budgets-navigation.test.mjs
       scripts/settings-months-navigation.test.mjs
@@ -110,6 +111,7 @@ test:web:browser:
       scripts/portfolio-correction-ui.test.mjs
       scripts/portfolio-asset-metadata-ui.test.mjs
       scripts/portfolio-unit-source-ui.test.mjs
+      scripts/portfolio-asset-create-ui.test.mjs
       scripts/recurring-owner-switch.test.mjs
       scripts/recurring-draft-parity.test.mjs
 

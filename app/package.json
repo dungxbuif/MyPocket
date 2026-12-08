@@ -38,6 +38,8 @@
     "test:portfolio-asset-metadata-ui": "node --test scripts/portfolio-asset-metadata-ui.test.mjs",
     "test:portfolio-unit-source-service": "node --test scripts/portfolio-unit-source-service.test.mjs",
     "test:portfolio-unit-source-ui": "node --test scripts/portfolio-unit-source-ui.test.mjs",
+    "test:portfolio-asset-create-service": "node --test scripts/portfolio-asset-create-service.test.mjs",
+    "test:portfolio-asset-create-ui": "node --test scripts/portfolio-asset-create-ui.test.mjs",
     "test:ai-history": "node --test scripts/ai-advisor-history.test.ts",
     "test:ai-advisor": "npm run test:ai-history && node scripts/ai-advisor-markdown.test.mjs",
     "test:wallet-scope": "node scripts/wallet-scope-navigation.test.mjs",
