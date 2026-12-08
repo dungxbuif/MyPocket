@@ -104,7 +104,7 @@ supported APIs; read-only SQL and the real `Chọn hũ xem cộng dồn` report 
 `2027-01` agree on 80,000 VND cumulative spend, 200,000 VND allocation
 (December fixed 150,000 + January 25% of 200,000) and the December/January
 breakdown, and switching to `2026-12` stops the card at 30,000 VND with no
-January amounts. Remove-from-month, manual/AI assignment, same-instance handoff
+January amounts. Remove-from-month, AI assignment, same-instance handoff
 and authenticated deployed-host `/jars` UAT remain open.
 
 Notifications now passes disposable real-API/Chromium acceptance at 375 px:
