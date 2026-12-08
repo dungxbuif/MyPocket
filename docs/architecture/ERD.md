@@ -50,6 +50,38 @@ defaults to `false`. `notifications` stores owner-scoped in-app rows with
 creation time. The inbox is read-only except for idempotent mark-read; worker
 generation and push delivery are separate concerns.
 
+## Web daily reminder and Push subscriptions — migration 000062
+
+`daily_reminder_preferences` has one row per owner (`owner_id` primary key,
+`ON DELETE CASCADE`) with `enabled`, `minute_of_day` constrained to 0..1439 and
+timestamps. The minute is interpreted in the current `user.timezone`; no
+timezone copy is stored, so a profile timezone edit applies to the next send.
+
+`web_push_subscriptions` is owner-scoped (`owner_id` FK `user` `ON DELETE
+CASCADE`) with an opaque `id`, endpoint and endpoint host, P-256 DH/auth key
+material, optional device label/user agent, delivery state (`failure_count`,
+`last_success_at`, `revoked_at`) and timestamps. The partial unique index
+`web_push_subscriptions_active_endpoint_unique` allows at most one active owner
+per endpoint globally, so a Push destination cannot deliver one owner's
+reminder after another owner registers it. Re-subscription refreshes the row;
+registering an endpoint active for another owner transfers the row and clears
+the previous owner's delivery state, disabling that owner when it was their
+last destination. `web_push_subscriptions_owner_active_idx` serves active lists
+and `web_push_subscriptions_owner_endpoint_idx` serves re-subscription
+reactivation. Preference changes, registration/transfer and revocation take a
+shared PostgreSQL transaction advisory lock per owner (both owners for a
+transfer, in sorted order) so an enable cannot race a last revoke. Endpoint and
+key columns are server-only: no API response or log contains them. The endpoint
+check requires `https://`; application validation further restricts hosts to
+documented push services and rejects private/link-local/loopback resolutions.
+
+`daily_reminder_claims` has a composite primary key `(owner_id, local_date)`
+with `owner_id` FK `user` `ON DELETE CASCADE`, the account timezone used for the
+claim and `claimed_at`. Insert-on-conflict returns no row on a retry, giving
+overlapping workers one durable claim per owner-local date. Claims and
+preferences are separate so the due calculation stays pure and testable; the
+worker hookup and actual VAPID sender are the next slice.
+
 ## Field Ownership
 
 - Human owns data ownership and migration approval.
@@ -158,6 +190,7 @@ Nguồn: [UI Quản lý nhóm](../design/system/DESIGN.md#account--quản-lý-nh
 - `wallets.currency` is fixed to `VND` for the current stage.
 - `user.timezone` must be a valid IANA zone. Instants remain UTC `timestamptz`; calendar dates and month keys have no time-of-day or implicit UTC conversion.
 - Jar/month configuration and note repositories are owner-scoped. Jar spend, monthly totals and completion state are derived; they are not stored as counters or immutable close snapshots.
+- Daily reminder preference, browser push subscriptions and per-local-date claims are all owner-scoped. Endpoint/key material is server-only; only subscription metadata and the public VAPID key may leave the server. A claim is unique per owner/local date and is never backfilled for a missed prior day.
 - Xoá thực sau xác nhận đã được owner chốt, kể cả ví có giao dịch. Migration `000003` cascade xoá transaction thuộc ví; không cascade xoá danh mục toàn account từ liên kết ví. Không có unique constraint tên ví. Chi tiết tác động tới ví đối ứng cần thiết kế cùng giao dịch liên kết.
 
 ## Migrations
@@ -166,7 +199,9 @@ Nguồn: [UI Quản lý nhóm](../design/system/DESIGN.md#account--quản-lý-nh
 - Stage v1 uses one forward baseline, `000001_stage_v1`, and reports version 1 clean on a fresh staging database.
 - Rollbacks of `000014`/`000015` refuse to drop user jar/note data. Do not run destructive down migrations against populated environments. `000013` rollback retains account timezone preferences.
 - Adjustment ledger, credit/debt semantics, and recurring execution remain separate designs. Paired internal transfers are implemented through migration `000016`; pair edit/delete and replay idempotency remain follow-up work.
+- Migration `000062` adds owner reminder preferences, standards-based Web Push subscriptions and owner/local-date due claims; it stores no client-readable secrets and does not enable a sender by itself.
 
 ## Linked Decisions
 
+- [ADR-032 — Web Push daily reminder boundary](../decisions/ADR-032-web-push-daily-reminder.md) (accepted 2026-12-08; persistence/API slice implemented, sender/UI deferred).
 - [ADR-008 — Account timezone and calendar dates](../decisions/ADR-008-account-timezone-and-calendar-dates.md) (proposed; implementation evidence recorded, owner decision status remains human-owned).

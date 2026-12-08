@@ -145,6 +145,13 @@ func main() {
 		Notifications: repo.NewNotificationPostgresRepository(database),
 		PushTokens:    usecase.NewPushTokenInteractor(repo.NewPushTokenPostgresRepository(database)),
 	}
+	dailyReminderService := usecase.NewDailyReminderService(repo.NewDailyReminderPostgresRepository(database), userRepo)
+	dailyReminderService.SenderConfigured = strings.TrimSpace(cfg.WebPushVAPIDPublicKey) != "" && strings.TrimSpace(cfg.WebPushVAPIDPrivateKey) != ""
+	// The sender/worker slice is not implemented yet. Keep delivery disabled so
+	// this API cannot report an operational background reminder.
+	dailyReminderService.DeliveryAvailable = false
+	dailyReminderService.VAPIDPublicKey = cfg.WebPushVAPIDPublicKey
+	handlers.DailyReminder = &httpapi.DailyReminderHandler{Service: dailyReminderService}
 	handlers.BankNotificationImport = &httpapi.BankNotificationImportHandler{Imports: repo.NewBankNotificationPostgresRepository(database), Delegations: assistantDelegations, AutomaticEnabled: cfg.BankNotificationAutomaticEnabled}
 	handlers.APIKey = &httpapi.APIKeyHandler{Service: apiKeyService}
 	budgetRepository := repo.NewBudgetPostgresRepository(database)

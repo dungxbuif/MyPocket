@@ -12,6 +12,26 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added the first Web daily reminder backend slice: migration 000062 with
+  owner-scoped preference, standards-based Web Push subscriptions and
+  owner+local-date due claims; authenticated read/update, register/refresh,
+  revoke-one and revoke-all routes; capability-gated enabling; provider
+  allowlist plus DNS/IP and key validation; and pure due/claim semantics. The
+  API reports delivery unavailable until the sender/worker slice lands, so it
+  cannot promise a background reminder yet. OpenAPI, MCP descriptors, API/ERD
+  docs and ADR-032 are reconciled. Focused entity/usecase/http/migration tests
+  and a disposable PostgreSQL repository test pass; sender, service worker,
+  Settings UI, production secrets and real-device UAT remain open.
+- Hardened the Web daily reminder subscription boundary after review: a Push
+  endpoint has at most one active owner globally (partial unique index), and a
+  new owner registering an endpoint still active for another owner transfers
+  the row and disables the previous owner when it was their last destination.
+  Preference enable/disable, registration/transfer and revocation now share a
+  PostgreSQL owner advisory transaction lock (both owners in sorted order for
+  a transfer), so enabling cannot commit after a concurrent last revoke.
+  Two-owner transfer and enable-vs-revoke concurrency tests pass in real
+  PostgreSQL; no sender, UI or delivery behavior is claimed.
+
 - Aligned the root web shell with the native navigation source: the bottom
   navigation is now Tổng quan, Giao dịch, Ngân sách, Tài khoản plus the centered
   Add, and Assistant moved to a `Trợ lý tài chính` Account row. `/assistant` is

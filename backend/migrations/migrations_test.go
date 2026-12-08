@@ -54,16 +54,16 @@ func TestMigrationHistoryIsOrderedAndHasCurrentRolloutFiles(t *testing.T) {
 		}
 	}
 
-	for _, version := range []int{35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61} {
+	for _, version := range []int{35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62} {
 		if _, ok := versions[version]; !ok {
 			t.Fatalf("current release migration %06d is missing", version)
 		}
 	}
-	if got := ordered[len(ordered)-1]; got != 61 {
-		t.Fatalf("latest migration=%06d, want 000061", got)
+	if got := ordered[len(ordered)-1]; got != 62 {
+		t.Fatalf("latest migration=%06d, want 000062", got)
 	}
 
-	for _, version := range []int{36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61} {
+	for _, version := range []int{36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62} {
 		name := fmt.Sprintf("%06d_", version)
 		foundDown := false
 		for _, entry := range entries {
@@ -211,6 +211,42 @@ func TestAssistantDelegationMigrationUsesAuthoritativeOwnerKey(t *testing.T) {
 	} {
 		if strings.Contains(sql, forbidden) {
 			t.Errorf("000054_assistant_delegations.up.sql contains invalid owner contract %q", forbidden)
+		}
+	}
+}
+
+func TestWebDailyReminderMigrationIsOwnerScopedAndSecretSafe(t *testing.T) {
+	up, err := migrationFiles.ReadFile("000062_web_daily_reminder.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	down, err := migrationFiles.ReadFile("000062_web_daily_reminder.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql, downSQL := strings.ToUpper(string(up)), strings.ToUpper(string(down))
+	for _, required := range []string{
+		`OWNER_ID TEXT PRIMARY KEY REFERENCES "USER"(ID) ON DELETE CASCADE`,
+		"CHECK (MINUTE_OF_DAY BETWEEN 0 AND 1439)",
+		`OWNER_ID TEXT NOT NULL REFERENCES "USER"(ID) ON DELETE CASCADE`,
+		"UNIQUE INDEX IF NOT EXISTS WEB_PUSH_SUBSCRIPTIONS_ACTIVE_ENDPOINT_UNIQUE",
+		"ON WEB_PUSH_SUBSCRIPTIONS(ENDPOINT)",
+		"WHERE REVOKED_AT IS NULL",
+		"CHECK (ENDPOINT LIKE 'HTTPS://%'",
+		"PRIMARY KEY (OWNER_ID, LOCAL_DATE)",
+		"WEB_PUSH_SUBSCRIPTIONS_OWNER_ACTIVE_IDX",
+		"WEB_PUSH_SUBSCRIPTIONS_OWNER_ENDPOINT_IDX",
+	} {
+		if !strings.Contains(sql, required) {
+			t.Errorf("000062_web_daily_reminder.up.sql missing owner/secret contract %q", required)
+		}
+	}
+	if strings.Contains(sql, "UNIQUE (OWNER_ID, ENDPOINT)") {
+		t.Error("000062_web_daily_reminder.up.sql must not allow the same active endpoint for two owners")
+	}
+	for _, table := range []string{"DAILY_REMINDER_CLAIMS", "WEB_PUSH_SUBSCRIPTIONS", "DAILY_REMINDER_PREFERENCES"} {
+		if !strings.Contains(downSQL, "DROP TABLE IF EXISTS "+table) {
+			t.Errorf("000062 down migration does not drop %s", table)
 		}
 	}
 }
