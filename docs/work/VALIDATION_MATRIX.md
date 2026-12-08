@@ -70,6 +70,11 @@ Release schema alignment: PASS locally for
 `git diff --check`. `.gitlab-ci.yml` and the two preflight examples now target
 schema 63; image smoke, protected tag CI/ops and deployed-host checks remain
 open. [Design](tickets/WEB-DAILY-REMINDER-MIGRATION63-RELEASE-DETAIL_DESIGN.md).
+Preflight also corrected the stale daily-reminder HTTP test fixture to provide
+an active worker heartbeat: focused handler test and
+`cd backend && go test ./... -count=1 -p 1` pass. On the same main source,
+`npm run check:design`, `npm run test:design`, `npm run typecheck`,
+`npm run test:release-gate` and `npm run build` pass in `app/`.
 
 | Check | Result |
 | --- | --- |

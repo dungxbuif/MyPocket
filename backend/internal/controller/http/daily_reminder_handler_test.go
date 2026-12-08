@@ -103,6 +103,12 @@ func dailyReminderHTTPRouter(service *usecase.DailyReminderService) *gin.Engine 
 	return router
 }
 
+type dailyReminderHTTPActivation struct{}
+
+func (dailyReminderHTTPActivation) DailyReminderWorkerActive(context.Context, time.Time, time.Duration) (bool, error) {
+	return true, nil
+}
+
 func dailyReminderHTTPService(repo *dailyReminderHTTPRepo) *usecase.DailyReminderService {
 	return &usecase.DailyReminderService{
 		Preferences: repo,
@@ -112,6 +118,7 @@ func dailyReminderHTTPService(repo *dailyReminderHTTPRepo) *usecase.DailyReminde
 		}},
 		SenderConfigured:  true,
 		DeliveryAvailable: true,
+		Activation:        dailyReminderHTTPActivation{},
 		VAPIDPublicKey:    "public-key",
 		Now:               func() time.Time { return time.Date(2026, 12, 8, 14, 0, 0, 0, time.UTC) },
 	}

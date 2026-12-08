@@ -34,3 +34,10 @@ app/ops pipeline and public route/health after tag. Reconcile changelog,
 validation matrix, context/backlog and a versioned release note after rollout.
 Approval: covered by the owner's existing full web-port and go-live delegation;
 the new tag must still pass the documented release gates.
+
+Preflight found one stale HTTP test fixture: it configured a sender but no
+worker heartbeat source, then expected the missing-subscription error. The
+production service correctly failed closed with `DAILY_REMINDER_DELIVERY_UNAVAILABLE`.
+The fixture now supplies an active heartbeat, preserving the intended
+missing-subscription assertion. Focused and full backend tests pass; the
+product behavior was not changed by this correction.
