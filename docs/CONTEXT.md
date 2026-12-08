@@ -227,7 +227,13 @@ portfolio-only trade. Public UAT remains open.
 The Months route now binds summary and note state to owner and month, blocks
 late GET/PUT/DELETE readback after an account change, and hides the previous
 scope in the first transition render. Chromium checks pass 10/10 on macOS and
-root Linux at 375 px; deployed-host Months UAT remains open.
+root Linux at 375 px. A disposable Go API/PostgreSQL/Redis/Vite/Chromium run
+passes 1/1 after a RED date-disclosure failure: API-derived December totals,
+categories and jar context, the inclusive `01/12/2026 – 31/12/2026`
+account-timezone range, note PUT/DELETE through the real editor with
+API/SQL/reload readback, dirty month-change cancel/confirm, fresh-document
+owner-B isolation and 375 px/1440 px layout. Authenticated deployed-host Months
+UAT remains open.
 Reports now binds its report, Money Insider, wallets and selected wallet to an
 exact owner/month/wallet scope. Its first owner-switch render shows loading,
 and late requests from the previous owner cannot repaint or refill the picker.

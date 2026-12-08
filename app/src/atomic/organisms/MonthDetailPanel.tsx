@@ -196,14 +196,14 @@ export function MonthDetailPanel({ ownerID, month: routeMonth, masked, refreshKe
       {showError ? <StatusMessage tone="danger">{showError}</StatusMessage> : null}
       {!showLoading && !showError && visibleSummary ? <>
         <SurfaceCard padding="md">
-          <div className="flex items-start justify-between gap-3"><div><Heading as="h2" size="section">{monthLabel(visibleSummary.month)}</Heading><Text size="sm" tone="secondary">{visibleSummary.is_complete ? "Đã hoàn tất" : "Đang diễn ra"} · {visibleSummary.timezone}</Text></div><BaseButton variant="ghost" size="sm" onClick={openJars}>Hũ tháng</BaseButton></div>
+          <div className="flex items-start justify-between gap-3"><div><Heading as="h2" size="section">{monthLabel(visibleSummary.month)}</Heading><Text size="sm" tone="secondary">{visibleSummary.is_complete ? "Đã hoàn tất" : "Đang diễn ra"}</Text></div><BaseButton variant="ghost" size="sm" onClick={openJars}>Hũ tháng</BaseButton></div>
           <div className="mt-4 grid grid-cols-2 gap-3">
             <Metric label="Thu" value={visibleSummary.income} masked={masked} />
             <Metric label="Chi" value={visibleSummary.expense} masked={masked} />
             <Metric label="Chênh lệch" value={visibleSummary.net} masked={masked} />
             <Metric label="Giao dịch" value={visibleSummary.transaction_count} masked={false} />
           </div>
-          <Text size="xs" tone="secondary" className="mt-3">Kỳ báo cáo: {formatBoundary(visibleSummary.start_at, visibleSummary.timezone)} – {formatBoundary(visibleSummary.next_start_at, visibleSummary.timezone)} (đầu kỳ kế tiếp không tính).</Text>
+          <Text size="xs" tone="secondary" className="mt-3">Kỳ báo cáo: {formatLocalRange(visibleSummary.start_at, visibleSummary.next_start_at, visibleSummary.timezone)} (theo múi giờ tài khoản; đầu kỳ kế tiếp không tính).</Text>
         </SurfaceCard>
 
         <SurfaceCard padding="md">
@@ -235,6 +235,13 @@ function Metric({ label, value, masked }: { label: string; value: number; masked
   return <div><Text size="xs" tone="secondary">{label}</Text><Text numeric weight="bold">{masked ? "••••••" : label === "Giao dịch" ? String(value) : formatVND(value)}</Text></div>;
 }
 
-function formatBoundary(value: string, timezone: string): string {
-  return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: timezone }).format(new Date(value));
+function formatLocalDate(value: string | Date, timezone: string): string {
+  return new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: timezone }).format(new Date(value));
+}
+
+// The API range is half-open [start_at, next_start_at). Show the inclusive
+// account-local calendar dates instead of timestamps or the raw IANA ID.
+function formatLocalRange(startAt: string, nextStartAt: string, timezone: string): string {
+  const lastInstant = new Date(new Date(nextStartAt).getTime() - 1);
+  return `${formatLocalDate(startAt, timezone)} – ${formatLocalDate(lastInstant, timezone)}`;
 }

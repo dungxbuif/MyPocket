@@ -1,8 +1,8 @@
 ---
 artifact_type: detail_design
 id: WEB-MONTHS-REAL-API-20261208
-status: in_progress
-owner: ai
+status: verified
+owner: shared
 updated: 2026-12-08
 ---
 
@@ -34,6 +34,23 @@ The expected product adjustment is to format `start_at` and the last local date 
 2. Apply the minimal presentation fix only after red evidence. Run `npm run test:months-real-api` green, then `npm run test:months-owner-switch`, `npm run test:calendar`, `npm run check:design`, `npm run test:design`, `npm run typecheck`, `npm run build`, and `git diff --check`.
 3. Review test honesty, source diff and browser evidence. Reconcile the [Months page](../../design/pages/months/README.md), [month-detail page](../../design/pages/month-detail/README.md), [matrix](WEB-MOBILE-PARITY-20261208-MATRIX.md), [validation matrix](../VALIDATION_MATRIX.md), [backlog](../BACKLOG.md), [context](../../CONTEXT.md), and [changelog](../../releases/CHANGELOG.md). No API, database, auth, architecture, runtime, dependency or standards change is expected; no ADR is planned. If one becomes necessary, stop for review.
 4. Respect Rule 10: after three failures on the same path or five total fix/test cycles, mark this artifact blocked, record attempts and root-cause hypothesis, leave a Draft MR, and request human/design review. Never weaken the date boundary, persistence, owner isolation or request-count assertions to achieve green.
+
+## Verification evidence
+
+RED (trustworthy product failure after the disposable Go API/PostgreSQL/Redis/Vite/Chromium fixture was healthy): `cd app && npm run test:months-real-api` reached the 375 px December page and failed only the inclusive-range assertion: the panel rendered the report range with `00:00`, the raw `Asia/Ho_Chi_Minh` identifier and the exclusive `next_start_at` date instead of `01/12/2026 – 31/12/2026` with `theo múi giờ tài khoản`.
+
+GREEN after the minimal presentation edit in `MonthDetailPanel.tsx`:
+
+- `cd app && npm run test:months-real-api` — PASS 1/1 (5.1 s). Owner A's supported-API wallet/categories/fixed jar/four transactions straddled the `Asia/Ho_Chi_Minh` December boundary; the real page painted API-derived December income 2,000,000 đ, expense 500,000 đ, net 1,500,000 đ, count 2, both category totals and the jar's 50% usage, with `01/12/2026 – 31/12/2026` and `theo múi giờ tài khoản`, no time-of-day, raw IANA ID or `01/01/2027`. The note saved with exactly one PUT, persisted through API/read-only SQL and reload; the dirty month-change confirmation cancelled (route/month/draft kept, no write) and confirmed into January's separate real summary and empty note; the return/discard path issued no write; the note deleted with exactly one DELETE and API/SQL/reload readback. 1440 px passed without overflow. Owner B loaded as a fresh browser document with only B's session saw zero/empty December state, no A note/category/jar/totals, and every browser request used the active owner's Bearer. The whole run had exactly one note PUT and one note DELETE, no browser exception or fatal console error, and no token/password in URLs, console or captured API output.
+- `cd app && npm run test:months-owner-switch` — PASS 10/10.
+- `cd app && npm run test:calendar` — PASS 13/13.
+- `cd app && npm run check:design` — PASS (332 valid doc links).
+- `cd app && npm run test:design` — PASS 7/7 plus base contracts.
+- `cd app && npm run typecheck` — PASS.
+- `cd app && npm run build` — PASS (Vite chunk-size warning only).
+- `git diff --check` — PASS.
+
+The real-API test needs local PostgreSQL/Redis/Go/Chrome and is recorded as a local acceptance gate rather than added to the protected Alpine `test:web`/`test:web:browser` jobs. No API, database, authentication, architecture, runtime or dependency change was made, so no ADR is required. Authenticated deployed-host Months UAT remains open outside this slice.
 
 ## Acceptance boundary
 
