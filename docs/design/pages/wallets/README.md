@@ -122,6 +122,10 @@ disposable real-API acceptance now passes 1/1 for API-created basic/goal/credit
 wallets, distinct detail and scoped-ledger actions, one real edit with SQL
 readback, deep-link reload, two-owner isolation, real 401 and 375 px/desktop
 layout. Full create/activate UI lifecycle and deployed-host UAT remain open.
+The wallet management list now keys and fences state by authenticated owner:
+the first transition frame hides prior-owner rows/actions, late reads cannot
+repaint the new owner and late writes cannot trigger a new-owner refresh.
+Chromium owner-switch acceptance passes 9/9 at 375 px and desktop.
 
 Task 4 verification plan: run the focused Wallets, Categories/Recurring, and
 Jars/Months reference tests; the native base/project guards; and a Release

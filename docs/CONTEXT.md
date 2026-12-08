@@ -37,6 +37,11 @@ acceptance also passes 1/1 for API-created basic/goal/credit wallets,
 distinct detail and scoped-ledger actions, transaction edit with SQL readback,
 deep links, two-owner isolation, real 401 and 375 px/desktop layout.
 Deployed-host wallet UAT remains open.
+The wallet list now binds itself to the authenticated owner and fences first
+render, late reads and late writes. A new Chromium suite caught previous-owner
+data on the transition frame and a late delete refreshing B, then passed 9/9
+after the fix at 375 px and desktop. The suite is in the protected browser CI
+gate; deployed-host verification remains open.
 
 The root React app is being restored for `money.dungxbuif.com` with the mobile
 workflow inventory in [the web parity matrix](work/tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md).

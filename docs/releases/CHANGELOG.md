@@ -12,6 +12,10 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Fenced the wallet list to the authenticated owner across first-frame
+  transition, late reads and a late delete. A Chromium suite captured the
+  prior leak and cross-owner refresh before the fix, then passed 9/9 at 375 px
+  and desktop; the new suite is wired into the protected browser job.
 - Added a separate `Chi tiết` action to each web wallet row and an
   owner-scoped `/account/wallets/$walletId` route for basic, goal and credit
   detail. The main row still opens the scoped ledger. Local browser checks pass

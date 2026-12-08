@@ -40,6 +40,9 @@ link and responsive layout. Disposable real-API/Chromium acceptance now passes
 1/1 for API-created basic/goal/credit wallets, distinct list actions,
 transaction edit and SQL readback, deep links, owner isolation, real 401 and
 375 px/desktop layout. Deployed-host UAT remains open.
+Wallet-list owner handoff is now fenced: Chromium passed 9/9 for first-frame
+privacy, late A reads/delete, B 401 and responsive layout after catching real
+pre-fix failures. Protected-tag and deployed-host checks remain open.
 Bank Imports now passes a disposable real-API/Chromium acceptance run at 375 px:
 shortcut-seeded review, lost committed response and identical-key retry with
 one SQL ledger row, reject with none, mapping mask/delete and two-owner scope.

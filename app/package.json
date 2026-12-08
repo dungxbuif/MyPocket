@@ -60,6 +60,7 @@
     "test:wallet-detail-navigation": "node --test scripts/wallet-detail-navigation.test.mjs",
     "test:wallet-detail-browser": "node --test --test-concurrency=1 scripts/wallet-detail-owner-switch-ui.test.mjs scripts/wallet-detail-route-ui.test.mjs",
     "test:wallet-detail-real-api": "node --test scripts/wallet-detail-real-api.test.mjs",
+    "test:wallet-management-owner-switch": "node --test scripts/wallet-management-owner-switch-ui.test.mjs",
     "test:release-gate": "node --test scripts/pwa-release-gate.test.mjs && npm run test:ai",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview --host 0.0.0.0"

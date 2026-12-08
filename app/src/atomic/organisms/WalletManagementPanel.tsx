@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { WalletSelectionList } from "../molecules/WalletSelectionList";
 import { ArrowLeft, CreditCard, Landmark, PiggyBank, Plus, Trash2, WalletCards } from "lucide-react";
@@ -30,7 +30,7 @@ function deleteWarning(transactionCount: number): string {
   return `Xóa vĩnh viễn ví này?${impact} Thao tác không thể hoàn tác.`;
 }
 
-export function WalletManagementPanel({ onChanged, refreshKey = 0 }: { onChanged: () => void; refreshKey?: number }) {
+export function WalletManagementPanel({ ownerID = "", onChanged, refreshKey = 0 }: { ownerID?: string; onChanged: () => void; refreshKey?: number }) {
   const navigate = useNavigate();
   const [editingList, setEditingList] = useState(false);
   const [selectedID, setSelectedID] = useState<string | null>(null);
@@ -43,56 +43,95 @@ export function WalletManagementPanel({ onChanged, refreshKey = 0 }: { onChanged
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [choosingType, setChoosingType] = useState(false);
+  const [dataOwnerKey, setDataOwnerKey] = useState("");
+  const requestRef = useRef(0);
+  const ownerRef = useRef(ownerID);
 
-  const load = async () => {
+  // Never paint a previous owner's wallets, even for the transition render
+  // before the owner-change effect clears local state.
+  const currentData = dataOwnerKey === ownerID;
+
+  const load = async (request: number, targetOwner: string) => {
+    const isCurrent = () => request === requestRef.current;
     try {
       setLoading(true);
       const [nextWallets, nextTransactions, nextCategories] = await Promise.all([fetchWallets(), fetchTransactions(), fetchCategories()]);
+      if (!isCurrent()) return;
       setWallets(nextWallets);
       setTransactions(nextTransactions);
       setCategories(nextCategories);
       setError("");
     } catch {
-      setError(COPY.error);
+      if (isCurrent()) setError(COPY.error);
     } finally {
-      setLoading(false);
+      if (isCurrent()) {
+        setDataOwnerKey(targetOwner);
+        setLoading(false);
+      }
     }
   };
 
-  useEffect(() => { void load(); }, [refreshKey]);
+  useEffect(() => {
+    const request = ++requestRef.current;
+    const ownerChanged = ownerRef.current !== ownerID;
+    ownerRef.current = ownerID;
+    if (ownerChanged) {
+      setWallets([]);
+      setTransactions([]);
+      setCategories([]);
+      setSelectedID(null);
+      setForm(null);
+      setEditingID(null);
+      setChoosingType(false);
+      setSaving(false);
+      setError("");
+    }
+    void load(request, ownerID);
+    return () => { requestRef.current += 1; };
+  }, [ownerID, refreshKey]);
 
   const save = async () => {
-    if (!form || saving || (!editingID && !canCreateWallet(form))) return;
+    if (!form || saving || !currentData || (!editingID && !canCreateWallet(form))) return;
+    const request = requestRef.current;
+    const isCurrent = () => request === requestRef.current;
     try {
       setSaving(true);
       setError("");
       const input = walletFormToInput(form);
       if (editingID) await updateWallet(editingID, input);
       else await createWallet(input);
+      // A write that finishes after the owner changed must not reload the new
+      // owner or advance the shared refresh callback.
+      if (!isCurrent()) return;
       setForm(null);
       setEditingID(null);
-      await load();
+      await load(request, ownerID);
+      if (!isCurrent()) return;
       onChanged();
     } catch {
-      setError(COPY.error);
+      if (isCurrent()) setError(COPY.error);
     } finally {
-      setSaving(false);
+      if (isCurrent()) setSaving(false);
     }
   };
 
   const remove = async (id: string) => {
     const count = transactions.filter((transaction) => transaction.wallet_id === id).length;
     if (!window.confirm(deleteWarning(count))) return false;
+    const request = requestRef.current;
+    const isCurrent = () => request === requestRef.current;
     try {
       await deleteWallet(id);
-      await load();
+      if (!isCurrent()) return false;
+      await load(request, ownerID);
+      if (!isCurrent()) return false;
       onChanged();
       setForm(null);
       setEditingID(null);
       setSelectedID(current => current === id ? null : current);
       return true;
     } catch {
-      setError(COPY.error);
+      if (isCurrent()) setError(COPY.error);
       return false;
     }
   };
@@ -100,13 +139,13 @@ export function WalletManagementPanel({ onChanged, refreshKey = 0 }: { onChanged
   return (
     <section className="space-y-3">
       <header className="mb-6 grid grid-cols-[1fr_auto_1fr] items-center"><BaseButton variant="chip" size="sm" className="justify-self-start" onClick={() => void navigate({ to: "/account" })}>Đóng</BaseButton><Text as="h1" size="lg" weight="bold">Chọn Ví</Text><BaseButton variant="chip" size="sm" className="justify-self-end" onClick={() => setEditingList(value => !value)}>{editingList ? "Xong" : "Sửa"}</BaseButton></header>
-      {error && (!form || editingID) ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
-      {form && editingID ? <BaseBottomSheet title="Sửa ví" closeLabel="Đóng" onClose={() => { if (!saving) { setForm(null); setEditingID(null); } }}><div className="space-y-3">{error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}<WalletEditorForm state={form} onChange={setForm} onSubmit={() => void save()} onCancel={() => { if (!saving) { setForm(null); setEditingID(null); } }} saving={saving} editing /><BaseButton variant="danger" disabled={saving} onClick={() => void remove(editingID)}><Trash2 size={16} />Xóa ví</BaseButton></div></BaseBottomSheet> : null}
-      {form && !editingID ? <BaseBottomSheet title={choosingType ? "Chọn loại ví" : "Thêm Ví"} closeLabel={choosingType ? "Quay lại" : "Hủy"} presentation="form" closingDisabled={saving} onClose={() => { if (saving) return; if (choosingType) setChoosingType(false); else { setForm(null); setError(""); } }} headerAction={!choosingType ? <BaseButton type="submit" form="wallet-create-form" size="sm" loading={saving} loadingLabel="Đang lưu" disabled={!canCreateWallet(form)}>Lưu</BaseButton> : undefined}>
+      {error && currentData && (!form || editingID) ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
+      {currentData && form && editingID ? <BaseBottomSheet title="Sửa ví" closeLabel="Đóng" onClose={() => { if (!saving) { setForm(null); setEditingID(null); } }}><div className="space-y-3">{error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}<WalletEditorForm state={form} onChange={setForm} onSubmit={() => void save()} onCancel={() => { if (!saving) { setForm(null); setEditingID(null); } }} saving={saving} editing /><BaseButton variant="danger" disabled={saving} onClick={() => void remove(editingID)}><Trash2 size={16} />Xóa ví</BaseButton></div></BaseBottomSheet> : null}
+      {currentData && form && !editingID ? <BaseBottomSheet title={choosingType ? "Chọn loại ví" : "Thêm Ví"} closeLabel={choosingType ? "Quay lại" : "Hủy"} presentation="form" closingDisabled={saving} onClose={() => { if (saving) return; if (choosingType) setChoosingType(false); else { setForm(null); setError(""); } }} headerAction={!choosingType ? <BaseButton type="submit" form="wallet-create-form" size="sm" loading={saving} loadingLabel="Đang lưu" disabled={!canCreateWallet(form)}>Lưu</BaseButton> : undefined}>
         {choosingType ? <WalletTypePicker value={form.type} onSelect={(type) => { setForm({ ...form, type }); setChoosingType(false); }} /> : <div className="space-y-3">{error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}<WalletCreateForm state={form} onChange={setForm} saving={saving} onSelectType={() => setChoosingType(true)} onSubmit={() => void save()} /></div>}
       </BaseBottomSheet> : null}
-      {loading ? <StatusMessage>{COPY.loading}</StatusMessage> : null}
-      {!loading ? <WalletSelectionList wallets={wallets} selectedID={selectedID} editing={editingList} onDetail={(id) => { void navigate({ to: "/account/wallets/$walletId", params: { walletId: id } }); }} onAdd={() => { setEditingID(null); setError(""); setForm(EMPTY_WALLET_FORM); }} onSelect={(id) => { if (editingList && id) { const wallet = wallets.find(item => item.id === id); if (wallet) { setError(""); setEditingID(id); setForm(toForm(wallet)); } } else { setSelectedID(id); void navigate({ to: "/transactions", search: transactionsSearch(id) }); } }} /> : null}
+      {!currentData || loading ? <StatusMessage>{COPY.loading}</StatusMessage> : null}
+      {currentData && !loading ? <WalletSelectionList wallets={wallets} selectedID={selectedID} editing={editingList} onDetail={(id) => { void navigate({ to: "/account/wallets/$walletId", params: { walletId: id } }); }} onAdd={() => { setEditingID(null); setError(""); setForm(EMPTY_WALLET_FORM); }} onSelect={(id) => { if (editingList && id) { const wallet = wallets.find(item => item.id === id); if (wallet) { setError(""); setEditingID(id); setForm(toForm(wallet)); } } else { setSelectedID(id); void navigate({ to: "/transactions", search: transactionsSearch(id) }); } }} /> : null}
     </section>
   );
 }
