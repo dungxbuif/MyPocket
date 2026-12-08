@@ -64,6 +64,13 @@ updated: 2026-12-08
 
 ## Web daily reminder backend slices — 2026-12-08
 
+Release schema alignment: PASS locally for
+`sh scripts/mypocket-promotion-contract.test.sh`,
+`cd backend && go test ./migrations ./cmd/worker -count=1` and
+`git diff --check`. `.gitlab-ci.yml` and the two preflight examples now target
+schema 63; image smoke, protected tag CI/ops and deployed-host checks remain
+open. [Design](tickets/WEB-DAILY-REMINDER-MIGRATION63-RELEASE-DETAIL_DESIGN.md).
+
 | Check | Result |
 | --- | --- |
 | Migration up/down | PASS on an isolated disposable PostgreSQL 15 cluster (port 55433, `max_connections=600`): fresh `go run ./cmd/migrate up` reached version 62; manual `000062_web_daily_reminder.down.sql` removed all three tables (`information_schema` count 0), `go run ./cmd/migrate force 61` plus `up` recreated them (count 3, version 62 clean). `TestMigrationHistoryIsOrderedAndHasCurrentRolloutFiles` and `TestWebDailyReminderMigrationIsOwnerScopedAndSecretSafe` pass, including the partial global active-endpoint unique index. |

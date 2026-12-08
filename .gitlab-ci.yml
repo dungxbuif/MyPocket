@@ -13,7 +13,7 @@ default:
   tags: [ci-build]
 
 variables:
-  MYPOCKET_MIGRATION_VERSION: "61"
+  MYPOCKET_MIGRATION_VERSION: "63"
 
 release:main:
   stage: validate

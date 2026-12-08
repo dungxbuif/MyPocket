@@ -20,6 +20,12 @@ updated: 2026-12-08
 
 ## Root web restoration — active, 2026-12-08
 
+Before the next protected production tag, align the app promotion schema with
+main's migration 63 and run local image smoke at that version. The focused
+[release design](tickets/WEB-DAILY-REMINDER-MIGRATION63-RELEASE-DETAIL_DESIGN.md)
+tracks the change. Browser reminder client Draft MR !17 remains outside main;
+`WEB_PUSH_ENABLED` remains false by default.
+
 Protected `prod-0.0.8` passed app pipeline #167 and ops pipeline #168. Web,
 API and worker are 1/1 on VM100; the Pi5 edge route serves both public hosts
 with the promoted `prod-0.0.8` web (1/1). Root, deep links, assets, API health
