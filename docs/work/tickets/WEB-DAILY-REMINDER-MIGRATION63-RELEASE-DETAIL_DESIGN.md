@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: WEB-DAILY-REMINDER-MIGRATION63-RELEASE
-status: in_progress
+status: verified
 owner: shared
 updated: 2026-12-08
 ---
@@ -41,3 +41,11 @@ production service correctly failed closed with `DAILY_REMINDER_DELIVERY_UNAVAIL
 The fixture now supplies an active heartbeat, preserving the intended
 missing-subscription assertion. Focused and full backend tests pass; the
 product behavior was not changed by this correction.
+
+Protected `prod-0.0.11` completed the schema-63 release after 0.0.9 and
+0.0.10 service rollbacks. App pipeline #173, ops pipeline #174, the verified
+receipt and independent public/VM100 checks pass. Ops MR !14 corrected an
+invalid inherited production setting (`WEB_PUSH_ENABLED=true` without VAPID
+fields) during rollout; API/worker now have the flag false. Authenticated
+deployed-host UAT remains open. See the
+[release note](../../releases/REL-0.0.11-20261208.md).

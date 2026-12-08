@@ -20,15 +20,19 @@ updated: 2026-12-08
 
 ## Root web restoration — active, 2026-12-08
 
-Before the next protected production tag, align the app promotion schema with
-main's migration 63 and run local image smoke at that version. The focused
+Protected `prod-0.0.11` passed app pipeline #173 and ops pipeline #174. The
+verified receipt and VM100 readback show API/worker/web 1/1 at the promoted
+digests, clean schema 63 and Web Push explicitly disabled on API/worker. Public
+canonical root, deep links, assets, health and OpenAPI returned 200. The
 [release design](tickets/WEB-DAILY-REMINDER-MIGRATION63-RELEASE-DETAIL_DESIGN.md)
-tracks the change. Browser reminder client Draft MR !17 remains outside main;
-`WEB_PUSH_ENABLED` remains false by default.
+records the schema gate; [release note](../releases/REL-0.0.11-20261208.md)
+records the rollout. Authenticated deployed-host UAT and remaining parity
+matrix rows are next. Browser reminder client Draft MR !17 remains blocked and
+outside main.
 
 Protected `prod-0.0.8` passed app pipeline #167 and ops pipeline #168. Web,
-API and worker are 1/1 on VM100; the Pi5 edge route serves both public hosts
-with the promoted `prod-0.0.8` web (1/1). Root, deep links, assets, API health
+API and worker were 1/1 on VM100; the Pi5 edge route served the canonical
+`money.dungxbuif.com` host with the promoted web (1/1). Root, deep links, assets, API health
 and OpenAPI returned 200, and public
 unauthenticated mobile/desktop rendering passed. The protected browser gate
 passed 125/125 on retry after one Portfolio settlement flake. Authenticated
