@@ -78,4 +78,6 @@ required, and invalid enabled configuration fails worker startup. The worker
 uses migrations `000062`/`000063`, records
 `daily_reminder_worker_heartbeats` on every pass, and the API advertises
 `delivery_available` only while that heartbeat is fresh. The browser service
-worker and Settings UI remain a separate slice.
+worker and Settings UI remain a separate slice. Each two-minute delivery lease
+processes at most four browser targets, keeping the bounded 20-second provider
+requests within the lease; remaining targets are picked up by a later pass.

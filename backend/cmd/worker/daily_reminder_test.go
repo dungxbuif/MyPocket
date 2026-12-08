@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -153,6 +154,33 @@ func dailyReminderTestTarget(ownerID string, localDate time.Time, subscriptionID
 		SubscriptionID: subscriptionID,
 		State:          entity.DailyReminderTargetPending,
 		AvailableAt:    time.Date(2026, 12, 8, 13, 0, 0, 0, time.UTC),
+	}
+}
+
+func TestDailyReminderPassBoundsTargetsWithinLease(t *testing.T) {
+	now := time.Date(2026, 12, 8, 14, 0, 0, 0, time.UTC)
+	date := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	owner := "owner-many"
+	targets := make([]entity.DailyReminderDeliveryTarget, dailyReminderTargetsPerLease+2)
+	subscriptions := make(map[string]entity.WebPushSubscription)
+	for i := range targets {
+		id := "sub-" + strconv.Itoa(i)
+		targets[i] = dailyReminderTestTarget(owner, date, id)
+		subscriptions[owner+"|"+id] = entity.WebPushSubscription{ID: id, OwnerID: owner, Endpoint: "https://fcm.googleapis.com/fcm/send/" + id}
+	}
+	repo := &dailyReminderRepoFake{
+		preferences:   map[string]*entity.DailyReminderPreference{owner: {OwnerID: owner, Enabled: true, MinuteOfDay: 21 * 60}},
+		jobs:          []repository.DailyReminderDeliveryJob{dailyReminderTestJob(owner, date)},
+		targets:       map[string][]entity.DailyReminderDeliveryTarget{dailyReminderTargetKey(owner, date): targets},
+		subscriptions: subscriptions,
+	}
+	transport := &dailyReminderTransportFake{response: push.WebPushResponse{StatusCode: 201}}
+	result, err := runDailyReminderPass(context.Background(), repo, transport, dailyReminderEndpointsFake{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Sent != dailyReminderTargetsPerLease || transport.calls != dailyReminderTargetsPerLease || len(repo.finished) != 1 || len(repo.finished[0].Outcomes) != dailyReminderTargetsPerLease {
+		t.Fatalf("lease target cap not enforced: result=%+v calls=%d finishes=%+v", result, transport.calls, repo.finished)
 	}
 }
 

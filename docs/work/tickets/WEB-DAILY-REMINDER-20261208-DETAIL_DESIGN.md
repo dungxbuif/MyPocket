@@ -177,13 +177,22 @@ and local date, sends through `webpush-go` v1.4.0 with VAPID, retries transient
 failures with a bounded attempt count inside the account-local day, revokes
 404/410 targets and settles the delivery state under a lease fence. A prior
 local day is never backfilled, and a retry skips a browser that already
-accepted the reminder. The sender re-validates the endpoint at send time and
+accepted the reminder. Each two-minute lease sends at most four targets so
+the bounded provider requests finish before another worker can reclaim it;
+additional targets remain queued. The sender re-validates the endpoint at send time and
 connects only to a verified public address with redirects and proxy use
 disabled; VAPID private material is never logged or returned. `WEB_PUSH_ENABLED`
 defaults to false. The API advertises `delivery_available` only when the VAPID
 configuration validates and the worker heartbeat is fresh, and enabling also
-requires an active subscription. Evidence is recorded in
+requires an active subscription. A missing heartbeat source fails closed.
+Evidence is recorded in
 [VALIDATION_MATRIX](../VALIDATION_MATRIX.md).
+
+Web Push has no remote idempotency receipt. If a provider accepts a message and
+the worker crashes before persisting the success, a later lease may send that
+browser a second generic reminder. The durable queue prevents duplicate sends
+from ordinary overlapping workers and retries after a recorded success; this
+crash window remains a known delivery limitation and needs device UAT.
 
 Deferred and still open: browser service worker, Settings UI, production VAPID
 secret provisioning, real Push-service/browser/device UAT, and any in-app inbox

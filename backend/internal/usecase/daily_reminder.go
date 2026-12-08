@@ -257,7 +257,7 @@ func (s *DailyReminderService) capability(ctx context.Context) (bool, bool) {
 		return senderConfigured, false
 	}
 	if s.Activation == nil {
-		return true, true
+		return true, false
 	}
 	active, err := s.Activation.DailyReminderWorkerActive(ctx, s.now(), dailyReminderActivationMaxAge)
 	if err != nil {

@@ -23,6 +23,9 @@ const (
 	// carry their own next availability, so a retry never re-sends a browser
 	// that already accepted the reminder.
 	dailyReminderRetryBase = time.Minute
+	// A provider request is bounded by the sender's 20 second timeout. Four
+	// targets fit within the two minute lease even with validation and DB work.
+	dailyReminderTargetsPerLease = 4
 )
 
 // The lock-screen payload is deliberately generic: title and body match the
@@ -154,6 +157,9 @@ func processDailyReminderDeliveryResult(ctx context.Context, queue repository.Da
 	}
 	outcomes := make([]repository.DailyReminderTargetOutcome, 0, len(targets))
 	for _, target := range targets {
+		if len(outcomes) >= dailyReminderTargetsPerLease {
+			break
+		}
 		if target.State != entity.DailyReminderTargetPending && target.State != entity.DailyReminderTargetRetry {
 			continue
 		}

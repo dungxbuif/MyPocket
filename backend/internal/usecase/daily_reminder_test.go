@@ -122,6 +122,7 @@ func newDailyReminderTestService(repo *dailyReminderRepoStub) *DailyReminderServ
 		Endpoints:         WebPushEndpointValidator{Resolve: func(context.Context, string) ([]net.IP, error) { return []net.IP{net.ParseIP("142.250.72.14")}, nil }},
 		SenderConfigured:  true,
 		DeliveryAvailable: true,
+		Activation:        dailyReminderActivationStub{active: true},
 		VAPIDPublicKey:    "public-key",
 		Now:               func() time.Time { return time.Date(2026, 12, 8, 14, 0, 0, 0, time.UTC) },
 	}
@@ -195,8 +196,9 @@ func TestDailyReminderDeliveryFailsClosedWithoutFreshWorkerActivation(t *testing
 	enabled, minute := true, 1260
 	for _, tc := range []struct {
 		name       string
-		activation dailyReminderActivationStub
+		activation DailyReminderWorkerActivation
 	}{
+		{"heartbeat source absent", nil},
 		{"heartbeat absent", dailyReminderActivationStub{}},
 		{"heartbeat check errors", dailyReminderActivationStub{err: errors.New("database unavailable")}},
 	} {
