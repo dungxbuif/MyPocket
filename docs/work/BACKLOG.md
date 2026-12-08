@@ -40,7 +40,18 @@ protected release and public route cutover are complete.
 Notifications now passes disposable real-API/Chromium acceptance at 375 px:
 two-owner list and mark-read isolation, persisted read state, account-timezone
 dates and real 404 rollback. Goal preference delivery and deployed-host UAT
-remain open. The web wallet detail action and `/account/wallets/$walletId`
+remain open.
+
+Account API keys now pass a disposable real-API/Chromium
+acceptance at 375 px/desktop: one create POST, a masked one-time secret absent
+from the DOM until reveal, exact reveal/copy, SQL digest readback, secret-free
+metadata, leave/return erasure, explicit revoke with persisted `revoked_at` and
+real 401, API-created expiry label plus backdated 401, owner-B no-read/
+no-revoke with Bearer isolation, deep-link refresh and no storage secret. A
+committed create whose browser response was dropped is not retried. UI expiry
+creation is not claimed; authenticated deployed-host UAT remains open.
+
+The web wallet detail action and `/account/wallets/$walletId`
 route are now implemented locally with 13/13 fixture navigation/Chromium
 checks for basic, goal and credit wallets, edit refresh, owner isolation, deep
 link and responsive layout. Disposable real-API/Chromium acceptance now passes
