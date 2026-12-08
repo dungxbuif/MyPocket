@@ -90,8 +90,13 @@ owner-A delete previously reloaded A's statement with B's token; the wallet
 panel now discards save/delete completions after unmount. Disposable real Go
 API/PostgreSQL/Redis/Chromium acceptance passes 1/1 for entry/refund/payment
 and delete, exact-key receipt replay, a real 409 draft, paired-leg SQL readback
-and no ordinary transaction write. Browser lost-response retry and deployed-host
-Credit UAT remain open.
+and no ordinary transaction write. A companion disposable acceptance passes
+1/1 for both an entry and a paired payment lost-response retry: each real HTTP
+201 commits, CDP drops only the browser response, and the unchanged UI retries
+with the identical frozen key/body and replay receipt, leaving one entry
+row/receipt and one payment receipt with two legs, true API/SQL balances, no
+ordinary transaction write, and no owner-B reads or owner-A paint after a
+browser handoff. Deployed-host Credit UAT remains open.
 Sổ nợ now binds the two-request direct repayment to one owner token and hides
 A's data on the first B render. Chromium owner-switch checks pass 4/4 at 375 px
 on macOS and root Linux, including late repayment/archive completion without

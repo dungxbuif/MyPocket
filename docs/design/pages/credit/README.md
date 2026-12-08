@@ -183,6 +183,19 @@ Slice: [WEB-MOBILE-PARITY Task 3](../../../superpowers/plans/2026-12-08-mypocket
   retains the entry draft, and confirms Credit UI issues no ordinary
   transaction write. This local test needs PostgreSQL, Redis, Go and Chrome;
   it is a manual release check, outside the protected browser CI job.
-- Open gaps: a browser lost-response retry using the same credit intent,
-  deployed-host mobile/desktop UAT and account-switch acceptance on the
-  deployed host.
+- `npm run test:credit-lost-response-real-api` passes 1/1 against the same
+  disposable stack. For a purchase and for a paired card payment, CDP drops
+  only the browser response after the Go API has committed a real HTTP 201.
+  The UI shows the ambiguous retry notice with the draft intact, then the
+  unchanged draft is retried through the real sheet with the identical frozen
+  `Idempotency-Key` and payload bytes and a replay receipt
+  (`meta.mutation.replayed=true`). Read-only SQL confirms one entry receipt and
+  row, one payment receipt and exactly two legs sharing one transfer id, report
+  exclusion, and true statement/API/SQL balances. The Credit UI still uses no
+  ordinary transaction write. Owner B receives a 404 statement, an empty ledger
+  and no SQL rows, and a browser handoff to B paints no owner-A value. This is
+  a manual release check outside the protected browser CI job. The strict gate
+  passed against the existing panel, so no app logic changed.
+- Open gaps: deployed-host mobile/desktop UAT and account-switch acceptance on
+  the deployed host. Browser lost-response retry is now proven locally for both
+  entry and paired payment.

@@ -52,8 +52,13 @@ shared_fields: [status]
   readback (1/1). Deployed-host UAT remains open.
 - Added disposable real-API Chromium Credit acceptance for entry, refund,
   paired payment, exact-key receipt replay, real UI 409 and deletion with SQL
-  balance/readback checks (1/1). Browser lost-response retry and deployed-host
-  UAT remain open.
+  balance/readback checks (1/1). A second companion acceptance now proves both
+  an entry and a paired payment whose real HTTP 201 response is dropped after
+  the Go API commits, retried through the real UI with the identical frozen
+  key/body: one entry row, one receipt, one source leg plus one payment leg,
+  true statement/wallet balances, zero ordinary transaction writes, and no
+  owner-B reads or owner-A paint after a browser handoff. Deployed-host Credit
+  UAT remains open.
 - Hid prior-owner Notifications rows/actions in the first account-switch frame
   and fenced late list/mark-read completions. A 375 px Chromium suite passes
   5/5 after 4 cases failed against the previous panel. Real-API and

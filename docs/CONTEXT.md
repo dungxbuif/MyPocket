@@ -120,7 +120,13 @@ and desktop checks pass 5/5, including first-frame privacy, late reads, B 401
 and mutation completion. Disposable Go API/PostgreSQL/Redis/Chromium
 acceptance passes 1/1 at 375 px for entry/refund/payment/delete, exact-key
 receipt replay, a real 409 preserving draft, paired payment SQL readback and
-zero ordinary transaction writes. Deployed-host Credit UAT remains open.
+zero ordinary transaction writes. A companion disposable acceptance now also
+proves browser lost-response retry for both an entry and a paired payment: the
+real HTTP 201 commits, CDP drops only the browser response, and the unchanged
+sheet retries with the identical frozen key/body and replay receipt, leaving
+one entry row/receipt and one payment receipt with two shared-transfer legs,
+true API/SQL balances, no ordinary transaction write, and no owner-B reads or
+owner-A paint after a browser handoff. Deployed-host Credit UAT remains open.
 The ops web identity is enrolled
 on `homelab-ops/main`; live web remains 0/0 and public `/` still returns 404.
 The recurring web panel now binds its state and asynchronous callbacks to the
