@@ -19,8 +19,169 @@ shared_fields:
   - active_phase
   - active_ticket
   - active_bug
-updated: 2026-11-27
+updated: 2026-12-08
 ---
+
+## Root web restoration — in review, 2026-12-08
+
+Notifications now has a disposable Go API/PostgreSQL/Redis/Chromium acceptance
+run (1/1) at 375 px. It proves real list/mark-read, persisted state, a real
+404 rollback, timezone dates and two-owner isolation. The goal-wallet
+notification preference was inspected only; delivery and deployed-host UAT
+remain open. The web wallet list now has a separate detail action and an
+owner-scoped `/account/wallets/$walletId` route for basic/goal/credit wallets;
+the main row still opens the scoped ledger. Fixture Chromium and navigation
+checks pass 13/13 at 375 px and desktop, including deep link, owner change,
+401 and edit refresh. Disposable real Go API/PostgreSQL/Redis/Chromium
+acceptance also passes 1/1 for API-created basic/goal/credit wallets,
+distinct detail and scoped-ledger actions, transaction edit with SQL readback,
+deep links, two-owner isolation, real 401 and 375 px/desktop layout.
+Deployed-host wallet UAT remains open.
+The wallet list now binds itself to the authenticated owner and fences first
+render, late reads and late writes. A new Chromium suite caught previous-owner
+data on the transition frame and a late delete refreshing B, then passed 9/9
+after the fix at 375 px and desktop. The suite is in the protected browser CI
+gate; deployed-host verification remains open.
+
+The root React app is being restored for `money.dungxbuif.com` with the mobile
+workflow inventory in [the web parity matrix](work/tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md).
+The local web image serves root, a deep link and static assets when the
+disposable Docker network provides the production `mypocket-api` DNS alias.
+The clean web dependency lockfile now passes a high-severity npm audit, and
+the tag-only `test:web` job enforces that gate. A separate protected-tag
+`test:web:browser` job runs fifteen owner/recurring/Portfolio/Months/Reports,
+Credit, Obligations, Bank Import and Notifications Chromium suites before the
+web image can build. The matrix passes 104/104 on root Linux, followed by a
+passing app build. The original
+four passed 23/23 in root Linux Docker and macOS, correction and asset metadata
+passed 8/8 each, and unit/source
+passed 6/6 in both, and catalog-first creation passed 11/11 in both.
+Portfolio correction adds 8/8 Chromium editor tests in both environments and
+a separate disposable Go API/PostgreSQL/Redis/Chromium proof (1/1) for read-only
+preview, replace/void receipt replay and no wallet ledger side effect. Public
+Portfolio UAT remains open.
+Portfolio asset rename/delete now pass 6/6 service contracts and 8/8 Chromium
+checks at 375 px on macOS and root Linux. Real-API metadata and public UAT
+remain open.
+Portfolio unit/source editing now reads the backend catalog and chains two
+version-fenced PATCH calls, reloading actual state after either failure. Service
+contracts pass 7/7 and Chromium UI passes 6/6 at 375 px on macOS and root
+Linux. Real-API and public UAT remain open.
+Portfolio asset creation now requires a catalog unit, enforces backend UTF-8
+limits and reuses one body/key after an ambiguous response. Service contracts
+pass 5/5 and Chromium UI passes 11/11 at 375 px on macOS and root Linux.
+Disposable Go API/PostgreSQL/Redis/Chromium acceptance passes 1/1 for a real
+catalog create, exact-key receipt replay, one owner asset and a duplicate 409
+that keeps the draft. Public UAT remains open.
+Portfolio trade creation now offers optional wallet settlement with an eligible
+VND wallet, direction-appropriate principal category, optional fee category and
+separate report flags. The trade body and caller-owned idempotency key are
+frozen across ambiguous retries; owner changes discard pending state. Service
+contracts pass 7/7 and Chromium UI passes 13/13 at 375 px on macOS and root
+Linux Docker, including a held-POST form lock. Disposable real Go API,
+PostgreSQL, Redis and Chromium acceptance passes 1/1 for a buy after a lost
+response, exact-key receipt replay, a sell and no ledger side effect for a
+portfolio-only trade. Public UAT remains open.
+The Months route now binds summary and note state to owner and month, blocks
+late GET/PUT/DELETE readback after an account change, and hides the previous
+scope in the first transition render. Chromium checks pass 10/10 on macOS and
+root Linux at 375 px; deployed-host Months UAT remains open.
+Reports now binds its report, Money Insider, wallets and selected wallet to an
+exact owner/month/wallet scope. Its first owner-switch render shows loading,
+and late requests from the previous owner cannot repaint or refill the picker.
+Chromium passes 7/7 on macOS and root Linux at 375 px and desktop widths;
+deployed-host Reports UAT remains open.
+The Sổ nợ direct-repayment sequence now captures one owner token for both the
+transaction create and obligation link. Its panel hides A's rows on the first
+B render and discards late A mutation callbacks. Focused Chromium owner-switch
+checks pass 4/4 at 375 px on macOS and root Linux. A disposable Go
+API/PostgreSQL/Redis/Chromium run passes 1/1 for create/edit, real version
+409, direct repayment with one SQL transaction/link, unlink/relink without
+duplication, client-side link failure with link-only retry, archive and
+deep-link refresh. Server-side link failure, browser lost-response create
+retry and deployed-host acceptance remain open.
+The Credit wallet panel now ignores a save or delete that completes after its
+owner component unmounts. A Chromium owner-switch test first reproduced a late
+owner-A delete that read A's statement with B's token; after the fix, 375 px
+and desktop checks pass 5/5, including first-frame privacy, late reads, B 401
+and mutation completion. Disposable Go API/PostgreSQL/Redis/Chromium
+acceptance passes 1/1 at 375 px for entry/refund/payment/delete, exact-key
+receipt replay, a real 409 preserving draft, paired payment SQL readback and
+zero ordinary transaction writes. Deployed-host Credit UAT remains open.
+The ops web identity is enrolled
+on `homelab-ops/main`; live web remains 0/0 and public `/` still returns 404.
+The recurring web panel now binds its state and asynchronous callbacks to the
+authenticated owner. Local Chromium passes keyed and prop-only A/B switches,
+logout during a deferred response, and due execution refreshing back to an
+enabled action. The recurring editor now matches native positive-integer parsing
+and keeps each existing schedule's in-memory draft across Hủy/reopen; Chromium
+proves both. A separate disposable real API and Chromium run now proves the
+create/edit/pause/resume/run-due/delete lifecycle, including exactly one ledger
+transaction after two run-due actions. Deployed-host recurring UAT remains open.
+Obligations, credit ledger, notifications, bank imports, account API keys,
+Settings CSV, Months navigation and transaction search are implemented in an
+isolated worktree and have focused tests plus bounded disposable-browser checks.
+Bank Imports additionally passes disposable real Go API/PostgreSQL/Redis and
+375 px Chromium acceptance (1/1): shortcut-seeded pending imports, committed
+approval response loss and identical-key retry with one SQL ledger row, reject
+with none, mapping mask/delete, reload and two-owner isolation. Desktop route
+layout and terminal actions pass at 1440 px; deployed-host acceptance remains
+open.
+The search URL defect found by browser QA was fixed and retested. Owner-scoped
+assistant storage is implemented. A durable owner-scoped Quick Add read cache
+and offline coordinator now feed the web form. Local Chromium proves queued
+status, one keyed replay after a lost response, and UUID reuse after closing
+and reopening the same pending draft. Page-level wake/logout recovery and a
+persistent queue card now pass focused local Chromium tests. The real root page
+also passes local Chromium A/B owner, logout, restart and 30-second retry UAT.
+Local real-Go-API/PostgreSQL readback now also proves one keyed ledger write
+and no duplicate on replay. Public-host acceptance and broader financial
+offline parity remain open per
+[the offline audit](work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md).
+Browser UAT also found and fixed missing Bearer headers in the Money Insider and
+Portfolio clients; both render against the disposable fixture after correction.
+Portfolio now keys its panel by authenticated owner and rejects stale loads and
+write callbacks. Chromium owner-switch acceptance passes 7/7, including a late
+owner-A response and B's 401. Per-asset trade history displays buy/sell,
+quantity, VND price, fee and account-timezone date; Chromium history acceptance
+passes 5/5, including post-create readback and an A/B write-lock race. Trade
+correction and deployed-host UAT remain open.
+The typed web correction client now supports owner-authenticated preview and
+commit with caller-supplied idempotency keys. The browser editor now offers
+replace/void, before/after review and frozen retry identity; Chromium passes
+8/8 including timezone, ambiguous response, 409 and owner switch. Disposable
+real API correction proof and deployed-host UAT remain open.
+Ordinary web transaction and transfer creates now keep a stable request key
+while an open draft is unchanged. A network failure preserves the form and shows
+an uncertain-write warning; local Chromium offline-then-online retry produced
+one transaction. This is online retry protection, not a durable offline outbox.
+Owner-switch QA then found an API refresh race: an old request could read or
+overwrite a newer account's session. The shared web API client now binds
+refresh and retry to the request's starting session; six deterministic race
+cases pass. The fix is local and unreleased.
+The first offline-runtime foundation now has a strict owner-bound
+`/sync/capabilities` client and browser wake triggers. It fetches fresh before
+each proposed drain and fails closed on unsupported contracts, network errors
+or a session change, including while the response body is being read. This
+module now feeds the sender, but the web still has no user-facing offline
+financial write capability. See the [runtime design](work/tickets/WEB-OFFLINE-RUNTIME-20261208-DETAIL_DESIGN.md).
+The create receipt validator also checks keyed transaction/transfer responses
+against a frozen owner, body and row shape. It is used by the sender; its
+local contract suite passes.
+The browser IndexedDB storage primitive now keeps owner/API-origin-scoped
+transaction and transfer intents, with a stable key/body, FIFO lease and
+blocked-auth state. A disposable real-Chrome run passes 60 checks including
+reopen, two-adapter claim, lease recovery and storage failure. The sender uses
+the store, but no app form calls the sender; this is not offline Save availability.
+The foreground sender now composes the outbox, fresh capability gate and raw
+receipt validator. Local fake-server tests cover commit-then-lost-response,
+owner switching, capability rollback, error taxonomy and overlapping drains.
+It is not connected to the forms, login lifecycle or visible status yet.
+This web-port checkpoint is committed locally on `codex/mypocket-web-port` at
+`023f2fa0` and pushed to `homelab/mypocket` as
+`codex/mypocket-web-port`; it is not merged or deployed. The public root currently
+returns 404; the API route remains live. The release path must use the single
+protected source tag and the ops promotion pipeline.
 
 ## Money Lover parity — 2026-12-02
 

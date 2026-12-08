@@ -1,0 +1,548 @@
+/**
+ * Durable browser outbox for keyed `transaction.create` / `transfer.create`.
+ *
+ * One adapter is bound to a single `(owner, normalized API origin)` scope. Rows
+ * live in IndexedDB (never CacheStorage, never memory-only) so an offline Save
+ * survives a tab restart. The store performs no HTTP, auth, capability check or
+ * UI work: a caller claims the oldest eligible intent under a bounded lease,
+ * sends the frozen body with the frozen key, then settles with the lease token.
+ *
+ * Contract: docs/work/tickets/WEB-OFFLINE-RUNTIME-20261208-DETAIL_DESIGN.md.
+ * Native reference: OutboxStore.swift / OutboxModels.swift (states, frozen
+ * `auto_link_travel: false`, FIFO lease, CAS settle, blockedAuth logout hold,
+ * expired-lease replay with the same key/body).
+ *
+ * Browser difference: rows are protected only by the browser/OS profile; there
+ * is no Keychain-equivalent at-rest encryption.
+ */
+import { resolveStorageOrigin } from "./ownerScopedStorage";
+
+export const OFFLINE_OUTBOX_OPERATIONS = ["transaction.create", "transfer.create"] as const;
+
+export type OfflineOutboxOperation = (typeof OFFLINE_OUTBOX_OPERATIONS)[number];
+
+export type OfflineOutboxState =
+  | "pending"
+  | "sending"
+  | "applied"
+  | "retryWait"
+  | "conflict"
+  | "rejected"
+  | "blockedAuth"
+  | "cancelled";
+
+export type OfflineOutboxFailureCode =
+  | "storage_unavailable"
+  | "invalid_payload"
+  | "invalid_account"
+  | "intent_conflict"
+  | "invalid_state"
+  | "lease_lost"
+  | "corrupt_store";
+
+export class OfflineOutboxError extends Error {
+  readonly code: OfflineOutboxFailureCode;
+
+  constructor(code: OfflineOutboxFailureCode, message: string = code) {
+    super(message);
+    this.name = "OfflineOutboxError";
+    this.code = code;
+  }
+}
+
+export type OfflineOutboxBody = Readonly<Record<string, unknown>>;
+
+export type OfflineOutboxRow = Readonly<{
+  schemaVersion: 1;
+  rowId: string;
+  ownerId: string;
+  origin: string;
+  operation: OfflineOutboxOperation;
+  idempotencyKey: string;
+  body: OfflineOutboxBody;
+  createdAt: number;
+  sequence: number;
+  state: OfflineOutboxState;
+  attemptCount: number;
+  nextAttemptAt: number | null;
+  leaseId: string | null;
+  leaseExpiresAt: number | null;
+  lastErrorCode: string | null;
+  updatedAt: number;
+}>;
+
+export type OfflineOutboxIntent = {
+  operation: OfflineOutboxOperation;
+  /** UUID. Normalized to lowercase and frozen with the body. */
+  idempotencyKey: string;
+  body: Record<string, unknown>;
+};
+
+export type OfflineOutboxOutcome =
+  | { type: "applied"; resourceIds: readonly string[] }
+  | { type: "retry"; at: number; errorCode: string }
+  | { type: "conflict"; errorCode: string }
+  | { type: "rejected"; errorCode: string };
+
+export type OfflineOutboxClaim = Readonly<{
+  row: OfflineOutboxRow;
+  leaseId: string;
+  leaseExpiresAt: number;
+}>;
+
+export type OfflineOutboxOptions = {
+  ownerId: string;
+  /** Explicit origin for tests/future servers; defaults to the API base URL. */
+  origin?: string;
+  /** Bounded in milliseconds. Defaults to one minute. */
+  leaseDurationMs?: number;
+};
+
+export type OfflineOutbox = {
+  enqueue: (intent: OfflineOutboxIntent, now?: number) => Promise<OfflineOutboxRow>;
+  list: () => Promise<OfflineOutboxRow[]>;
+  /** Atomically claims the oldest non-terminal row, or returns null. */
+  claimNext: (now?: number) => Promise<OfflineOutboxClaim | null>;
+  /** Compare-and-swap on the lease token. A stale token throws `lease_lost`. */
+  settle: (input: { rowId: string; leaseId: string; outcome: OfflineOutboxOutcome }) => Promise<OfflineOutboxRow>;
+  /** Logout: hold pending/sending/retry rows for this owner. */
+  blockForAuth: (now?: number) => Promise<void>;
+  /** Same-owner login: release this owner's held rows. */
+  resumeAuth: (now?: number) => Promise<void>;
+  close: () => Promise<void>;
+};
+
+const DB_NAME = "mypocket.offline.outbox";
+const DB_VERSION = 1;
+const INTENTS = "intents";
+const META = "meta";
+const DEFAULT_LEASE_MS = 60_000;
+const MAX_LEASE_MS = 15 * 60_000;
+const WAITING_STATES: ReadonlySet<OfflineOutboxState> = new Set(["pending", "sending", "retryWait", "blockedAuth"]);
+
+// Strict RFC 3339 instant; offsets are accepted so the frozen form may keep
+// the owner's timezone. Date-only/lenient dates and rolled-over dates fail.
+const INSTANT_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(?:Z|([+-])(\d{2}):(\d{2}))$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ERROR_CODE_PATTERN = /^[A-Za-z0-9_]{1,128}$/;
+
+function invalid(message: string): never {
+  throw new OfflineOutboxError("invalid_payload", message);
+}
+
+function identifier(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "" && value === value.trim() && !value.includes("\u0000");
+}
+
+function accountIdentifier(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "" && value === value.trim() && !value.includes("\u0000");
+}
+
+function instant(value: unknown): number | null {
+  if (typeof value !== "string") return null;
+  const match = INSTANT_PATTERN.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const fraction = match[7];
+  const sign = match[8];
+  const offsetHour = match[9] ? Number(match[9]) : 0;
+  const offsetMinute = match[10] ? Number(match[10]) : 0;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  if (hour > 23 || minute > 59 || second > 59) return null;
+  if (offsetHour > 23 || offsetMinute > 59) return null;
+  const millis = fraction ? Math.floor(Number(`0.${fraction}`) * 1000) : 0;
+  const value_ = new Date(0);
+  value_.setUTCFullYear(year, month - 1, day);
+  value_.setUTCHours(hour, minute, second, millis);
+  if (
+    value_.getUTCFullYear() !== year ||
+    value_.getUTCMonth() !== month - 1 ||
+    value_.getUTCDate() !== day ||
+    value_.getUTCHours() !== hour ||
+    value_.getUTCMinutes() !== minute ||
+    value_.getUTCSeconds() !== second
+  ) {
+    return null;
+  }
+  const offsetMillis = (sign === "-" ? -1 : 1) * (offsetHour * 60 + offsetMinute) * 60_000;
+  return value_.getTime() - offsetMillis;
+}
+
+/** Deep JSON clone that rejects anything IndexedDB/JSON would silently lose. */
+function cloneJSON(value: unknown): unknown {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) invalid("non-finite number");
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(cloneJSON);
+  if (typeof value === "object") {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) invalid("non-plain object");
+    const copy: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      Object.defineProperty(copy, key, {
+        value: cloneJSON((value as Record<string, unknown>)[key]),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    return copy;
+  }
+  return invalid("unsupported value");
+}
+
+function freezeDeep<T>(value: T): T {
+  if (value && typeof value === "object") {
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      freezeDeep((value as Record<string, unknown>)[key]);
+    }
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/** Content identity: sorted keys and `occurred_at` compared as an instant. */
+function contentKey(body: Record<string, unknown>): string {
+  return JSON.stringify(canonical(body));
+}
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object") {
+    const sorted: Record<string, unknown> = Object.create(null);
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      const item = (value as Record<string, unknown>)[key];
+      const milliseconds = key === "occurred_at" && typeof item === "string" ? instant(item) : null;
+      sorted[key] = milliseconds === null ? canonical(item) : milliseconds;
+    }
+    return sorted;
+  }
+  return value;
+}
+
+type PreparedIntent = { identity: string[]; contentKey: string; row: OfflineOutboxRow };
+
+function prepareIntent(intent: OfflineOutboxIntent, now: number, ownerId: string, origin: string): PreparedIntent {
+  if (!intent || typeof intent !== "object") invalid("intent must be an object");
+  if (!(OFFLINE_OUTBOX_OPERATIONS as readonly string[]).includes(intent.operation)) invalid("unsupported operation");
+  if (typeof intent.idempotencyKey !== "string" || !UUID_PATTERN.test(intent.idempotencyKey)) invalid("key must be a UUID");
+  if (!Number.isSafeInteger(now) || now < 0) invalid("invalid clock");
+  if (!intent.body || typeof intent.body !== "object" || Array.isArray(intent.body)) invalid("body must be an object");
+
+  const body = cloneJSON(intent.body) as Record<string, unknown>;
+  const amount = body.amount;
+  if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount <= 0) invalid("amount must be a positive integer");
+  if (instant(body.occurred_at) === null) invalid("occurred_at must be an RFC 3339 instant");
+
+  if (intent.operation === "transaction.create") {
+    if (!identifier(body.wallet_id)) invalid("wallet_id");
+    if (!identifier(body.category_id)) invalid("category_id");
+    if (body.type !== "income" && body.type !== "expense") invalid("type");
+    if (body.jar_id !== undefined && body.jar_id !== null && !identifier(body.jar_id)) invalid("jar_id");
+    if (!Object.prototype.hasOwnProperty.call(body, "travel_event_id")) invalid("travel_event_id must be explicit");
+    if (body.travel_event_id !== null && !identifier(body.travel_event_id)) invalid("travel_event_id");
+    if (typeof body.included_in_reports !== "boolean") invalid("included_in_reports");
+    // Ordinary transactions never re-run server travel defaults on replay.
+    body.auto_link_travel = false;
+  } else {
+    if (!identifier(body.source_wallet_id) || !identifier(body.destination_wallet_id)) invalid("wallet ids");
+    if (body.source_wallet_id === body.destination_wallet_id) invalid("transfer wallets must differ");
+  }
+
+  const key = intent.idempotencyKey.toLowerCase();
+  const row: OfflineOutboxRow = {
+    schemaVersion: 1,
+    rowId: crypto.randomUUID(),
+    ownerId,
+    origin,
+    operation: intent.operation,
+    idempotencyKey: key,
+    body: freezeDeep(body),
+    createdAt: now,
+    sequence: 0,
+    state: "pending",
+    attemptCount: 0,
+    nextAttemptAt: null,
+    leaseId: null,
+    leaseExpiresAt: null,
+    lastErrorCode: null,
+    updatedAt: now,
+  };
+  return { identity: [origin, ownerId, intent.operation, key], contentKey: contentKey(body), row };
+}
+
+function freezeRow(row: OfflineOutboxRow): OfflineOutboxRow {
+  return Object.freeze({ ...row, body: freezeDeep(row.body) });
+}
+
+function requestValue<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("request failed"));
+  });
+}
+
+function transactionDone(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error("transaction aborted"));
+    transaction.onerror = () => reject(transaction.error ?? new Error("transaction failed"));
+  });
+}
+
+function openDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") {
+      reject(new Error("IndexedDB is unavailable"));
+      return;
+    }
+    let request: IDBOpenDBRequest;
+    try {
+      request = indexedDB.open(DB_NAME, DB_VERSION);
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(INTENTS)) {
+        const store = database.createObjectStore(INTENTS, { keyPath: "rowId" });
+        store.createIndex("identity", ["origin", "ownerId", "operation", "idempotencyKey"], { unique: true });
+        store.createIndex("scope", ["origin", "ownerId"]);
+      }
+      if (!database.objectStoreNames.contains(META)) database.createObjectStore(META, { keyPath: "key" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("IndexedDB open failed"));
+    request.onblocked = () => reject(new Error("IndexedDB open blocked"));
+  });
+}
+
+function storageFailure(error: unknown): OfflineOutboxError {
+  if (error instanceof OfflineOutboxError) return error;
+  return new OfflineOutboxError("storage_unavailable", error instanceof Error ? error.message : String(error));
+}
+
+export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<OfflineOutbox> {
+  if (!options || !accountIdentifier(options.ownerId)) throw new OfflineOutboxError("invalid_account");
+  const ownerId = options.ownerId;
+  const origin = resolveStorageOrigin(options.origin);
+  if (!origin) throw new OfflineOutboxError("invalid_account", "origin is empty");
+  const leaseMs = options.leaseDurationMs === undefined ? DEFAULT_LEASE_MS : options.leaseDurationMs;
+  if (!Number.isSafeInteger(leaseMs) || leaseMs <= 0 || leaseMs > MAX_LEASE_MS) invalid("leaseDurationMs out of bounds");
+
+  let database: IDBDatabase;
+  try {
+    database = await openDatabase();
+  } catch (error) {
+    throw storageFailure(error);
+  }
+  const scope = [origin, ownerId];
+  const scopeKey = JSON.stringify(scope);
+
+  const run = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (error) {
+      throw storageFailure(error);
+    }
+  };
+
+  const bySequence = (left: OfflineOutboxRow, right: OfflineOutboxRow) => left.sequence - right.sequence;
+
+  const enqueue: OfflineOutbox["enqueue"] = (intent, now = Date.now()) =>
+    run(async () => {
+      const prepared = prepareIntent(intent, now, ownerId, origin);
+      const transaction = database.transaction([INTENTS, META], "readwrite");
+      const finished = transactionDone(transaction);
+      finished.catch(() => undefined);
+      try {
+        const store = transaction.objectStore(INTENTS);
+        const existing = (await requestValue(store.index("identity").get(prepared.identity))) as OfflineOutboxRow | undefined;
+        if (existing) {
+          if (contentKey(existing.body as Record<string, unknown>) !== prepared.contentKey) {
+            throw new OfflineOutboxError("intent_conflict", "same identity with a different body");
+          }
+          await finished;
+          return freezeRow(existing);
+        }
+        const meta = transaction.objectStore(META);
+        const counter = (await requestValue(meta.get(scopeKey))) as { sequence?: unknown } | undefined;
+        const sequence = Number.isSafeInteger(counter?.sequence) ? (counter?.sequence as number) + 1 : 1;
+        meta.put({ key: scopeKey, sequence });
+        const row: OfflineOutboxRow = { ...prepared.row, sequence };
+        store.add(row);
+        await finished;
+        return freezeRow(row);
+      } catch (error) {
+        try { transaction.abort(); } catch { /* already finished */ }
+        throw error;
+      }
+    });
+
+  const list: OfflineOutbox["list"] = () =>
+    run(async () => {
+      const transaction = database.transaction(INTENTS, "readonly");
+      const finished = transactionDone(transaction);
+      finished.catch(() => undefined);
+      const rows = (await requestValue(transaction.objectStore(INTENTS).index("scope").getAll(scope))) as OfflineOutboxRow[];
+      await finished;
+      return rows.sort(bySequence).map(freezeRow);
+    });
+
+  const claimNext: OfflineOutbox["claimNext"] = (now = Date.now()) =>
+    run(async () => {
+      if (!Number.isSafeInteger(now) || now < 0) invalid("invalid clock");
+      const transaction = database.transaction(INTENTS, "readwrite");
+      const finished = transactionDone(transaction);
+      finished.catch(() => undefined);
+      try {
+        const store = transaction.objectStore(INTENTS);
+        const rows = ((await requestValue(store.index("scope").getAll(scope))) as OfflineOutboxRow[]).sort(bySequence);
+        const head = rows.find(row => WAITING_STATES.has(row.state));
+        if (!head || head.state === "blockedAuth") {
+          await finished;
+          return null;
+        }
+        if (head.state === "sending") {
+          if (head.leaseExpiresAt === null) throw new OfflineOutboxError("corrupt_store", "sending row without a lease");
+          if (head.leaseExpiresAt > now) {
+            await finished;
+            return null;
+          }
+        } else if (head.state === "retryWait") {
+          if (head.nextAttemptAt === null) throw new OfflineOutboxError("corrupt_store", "retry row without a time");
+          if (head.nextAttemptAt > now) {
+            await finished;
+            return null;
+          }
+        }
+        if (head.attemptCount >= Number.MAX_SAFE_INTEGER) throw new OfflineOutboxError("corrupt_store", "attempt count overflow");
+        const leaseId = crypto.randomUUID();
+        const leaseExpiresAt = now + leaseMs;
+        const claimed: OfflineOutboxRow = {
+          ...head,
+          state: "sending",
+          attemptCount: head.attemptCount + 1,
+          nextAttemptAt: null,
+          leaseId,
+          leaseExpiresAt,
+          updatedAt: now,
+        };
+        store.put(claimed);
+        await finished;
+        return Object.freeze({ row: freezeRow(claimed), leaseId, leaseExpiresAt });
+      } catch (error) {
+        try { transaction.abort(); } catch { /* already finished */ }
+        throw error;
+      }
+    });
+
+  const settle: OfflineOutbox["settle"] = input =>
+    run(async () => {
+      if (!input || !identifier(input.rowId) || !identifier(input.leaseId)) invalid("settle input");
+      const outcome = outcomeFields(input.outcome);
+      const transaction = database.transaction(INTENTS, "readwrite");
+      const finished = transactionDone(transaction);
+      finished.catch(() => undefined);
+      try {
+        const store = transaction.objectStore(INTENTS);
+        const row = (await requestValue(store.get(input.rowId))) as OfflineOutboxRow | undefined;
+        if (!row || row.ownerId !== ownerId || row.origin !== origin) {
+          throw new OfflineOutboxError("invalid_state", "row is outside this scope");
+        }
+        if (row.state !== "sending" || row.leaseId !== input.leaseId) {
+          throw new OfflineOutboxError("lease_lost", "lease is no longer current");
+        }
+        const settled: OfflineOutboxRow = {
+          ...row,
+          ...outcome,
+          leaseId: null,
+          leaseExpiresAt: null,
+          updatedAt: Date.now(),
+        };
+        store.put(settled);
+        await finished;
+        return freezeRow(settled);
+      } catch (error) {
+        try { transaction.abort(); } catch { /* already finished */ }
+        throw error;
+      }
+    });
+
+  const blockForAuth: OfflineOutbox["blockForAuth"] = (now = Date.now()) =>
+    run(async () => {
+      if (!Number.isSafeInteger(now) || now < 0) invalid("invalid clock");
+      const transaction = database.transaction(INTENTS, "readwrite");
+      const finished = transactionDone(transaction);
+      finished.catch(() => undefined);
+      try {
+        const store = transaction.objectStore(INTENTS);
+        const rows = (await requestValue(store.index("scope").getAll(scope))) as OfflineOutboxRow[];
+        for (const row of rows) {
+          if (row.state !== "pending" && row.state !== "sending" && row.state !== "retryWait") continue;
+          store.put({ ...row, state: "blockedAuth", leaseId: null, leaseExpiresAt: null, nextAttemptAt: null, updatedAt: now });
+        }
+        await finished;
+      } catch (error) {
+        try { transaction.abort(); } catch { /* already finished */ }
+        throw error;
+      }
+    });
+
+  const resumeAuth: OfflineOutbox["resumeAuth"] = (now = Date.now()) =>
+    run(async () => {
+      if (!Number.isSafeInteger(now) || now < 0) invalid("invalid clock");
+      const transaction = database.transaction(INTENTS, "readwrite");
+      const finished = transactionDone(transaction);
+      finished.catch(() => undefined);
+      try {
+        const store = transaction.objectStore(INTENTS);
+        const rows = (await requestValue(store.index("scope").getAll(scope))) as OfflineOutboxRow[];
+        for (const row of rows) {
+          if (row.state !== "blockedAuth") continue;
+          store.put({ ...row, state: "pending", leaseId: null, leaseExpiresAt: null, nextAttemptAt: null, updatedAt: now });
+        }
+        await finished;
+      } catch (error) {
+        try { transaction.abort(); } catch { /* already finished */ }
+        throw error;
+      }
+    });
+
+  const close: OfflineOutbox["close"] = async () => {
+    database.close();
+  };
+
+  return { enqueue, list, claimNext, settle, blockForAuth, resumeAuth, close };
+}
+
+function outcomeFields(outcome: OfflineOutboxOutcome): Pick<OfflineOutboxRow, "state" | "nextAttemptAt" | "lastErrorCode"> {
+  if (!outcome || typeof outcome !== "object") invalid("outcome");
+  if (outcome.type === "applied") {
+    const ids = outcome.resourceIds;
+    if (!Array.isArray(ids) || ids.length === 0) invalid("applied needs resource ids");
+    const seen = new Set<string>();
+    for (const id of ids) {
+      if (!identifier(id) || seen.has(id)) invalid("resource ids must be unique identifiers");
+      seen.add(id);
+    }
+    return { state: "applied", nextAttemptAt: null, lastErrorCode: null };
+  }
+  if (!ERROR_CODE_PATTERN.test(outcome.errorCode ?? "")) invalid("error code");
+  if (outcome.type === "retry") {
+    if (!Number.isSafeInteger(outcome.at) || outcome.at < 0) invalid("retry time");
+    return { state: "retryWait", nextAttemptAt: outcome.at, lastErrorCode: outcome.errorCode };
+  }
+  if (outcome.type === "conflict" || outcome.type === "rejected") {
+    return { state: outcome.type, nextAttemptAt: null, lastErrorCode: outcome.errorCode };
+  }
+  return invalid("outcome type");
+}

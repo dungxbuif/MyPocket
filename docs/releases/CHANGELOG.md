@@ -10,6 +10,149 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: root web restoration — 2026-12-08
+
+- Fenced the wallet list to the authenticated owner across first-frame
+  transition, late reads and a late delete. A Chromium suite captured the
+  prior leak and cross-owner refresh before the fix, then passed 9/9 at 375 px
+  and desktop; the new suite is wired into the protected browser job.
+- Added a separate `Chi tiết` action to each web wallet row and an
+  owner-scoped `/account/wallets/$walletId` route for basic, goal and credit
+  detail. The main row still opens the scoped ledger. Local browser checks pass
+  13/13. Disposable real-API/Chromium acceptance passes 1/1 for API-created
+  basic/goal/credit wallets, scoped ledger, a real transaction edit with SQL
+  readback, deep links, two-owner and 401 isolation at 375 px and desktop.
+  Deployed-host UAT remains open.
+- Added disposable real-API Chromium Notifications acceptance for inbox order,
+  local-midnight dates, read-state persistence, real 404 rollback and two-owner
+  isolation at 375 px (1/1). Controlled rows are seeded only in a disposable
+  database; goal notification delivery and deployed-host UAT remain open.
+- Added disposable real-API Chromium Bank Imports acceptance for shortcut-seeded
+  pending rows, approve after a lost committed response with one keyed ledger
+  row, reject without a ledger row, mapping mask/delete, owner isolation and
+  deep-link refresh (1/1). The backend replays a committed approval with the
+  same key even if a later override body differs; a different key returns 409.
+  Desktop terminal rows and mapping access pass at 1440 px; deployed-host
+  acceptance remains open.
+- Added disposable real-API Chromium Sổ nợ acceptance for create/edit,
+  optimistic-version 409, direct repayment, unlink/relink, client-side link
+  failure recovery, archive and deep-link refresh, with SQL transaction/link
+  readback (1/1). Deployed-host UAT remains open.
+- Added disposable real-API Chromium Credit acceptance for entry, refund,
+  paired payment, exact-key receipt replay, real UI 409 and deletion with SQL
+  balance/readback checks (1/1). Browser lost-response retry and deployed-host
+  UAT remain open.
+- Hid prior-owner Notifications rows/actions in the first account-switch frame
+  and fenced late list/mark-read completions. A 375 px Chromium suite passes
+  5/5 after 4 cases failed against the previous panel. Real-API and
+  deployed-host acceptance remain open. The protected browser matrix passes
+  104/104 on root Linux with a passing app build.
+- Added 375 px Chromium Bank Import checks for first-frame account isolation,
+  late approval success/409 and unchanged-key retry after a fixture-side
+  commit. The protected Chromium matrix passes 99/99 on root Linux;
+  real-API and deployed-host acceptance remain open.
+- Bound Sổ nợ's transaction-create and repayment-link requests to one owner
+  token, and hid prior-owner rows in the first account-switch frame. Late A
+  repayment/archive completions no longer reload B or paint A under B.
+  Chromium owner-switch checks pass 4/4 on macOS and root Linux at 375 px;
+  the protected browser matrix passes 95/95 and Linux build passes.
+  Real-API and deployed-host acceptance remain open.
+- Guarded Credit wallet save/delete completions after an owner switch. A
+  Chromium regression test first reproduced a late owner-A delete fetching A's
+  statement with B's token; it now passes 5/5 at mobile and desktop widths.
+  The protected Chromium matrix passes 91/91 in root Linux. A stale
+  trade-history test now expects account-local noon independently of the
+  runner timezone. Deployed-host Credit UAT remains open.
+- Bound Reports, Money Insider and wallet selection to the authenticated
+  owner/month/wallet scope. The first switch frame hides prior-owner data;
+  late responses cannot refill it. Chromium passes 7/7 on macOS and root
+  Linux at mobile and desktop widths; deployed-host UAT remains open.
+- Bound the Months summary and note editor to the authenticated owner and
+  selected month. Late read/write callbacks cannot repaint the next owner,
+  and the first transition frame hides the prior scope. Chromium passes 10/10
+  on macOS and root Linux at 375 px; deployed-host UAT remains open.
+- Added optional Portfolio trade settlement to an eligible VND wallet with
+  direction-aware categories, fee and report options, and a stable retry key.
+  Service contracts pass 7/7; Chromium UI passes 13/13 at 375 px on macOS and
+  root Linux Docker, including a held-POST form lock. Disposable real API
+  acceptance passes 1/1 for lost-response retry, receipt replay, buy/sell and
+  portfolio-only ledger isolation. Deployed-host UAT remains open.
+- Required a backend catalog unit when creating Portfolio assets and kept one
+  stable idempotency key/body for ambiguous retries. Service contracts pass
+  5/5 and Chromium UI passes 11/11 at 375 px on macOS and root Linux Docker.
+  Disposable real API acceptance passes 1/1 for catalog-backed creation,
+  exact-key receipt replay, one owner asset and 409 draft retention.
+  Deployed-host acceptance remains open.
+- Added Portfolio unit and price-source editing from the backend catalog. The
+  version from the unit PATCH fences the source PATCH; a failed step reloads
+  actual server state and reports possible partial success. Service contracts
+  pass 7/7 and 375 px Chromium UI passes 6/6 on macOS and root Linux Docker.
+  Real-API and deployed-host acceptance remain open.
+- Added Portfolio asset rename and unused-asset delete with native-aligned
+  validation, explicit delete confirmation, 409 recovery and owner isolation.
+  Service contracts pass 6/6; browser checks pass 8/8 at 375 px on macOS and
+  root Linux Docker. Real-API metadata and deployed-host UAT remain open.
+- Added a protected-tag Chromium gate before web image build. The original
+  four recurring and Portfolio owner/browser suites pass 23/23; correction and
+  asset metadata pass 8/8 each; unit/source passes 6/6; catalog-first creation
+  passes 11/11; trade settlement passes 13/13. All browser suites ran
+  on macOS and root Linux Docker. The protected GitLab pipeline is still
+  awaiting its first source tag.
+- Added typed Portfolio trade-correction preview and commit calls, forwarding
+  the caller's stable idempotency key. History rows now open replace/void
+  editors with reviewed before/after state, frozen retry identity and owner
+  isolation. Chromium acceptance passes 8/8 in macOS and root Linux Docker;
+  disposable real API/PostgreSQL acceptance passes 1/1 for preview, replace,
+  void, exact-key replay and zero wallet ledger side effects. Deployed-host
+  acceptance remains open.
+- Bound Portfolio loads, form state and write callbacks to the authenticated
+  owner. A delayed old-owner response and a new-owner 401 cannot reveal the
+  previous owner's assets; Chromium owner-switch acceptance passes 7/7. Added
+  per-asset trade history with account-timezone dates and post-create readback;
+  Chromium history acceptance passes 5/5.
+- Matched the web recurring editor to native positive-integer input and
+  same-item in-memory draft behavior. Owner switches, route leave and a
+  successful save clear the relevant drafts; pending saves cannot submit twice.
+  Local Chromium tests cover these states. Disposable real API and Chromium
+  acceptance proves create, edit/pause/resume, exactly one due transaction and
+  delete preserving that ledger row. Deployed-host acceptance remains open.
+- Updated Vite, seroval and source-map-js to patched compatible versions and
+  added a high-severity dependency audit to the protected web test job. A clean
+  local install, audit, design tests and build pass. The web image serves root,
+  deep links and assets on a disposable network; no production web rollout yet.
+- Added web routes for obligations, credit ledger, notifications, bank import
+  review, account API keys and Settings CSV export; restored account navigation
+  to Months and added transaction search with shareable `?search=1` links.
+- Fixed timezone update authorization and credit shell refresh after deletion.
+  Fixed missing Bearer headers for Money Insider and all Portfolio requests.
+  Assistant conversation pointers now use owner-and-server-scoped browser keys
+  and are cleared on logout or account switch.
+- Ordinary web transaction and transfer creates now reuse a stable request key
+  when the same open form is retried after a network error. The form warns when
+  the first write may have succeeded. Closing the form still loses this retry
+  identity; durable offline writes remain open.
+- Fixed a web refresh race where an old request could use or overwrite a newer
+  account's session after an account switch or logout. Same-session concurrent
+  requests still share one token refresh. This fix is unreleased.
+- Added an unreleased, owner-bound sync capability client and browser wake
+  controller as the first offline runtime foundation. They fail closed and do
+  not yet send, queue or persist financial writes.
+- Added an unreleased pure validator for keyed transaction and transfer create
+  receipts. It verifies the owner, key, operation and returned ledger rows
+  against the frozen request; no offline save path uses it yet.
+- Added an unreleased browser IndexedDB outbox primitive for keyed ordinary
+  and transfer creates, scoped by owner and API origin, with leases and auth
+  holds. This storage slice is not connected to forms.
+- Added an unreleased foreground sender that checks capabilities before a keyed
+  POST and verifies the raw receipt before marking an outbox row applied. It
+  has no form or lifecycle wiring yet.
+- Prepared an immutable web image alongside API/worker in the one-tag GitLab
+  promotion path and staged the ops route/deploy contract. No production web
+  image or root route has been deployed yet.
+- Checked focused tests, design/build gates and disposable browser flows.
+  Financial offline writes, full mobile parity and deployed-host acceptance
+  remain open; the PWA install gate alone does not imply offline financial use.
+
 ## App + Server: offline trips (parity S2) — 2026-12-02 (prod-0.0.5)
 
 - Added (app): create, edit, delete, switch on/off and complete/reopen a trip with no connection. Each write is saved on the device in the encrypted outbox (new kinds `travel.create|update|delete|activate|deactivate|complete|reopen`) and sent in order when the network returns. The trip list, trip detail and the transaction form show the trip at once ("Chờ đồng bộ" badge); deleting a trip also unlinks its rows on screen. "+ Thêm sự kiện" in the transaction form works offline, and a queued transaction that uses a trip created offline is sent after that trip.

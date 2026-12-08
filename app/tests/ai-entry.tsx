@@ -23,6 +23,13 @@ const categoryFixture = [
   {id:"coffee",parent_id:"food",kind:"expense",name:"Cà phê",system_key:null,icon_key:"expense_coffee",is_system:false,wallet_ids:[]},
   {id:"salary",parent_id:null,kind:"income",name:"Lương",system_key:"income_salary",icon_key:"income_salary",is_system:true,wallet_ids:[]},
 ];
+localStorage.setItem("mypocket.auth.session.v1", JSON.stringify({
+  token: "fixture-token",
+  user: { id: "fixture-owner", name: "Fixture", email: "fixture@example.test", timezone: "Asia/Ho_Chi_Minh", timezone_confirmed: true, created_at: "2026-01-01T00:00:00Z" },
+  expiresAt: "2099-01-01T00:00:00Z",
+  refreshToken: "fixture-refresh",
+  refreshExpiresAt: "2099-01-01T00:00:00Z",
+}));
 const fixture = {
   calls: [] as {path:string;method:string;body:any}[], refreshes:0, aiOpens:0, manualOpens:0, plainClicks:0, failProcess:false, configured:true,
   nextProposals:[
@@ -38,10 +45,20 @@ window.fetch = async (url, options = {}) => {
   const path = String(url), method = options.method ?? "GET", body = options.body instanceof FormData ? Object.fromEntries([...options.body.entries()].filter(([key])=>key!=="files")) : options.body ? JSON.parse(String(options.body)) : null;
   fixture.calls.push({path,method,body});
   const response = (data: unknown) => new Response(JSON.stringify({data}),{headers:{"content-type":"application/json"}});
+  if(path.endsWith("/sync/capabilities")) return response({contract_version:1,enabled:true,operations:["transaction.create","transfer.create"],receipt_metadata:"/meta/mutation",idempotency_key_required_for_offline:true,transaction_create_context:"explicit_travel_v1"});
   if(path.endsWith("/capabilities")) return response({ai_configured:fixture.configured,ocr_configured:fixture.configured,files_configured:fixture.configured});
   if(path.includes("/requests/")) return response(fixture.process);
   if(path.endsWith("/wallets")) return response([{id:"w",name:"Tiền mặt",type:"basic",currency:"VND",current_balance:100000,opening_balance:100000,is_in_total:true}]);
   if(path.endsWith("/categories")) return response(categoryFixture);
+  if(path.endsWith("/travel/events")) return response([]);
+  if(path.includes("/jars?")) return response({jars:[],items:[]});
+  if(path.endsWith("/transactions") && method === "POST") {
+    const key = new Headers(options.headers).get("Idempotency-Key") ?? "";
+    return new Response(JSON.stringify({
+      data: {id:"manual-tx",owner_id:"fixture-owner",wallet_id:body.wallet_id,category_id:body.category_id,jar_id:body.jar_id??null,travel_event_id:body.travel_event_id??null,type:body.type,amount:body.amount,occurred_at:body.occurred_at,included_in_reports:body.included_in_reports,transfer_id:null},
+      meta: {mutation:{operation:"transaction.create",idempotency_key:key,status:"applied",replayed:false}},
+    }),{status:201,headers:{"content-type":"application/json"}});
+  }
   if(path.endsWith("/transactions")) return method === "POST" ? response({ id:"manual-tx", ...body }) : response([
     { id:"tx1", type:"expense", amount:35000, wallet_id:"w", note:"Lunch", occurred_at:`${accountYesterday}T05:00:00Z`, included_in_reports:true },
     { id:"tx2", type:"income", amount:100000, wallet_id:"w", note:"Refund", occurred_at:`${accountToday}T05:00:00Z`, included_in_reports:true },

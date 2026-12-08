@@ -8,11 +8,22 @@ import { AssistantComposer } from "../molecules/AssistantComposer";
 import { FinanceAssistantPart } from "../molecules/FinanceAssistantPart";
 import { FinanceAssistantMarkdown } from "../molecules/FinanceAssistantMarkdown";
 import { fetchAdvisorCapabilities, fetchAdvisorMessages, fetchAdvisorOverview, followAdvisorRun, mergeAdvisorMessages, submitAdvisorMessageAsync, type AdvisorMessage, type AdvisorOverview } from "../../services/aiAdvisor";
+import { OWNER_SCOPE_KINDS, legacyAdvisorConversationKey, readOwnerScopedString, writeOwnerScopedString } from "../../services/ownerScopedStorage";
 import { createWallet, type WalletInput } from "../../services/wallets";
 
-const CONVERSATION_KEY = "mypocket.advisor.conversation";
-
 export function FinanceAssistantPanel({ ownerID, masked = false }: { ownerID: string; masked?: boolean }) {
+  // Remounting by owner is the cheapest hard boundary: no conversation id,
+  // messages or in-flight run state from a previous owner can paint.
+  return <FinanceAssistantConversation key={ownerID} ownerID={ownerID} masked={masked} />;
+}
+
+function readConversationID(ownerID: string): string {
+  return readOwnerScopedString(OWNER_SCOPE_KINDS.ADVISOR_CONVERSATION, ownerID, {
+    legacyKeys: [legacyAdvisorConversationKey(ownerID)],
+  })?.trim() ?? "";
+}
+
+function FinanceAssistantConversation({ ownerID, masked }: { ownerID: string; masked: boolean }) {
   const [messages, setMessages] = useState<AdvisorMessage[]>([]);
   const [overview, setOverview] = useState<AdvisorOverview | null>(null);
   const [text, setText] = useState("");
@@ -23,9 +34,8 @@ export function FinanceAssistantPanel({ ownerID, masked = false }: { ownerID: st
   const [hasOlder, setHasOlder] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [error, setError] = useState("");
+  const [conversationID, setConversationID] = useState(() => readConversationID(ownerID));
   const streamAbort = useRef<AbortController | null>(null);
-  const storageKey = `${CONVERSATION_KEY}:${ownerID}`;
-  const conversationID = typeof window === "undefined" ? "" : window.localStorage.getItem(storageKey) ?? "";
 
   useEffect(() => {
     let cancelled = false;
@@ -85,7 +95,8 @@ export function FinanceAssistantPanel({ ownerID, masked = false }: { ownerID: st
       controller = activeController;
       streamAbort.current = activeController;
       const result = await submitAdvisorMessageAsync({ client_request_id: crypto.randomUUID(), text: value });
-      if (typeof window !== "undefined") window.localStorage.setItem(storageKey, result.conversation_id);
+      writeOwnerScopedString(OWNER_SCOPE_KINDS.ADVISOR_CONVERSATION, result.conversation_id, ownerID);
+      setConversationID(result.conversation_id);
       setText("");
       const history = await fetchAdvisorMessages(result.conversation_id);
       setMessages(history);

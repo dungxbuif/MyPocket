@@ -153,7 +153,7 @@ and details1/1; native units171/171. [Validation](../../../work/VALIDATION_MATRI
 Live provider chat, accessibility/landscape and device acceptance remain gates.
 Historical web contract below is archived, not native authority.
 
-The first implementation is a read-only conversation tab. It keeps the conversation in PostgreSQL and stores the conversation ID in the browser only as a pointer for history reload; ledger data remains the backend source of truth.
+The first implementation is a read-only conversation tab. It keeps the conversation in PostgreSQL and stores the conversation ID in the browser only as a pointer for history reload; ledger data remains the backend source of truth. Since the offline-parity Slice A storage foundation, that pointer is namespaced by server origin + owner (`mypocket.owner.v1.<origin-hash>.<owner-id>.advisor.conversation`), the panel is remounted on owner change, and logout/account switch purges it. The legacy unscoped `mypocket.advisor.conversation:<ownerID>` key is migrated only for its own owner and deleted on logout. See the [account settings storage contract](../account-settings/README.md#web-port-contract--owner-scoped-storage-foundation-slice-a).
 
 Native run recovery is GET-only: `AdvisorRunObserver` follows a queued or
 running `run_id` until a terminal server status, with 1/2/3-second foreground

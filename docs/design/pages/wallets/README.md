@@ -87,6 +87,46 @@ Khóa loại sau tạo là quyết định MyPocket, không gán cho Money Lover
 
 Runtime dùng WalletTypePicker cho loại ví, WalletDetailPanel cho basic/goal và CreditWalletPanel cho credit. Chọn dòng ví route về sổ giao dịch scoped; chọn Tổng cộng route về toàn bộ ledger; action “Chi tiết” là luồng detail riêng. `MPWalletSelectionList` sở hữu nhóm/tổng hợp/list actions ở native và `WalletSelectionList` ở web. Native policy + repository persistence regression pass; API-backed iPhone 16 UI test verifies included/excluded groups, aggregate total/route, edit, detail and footer actions. Linked-service integration and real-bank statement allocation remain product gaps. Chạy check:design, test:design, build khi môi trường frontend có Node.
 
+### Web wallet-detail parity gap — 2026-12-08
+
+Native `MPWalletSelectionList` offers a separate “Chi tiết” action for each
+wallet. It opens `WalletDetailView` for basic/goal or `CreditView` for credit;
+tapping the main row instead opens the scoped transaction ledger. Current web
+`WalletSelectionList` has only the main row, and `/account/wallets` immediately
+routes that row to `/transactions?wallet_id=...`. The existing web
+`WalletDetailPanel` is embedded only for goal wallets inside Transactions;
+`CreditWalletPanel` is also embedded there. Therefore the web list currently
+cannot open a basic/goal/credit detail from the native “Chi tiết” affordance.
+
+The web repair should add a distinct accessible detail action per wallet and
+an owner-scoped, refreshable `/account/wallets/$walletId` route. It should reuse
+`WalletDetailPanel` for basic/goal and the existing credit panel/ledger contract
+for credit without introducing a second financial write path. The route must
+load the wallet from the authenticated owner's list, show a useful unavailable
+state for a missing or foreign ID, and clear previous-owner content before a
+new owner's read resolves. Back returns to `/account/wallets`; the row's
+existing scoped-ledger navigation stays intact. Acceptance needs real-browser
+create → detail → scoped ledger → edit/activate, 375 px and desktop layout,
+deep-link reload, owner switch/401 and deployed-host UAT.
+
+Implemented locally: the wallet list now has an accessible trailing `Chi tiết`
+button per wallet. The main row still opens the scoped transaction ledger.
+`/account/wallets/$walletId` resolves the wallet from the authenticated
+owner's list, reuses `WalletDetailPanel` for basic/goal and
+`CreditWalletPanel` for credit, and returns to `/account/wallets`. Missing,
+foreign and 401 targets show an unavailable/error state. Owner-scoped
+generation guards prevent prior-account reads or late mutation callbacks from
+painting or refreshing the new account. Browser fixture checks pass 13/13 for
+mobile/desktop layout, deep links, reload, edit refresh and owner switching;
+disposable real-API acceptance now passes 1/1 for API-created basic/goal/credit
+wallets, distinct detail and scoped-ledger actions, one real edit with SQL
+readback, deep-link reload, two-owner isolation, real 401 and 375 px/desktop
+layout. Full create/activate UI lifecycle and deployed-host UAT remain open.
+The wallet management list now keys and fences state by authenticated owner:
+the first transition frame hides prior-owner rows/actions, late reads cannot
+repaint the new owner and late writes cannot trigger a new-owner refresh.
+Chromium owner-switch acceptance passes 9/9 at 375 px and desktop.
+
 Task 4 verification plan: run the focused Wallets, Categories/Recurring, and
 Jars/Months reference tests; the native base/project guards; and a Release
 simulator build. Categories, jars, recurring, and credit implementation remains

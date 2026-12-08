@@ -1,0 +1,10 @@
+# MyPocket web
+
+> Human and AI-readable guide for the MyPocket browser app. Public root rollout is pending.
+
+- Web guide: /help/web.md
+- API base: /api/v1/
+- API reference JSON: /api/v1/docs/doc.json
+- Transaction search: /transactions?search=1
+- Financial writes are online-only in this web release candidate. PWA shell installation does not provide an offline write outbox.
+- Account data is owner-scoped; API keys are shown once at creation.

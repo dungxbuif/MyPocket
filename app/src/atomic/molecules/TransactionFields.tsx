@@ -17,9 +17,11 @@ import { categoryAppliesToTransaction } from "../../services/transactionLogic";
 import type { Category } from "../../services/categories";
 import type { Wallet } from "../../services/wallets";
 import type { TransactionType } from "../../services/transactions";
-export type TransactionFormState = { type: TransactionType; amount: string; walletID: string; categoryID: string; jarID?: string; occurredAt: string; note: string; includedInReports: boolean };
+import type { TravelEvent } from "../../services/travel";
+export type TransactionFormState = { type: TransactionType; amount: string; walletID: string; categoryID: string; jarID?: string; occurredAt: string; note: string; includedInReports: boolean; travelEventID?: string };
 export type TransactionJarOption = { jar_id: string; name: string; active: boolean };
-export function TransactionFields({ state, onChange, wallets, categories, jars = [], disabled = false }: { state: TransactionFormState; onChange: (next: TransactionFormState) => void; wallets: Wallet[]; categories: Category[]; jars?: TransactionJarOption[]; disabled?: boolean }) {
+export type TransactionTravelField = { events: TravelEvent[]; value: string; onChange: (travelEventID: string) => void; hint?: string };
+export function TransactionFields({ state, onChange, wallets, categories, jars = [], travel, disabled = false }: { state: TransactionFormState; onChange: (next: TransactionFormState) => void; wallets: Wallet[]; categories: Category[]; jars?: TransactionJarOption[]; travel?: TransactionTravelField; disabled?: boolean }) {
   const [picker, setPicker] = useState<"wallet" | "category" | null>(null), [details, setDetails] = useState(false);
   const wallet = wallets.find(item => item.id === state.walletID);
   const applicable = categories.filter(category => categoryAppliesToTransaction(category, state.type, state.walletID, wallet?.type));
@@ -46,6 +48,7 @@ export function TransactionFields({ state, onChange, wallets, categories, jars =
       <Divider />
       <FormSelectorRow label="Nhóm" value={selectedCategory?.name ?? "Chọn nhóm"} placeholder={!selectedCategory} icon={display?.icon ?? Tags} tone={display?.tone ?? "neutral"} disabled={disabled} onClick={() => setPicker("category")} />
       <Divider />
+      {travel ? <><FormField label="Chuyến đi"><BaseSelect aria-label="Chọn chuyến đi" disabled={disabled} value={travel.value} onChange={event => travel.onChange(event.target.value)}><option value="">Không gắn chuyến</option>{travel.events.map(event => <option key={event.id} value={event.id}>{event.name}</option>)}</BaseSelect>{travel.hint ? <Text as="p" size="xs" tone="secondary">{travel.hint}</Text> : null}</FormField><Divider /></> : null}
       {state.type === "expense" && selectedCategory?.system_key !== "expense_transfer_out" && jars.length > 0 ? <><FormField label="Hũ (tùy chọn)"><BaseSelect aria-label="Chọn hũ cho giao dịch" disabled={disabled} value={state.jarID ?? ""} onChange={event => change({ jarID: event.target.value })}><option value="">Không gắn hũ</option>{jars.map(jar => <option key={jar.jar_id} value={jar.jar_id}>{jar.active ? jar.name : `${jar.name} (đã gỡ khỏi tháng)`}</option>)}</BaseSelect></FormField><Divider /></> : null}
       <div className="flex items-center gap-4 py-3"><AlignLeft size={22} aria-hidden className="shrink-0" /><BaseTextInput aria-label="Ghi chú" placeholder="Ghi chú" variant="inline" disabled={disabled} value={state.note} onChange={e => change({ note: e.target.value })} /></div>
       <Divider />

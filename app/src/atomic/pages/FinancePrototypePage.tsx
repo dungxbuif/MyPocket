@@ -2,9 +2,11 @@ import { StatusMessage } from "../atoms/StatusMessage";
 import { Text } from "../atoms/Text";
 import { BaseButton } from "../atoms/BaseButton";
 import { BaseTextInput, FormField } from "../atoms/FormField";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { AccountPanel } from "../organisms/AccountPanel";
+import { QuickAddQueueStatus } from "../organisms/QuickAddQueueStatus";
+import { ObligationsPanel } from "../organisms/ObligationsPanel";
 import { BudgetsPanel } from "../organisms/BudgetsPanel";
 import { OverviewPanel } from "../organisms/OverviewPanel";
 import { QuickAddSheet } from "../organisms/QuickAddSheet";
@@ -17,14 +19,21 @@ import { TransactionsPanel } from "../organisms/TransactionsPanel";
 import { GroupManagementPanel } from "../organisms/GroupManagementPanel";
 import { GroupEditorPage } from "../organisms/GroupEditorPage";
 import { WalletManagementPanel } from "../organisms/WalletManagementPanel";
+import { WalletDetailRoutePanel, walletDetailIDFromPath } from "../organisms/WalletDetailRoutePanel";
 import { JarManagementPanel } from "../organisms/JarManagementPanel";
 import { MonthDetailPanel } from "../organisms/MonthDetailPanel";
 import { FeedbackPanel } from "../organisms/FeedbackPanel";
 import { FinanceAssistantPanel } from "../organisms/FinanceAssistantPanel";
+import { CreditLedgerPanel } from "../organisms/CreditLedgerPanel";
+import { NotificationsPanel } from "../organisms/NotificationsPanel";
+import { BankNotificationImportsPanel } from "../organisms/BankNotificationImportsPanel";
+import { ApiKeysPanel } from "../organisms/ApiKeysPanel";
+import { SettingsPanel } from "../organisms/SettingsPanel";
 import { MobileAppShell } from "../templates/MobileAppShell";
 import { APP_CONFIG, APP_ROUTES, API_ROUTES } from "../../config/app";
 import { AccountTimezoneProvider, DEFAULT_ACCOUNT_TIMEZONE } from "../../services/AccountTimezoneContext";
 import { resolveClientTimezone } from "../../services/accountTime";
+import { ApiError } from "../../services/api";
 import {
   clearSession,
   extractFixtureLoginFromQueryParams,
@@ -37,10 +46,18 @@ import {
   loginWithPassword,
   loginWithGoogleCode,
   loginWithGoogleFixture,
+  readSession,
   writeSession,
+  type AuthSession,
   type LoginOutput,
   type UserProfile,
 } from "../../services/auth";
+import {
+  emptyQuickAddQueueSnapshot,
+  holdQuickAddOwnerAtAuthBoundary,
+  openQuickAddQueueLifecycle,
+  type QuickAddQueueLifecycle,
+} from "../../services/quickAddQueueLifecycle";
 
 export type PrototypeTab = "overview" | "transactions" | "budgets" | "reports" | "assistant" | "account";
 
@@ -63,6 +80,7 @@ export function FinancePrototypePage() {
   const location = useLocation();
   const navigate = useNavigate();
   const tab = tabFromPath(location.pathname);
+  const walletDetailID = walletDetailIDFromPath(location.pathname);
   const [masked, setMasked] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [aiEntryOpen, setAiEntryOpen] = useState(false);
@@ -71,6 +89,8 @@ export function FinancePrototypePage() {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
+  const [queueSnapshot, setQueueSnapshot] = useState(() => emptyQuickAddQueueSnapshot());
+  const queueLifecycleRef = useRef<QuickAddQueueLifecycle | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -108,12 +128,57 @@ export function FinancePrototypePage() {
           setAuth({ phase: "unauthenticated", errorMessage: "", user: null, home: null });
           return;
         }
-        const rawProfile = await fetchProfile(token);
-        const [profile, home] = await Promise.all([initializeAccountTimezone(rawProfile, token), fetchHome(token)]);
-        if (!cancelled) {
-          setAuth({ phase: "authenticated", errorMessage: "", user: profile, home });
+        const storedSession = readSession();
+        try {
+          const rawProfile = await fetchProfile(token);
+          let home: HomeOutput | null = null;
+          try {
+            home = await fetchHome(token);
+          } catch (error) {
+            // A cold offline bootstrap may keep the stored profile, but only
+            // for a transport failure. An auth/HTTP rejection must fall through
+            // to the hard session clear below.
+            if (!isNetworkFailure(error)) throw error;
+          }
+          const profile = await initializeAccountTimezone(rawProfile, token);
+          if (readSession()?.user.id !== storedSession?.user.id) return;
+          if (!cancelled) {
+            setAuth({ phase: "authenticated", errorMessage: "", user: profile, home });
+          }
+        } catch (error) {
+          if (readSession()?.token !== token) return;
+          if (
+            isNetworkFailure(error) &&
+            storedSession &&
+            storedSession.token === token &&
+            storedSession.user?.id &&
+            storedSessionIsUnexpired(storedSession)
+          ) {
+            // The browser profile is the only source available offline. The
+            // expiry check keeps an old session from becoming a local identity.
+            if (!cancelled) {
+              setAuth({ phase: "authenticated", errorMessage: "", user: storedSession.user, home: null });
+            }
+            return;
+          }
+          if (storedSession?.user?.id) {
+            await holdQuickAddOwnerAtAuthBoundary(storedSession.user.id).catch(() => undefined);
+          }
+          clearSession();
+          if (!cancelled) {
+            setAuth({
+              phase: "unauthenticated",
+              errorMessage: error instanceof Error ? error.message : "Không thể lấy thông tin tài khoản",
+              user: null,
+              home: null,
+            });
+          }
         }
       } catch (error) {
+        const previousOwnerID = readSession()?.user.id ?? "";
+        if (previousOwnerID) {
+          await holdQuickAddOwnerAtAuthBoundary(previousOwnerID).catch(() => undefined);
+        }
         clearSession();
         if (!cancelled) {
           setAuth({
@@ -134,6 +199,12 @@ export function FinancePrototypePage() {
   }, []);
 
   const acceptLogin = async (loginOutput: LoginOutput): Promise<void> => {
+    const previousOwnerID = readSession()?.user.id ?? "";
+    if (previousOwnerID && previousOwnerID !== loginOutput.user.id) {
+      // An account switch without an explicit logout must still hold the old
+      // owner's queue and purge that owner's Quick Add read snapshot.
+      await holdQuickAddOwnerAtAuthBoundary(previousOwnerID).catch(() => undefined);
+    }
     writeSession({
       token: loginOutput.token,
       user: loginOutput.user,
@@ -180,6 +251,16 @@ export function FinancePrototypePage() {
   };
 
   const handleLogout = (): void => {
+    const ownerID = auth.user?.id ?? "";
+    const lifecycle = queueLifecycleRef.current;
+    queueLifecycleRef.current = null;
+    if (lifecycle) void lifecycle.close().catch(() => undefined);
+    if (ownerID) {
+      // Hold the old owner's durable queue and purge only that owner's read
+      // snapshot. The promise is intentionally not awaited by the click.
+      void holdQuickAddOwnerAtAuthBoundary(ownerID).catch(() => undefined);
+    }
+    setQueueSnapshot(emptyQuickAddQueueSnapshot());
     clearSession();
     setAuth({
       phase: "unauthenticated",
@@ -188,6 +269,53 @@ export function FinancePrototypePage() {
       home: null,
     });
   };
+
+  useEffect(() => {
+    if (auth.phase !== "authenticated" || !auth.user?.id) return;
+    const ownerID = auth.user.id;
+    let cancelled = false;
+    let opened: QuickAddQueueLifecycle | null = null;
+    setQueueSnapshot(emptyQuickAddQueueSnapshot(ownerID));
+    void (async () => {
+      try {
+        opened = await openQuickAddQueueLifecycle({
+          ownerId: ownerID,
+          onSnapshot: (snapshot) => {
+            if (!cancelled && readSession()?.user.id === ownerID) setQueueSnapshot(snapshot);
+          },
+          onVerified: (applied) => {
+            // Verified receipts are the only trigger that refreshes ledger
+            // data. Queued/conflict/rejected rows never do.
+            if (applied > 0 && !cancelled && readSession()?.user.id === ownerID) {
+              setTransactionRefresh((value) => value + 1);
+            }
+          },
+        });
+      } catch {
+        if (!cancelled && readSession()?.user.id === ownerID) {
+          setQueueSnapshot({ ...emptyQuickAddQueueSnapshot(ownerID), storageFailed: true });
+        }
+        return;
+      }
+      if (cancelled) {
+        void opened.close().catch(() => undefined);
+        return;
+      }
+      queueLifecycleRef.current = opened;
+      void opened.start().catch(() => {
+        if (!cancelled && readSession()?.user.id === ownerID) {
+          setQueueSnapshot({ ...emptyQuickAddQueueSnapshot(ownerID), storageFailed: true });
+        }
+      });
+    })();
+    return () => {
+      cancelled = true;
+      const current = queueLifecycleRef.current;
+      queueLifecycleRef.current = null;
+      if (current) void current.close().catch(() => undefined);
+      else if (opened) void opened.close().catch(() => undefined);
+    };
+  }, [auth.phase, auth.user?.id]);
 
   if (auth.phase === "checking") {
     return <AuthLoadingScreen />;
@@ -222,16 +350,17 @@ export function FinancePrototypePage() {
         refreshKey={transactionRefresh}
         showHeader={location.pathname !== "/jars" && !location.pathname.startsWith("/months/") && !location.pathname.startsWith("/account/groups") && !location.pathname.startsWith("/account/wallets")}
       >
+        <QuickAddQueueStatus snapshot={queueSnapshot} onRetry={() => { void queueLifecycleRef.current?.retryNow(); }} />
         {location.pathname === "/" ? <OverviewPanel masked={masked} refreshKey={transactionRefresh} /> : null}
         {location.pathname === "/jars" ? <JarManagementPanel masked={masked} refreshKey={transactionRefresh} /> : null}
-        {/\/months\/[^/]+$/.test(location.pathname) ? <MonthDetailPanel month={decodeURIComponent(location.pathname.split("/").at(-1) ?? "")} masked={masked} refreshKey={transactionRefresh} /> : null}
-        {tab === "transactions" ? <TransactionsPanel refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh((value) => value + 1)} /> : null}
+        {/\/months\/[^/]+$/.test(location.pathname) ? <MonthDetailPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} month={decodeURIComponent(location.pathname.split("/").at(-1) ?? "")} masked={masked} refreshKey={transactionRefresh} /> : null}
+        {tab === "transactions" ? <TransactionsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh((value) => value + 1)} /> : null}
         {tab === "budgets" ? <BudgetsPanel masked={masked} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value=>value+1)} /> : null}
         {tab === "assistant" ? <FinanceAssistantPanel ownerID={auth.user?.id ?? ""} masked={masked} /> : null}
-        {tab === "reports" ? <ReportsPanel masked={masked} /> : null}
-        {tab === "account" ? (location.pathname === "/account/budgets" ? <BudgetsPanel masked={masked} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value=>value+1)} /> : location.pathname === "/account/recurring" ? <RecurringPanel refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/travel" ? <TravelModePanel refreshKey={transactionRefresh} /> : location.pathname === "/account/portfolio" ? <PortfolioPanel refreshKey={transactionRefresh} /> : location.pathname === "/account/groups/new" || /\/account\/groups\/[^/]+\/edit$/.test(location.pathname) ? <GroupEditorPage /> : location.pathname.startsWith("/account/groups") ? <GroupManagementPanel /> : location.pathname.startsWith("/account/wallets") ? <WalletManagementPanel refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh((value) => value + 1)} /> : location.pathname.startsWith("/account/feedback") ? <FeedbackPanel refreshKey={feedbackRefresh} /> : <AccountPanel user={auth.user} onLogout={handleLogout} onTimezoneChange={user => setAuth(current => ({ ...current, user }))} />) : null}
+        {tab === "reports" ? <ReportsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} masked={masked} /> : null}
+        {tab === "account" ? (location.pathname === "/account/budgets" ? <BudgetsPanel masked={masked} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value=>value+1)} /> : location.pathname === "/account/recurring" ? <RecurringPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/travel" ? <TravelModePanel refreshKey={transactionRefresh} /> : location.pathname === "/account/portfolio" ? <PortfolioPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/obligations" ? <ObligationsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/credit" ? <CreditLedgerPanel ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/notifications" ? <NotificationsPanel ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/bank-imports" ? <BankNotificationImportsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/api-keys" ? <ApiKeysPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/settings" ? <SettingsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/groups/new" || /\/account\/groups\/[^/]+\/edit$/.test(location.pathname) ? <GroupEditorPage /> : location.pathname.startsWith("/account/groups") ? <GroupManagementPanel /> : location.pathname === "/account/wallets" ? <WalletManagementPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh((value) => value + 1)} /> : walletDetailID ? <WalletDetailRoutePanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} walletId={walletDetailID} refreshKey={transactionRefresh} onBack={() => { void navigate({ to: "/account/wallets" }); }} onChanged={() => setTransactionRefresh((value) => value + 1)} /> : location.pathname.startsWith("/account/feedback") ? <FeedbackPanel refreshKey={feedbackRefresh} /> : <AccountPanel user={auth.user} onLogout={handleLogout} onTimezoneChange={user => setAuth(current => ({ ...current, user }))} />) : null}
       </MobileAppShell>
-      {quickAddOpen ? <QuickAddSheet onClose={() => setQuickAddOpen(false)} onAiEntry={() => { setQuickAddOpen(false); setAiEntryOpen(true); }} onSaved={() => setTransactionRefresh((value) => value + 1)} /> : null}
+      {quickAddOpen ? <QuickAddSheet onClose={() => { setQuickAddOpen(false); void queueLifecycleRef.current?.refresh(); }} onQueueChanged={() => { void queueLifecycleRef.current?.refresh(); }} onAiEntry={() => { setQuickAddOpen(false); setAiEntryOpen(true); }} onSaved={() => { setTransactionRefresh((value) => value + 1); void queueLifecycleRef.current?.refresh(); }} /> : null}
       {aiEntryOpen ? <AiEntrySheet onClose={() => setAiEntryOpen(false)} onSaved={() => setTransactionRefresh(value => value + 1)} /> : null}
     </>
     </AccountTimezoneProvider>
@@ -257,6 +386,15 @@ function pathFromTab(tab: PrototypeTab): "/" | "/transactions" | "/budgets" | "/
     account: "/account",
   };
   return paths[tab];
+}
+
+function isNetworkFailure(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "NETWORK" && error.status === 0;
+}
+
+function storedSessionIsUnexpired(session: AuthSession): boolean {
+  const expiresAt = Date.parse(session.expiresAt);
+  return Number.isFinite(expiresAt) && expiresAt > Date.now();
 }
 
 function AuthLoadingScreen() {

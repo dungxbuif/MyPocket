@@ -3,11 +3,140 @@
 ## Current production delivery
 
 The protected `prod-<semver>` source tag starts the
-[tag-only release flow](../releases/README.md). The protected ops runner
-backs up and verifies PostgreSQL before a declared schema change, then
-updates `mypocket-api` and `mypocket-worker` on VM100 to the promoted digest.
-The existing API route serves mobile clients and OpenAPI. The dated entries
-below record earlier releases and recovery evidence.
+[tag-only release flow](../releases/README.md). One protected tag builds two
+immutable `linux/amd64` images: the Go API/worker/migrator image at
+`$LAB_REGISTRY_HOST/homelab/mypocket` and the web image from root
+`app/Dockerfile` at `$LAB_REGISTRY_HOST/homelab/mypocket/web`. App CI
+promotes both digests to `homelab-ops/main` as one atomic receipt. The
+protected ops runner backs up and verifies PostgreSQL before a declared schema
+change, then updates `mypocket-api`, `mypocket-worker` and `mypocket-web` on
+VM100 to the promoted digests. The existing API route serves mobile clients
+and OpenAPI; the route switch that serves the web app at `/` is a separate
+guarded infrastructure change recorded under [web release path](#web-release-path--2026-12-08).
+The dated entries below record earlier releases and recovery evidence.
+
+## Web release path — 2026-12-08
+
+This section records the intended two-image release contract before the first
+production tag uses it; no production rollout has run through this path yet.
+
+### Release contract
+
+- The single protected `prod-<semver>` tag on the current `main` tip triggers
+  four stages: `validate` (`release:main`), `test` (`test:backend`,
+  `test:promotion`, `test:web`), `build` (`build:image`, `build:web:image`)
+  and `promote` (`promote:homelab-ops`).
+- `test:backend` runs `CGO_ENABLED=0 go test ./... -count=1` in `backend/`
+  using `golang:1.26-alpine`. `test:web` runs `npm ci`, `check:design`,
+  `test:design`, `test:release-gate`, the mandatory focused `node --test`
+  release-gate suites listed below, and `npm run build` in `app/` using
+  `node:24-alpine`. Every focused suite is named explicitly; the job has no
+  optional file guard, so a missing, renamed or failing suite fails the job:
+  - obligations: `scripts/obligations.test.mjs`,
+    `scripts/obligations-ui.test.mjs`
+  - credit: `scripts/credit-ledger.test.mjs`,
+    `scripts/credit-shell-refresh.test.mjs`
+  - notifications: `scripts/notifications.test.mjs`
+  - bank notification imports: `scripts/bank-notification-imports.test.mjs`,
+    `scripts/bank-imports-api-keys-navigation.test.mjs`
+  - API keys: `scripts/api-keys.test.mjs`
+  - Settings export: `scripts/settings-export.test.mjs`
+  - account timezone auth: `scripts/account-timezone-auth.test.mjs`
+  - transaction search helper/UI: `scripts/transaction-search.test.mjs`,
+    `scripts/transactions-search-navigation.test.mjs`
+  - account subroute navigation:
+    `scripts/account-credit-notifications-navigation.test.mjs`,
+    `scripts/account-budgets-navigation.test.mjs`,
+    `scripts/settings-months-navigation.test.mjs`
+
+  The focused command run by CI is:
+
+  ```sh
+  cd app
+  node --test scripts/obligations.test.mjs scripts/obligations-ui.test.mjs \
+    scripts/credit-ledger.test.mjs scripts/credit-shell-refresh.test.mjs \
+    scripts/notifications.test.mjs \
+    scripts/bank-notification-imports.test.mjs \
+    scripts/bank-imports-api-keys-navigation.test.mjs \
+    scripts/api-keys.test.mjs scripts/settings-export.test.mjs \
+    scripts/account-timezone-auth.test.mjs \
+    scripts/transaction-search.test.mjs \
+    scripts/transactions-search-navigation.test.mjs \
+    scripts/account-credit-notifications-navigation.test.mjs \
+    scripts/account-budgets-navigation.test.mjs \
+    scripts/settings-months-navigation.test.mjs
+  ```
+- `test:promotion` runs `sh scripts/mypocket-promotion-contract.test.sh`
+  against a local Git fixture in `python:3.12-alpine` and must pass before
+  `promote:homelab-ops`, which lists it in `needs`.
+- `build:image` requires `test:backend` to pass; `build:web:image` requires
+  `test:web` to pass. Each build job publishes its image, reads the pushed
+  digest back from `docker image inspect` RepoDigests, verifies `sha256:`
+  immutability and exports it as a dotenv variable (`MYPOCKET_IMAGE_REF`,
+  `MYPOCKET_WEB_IMAGE_REF`). No digest is invented or retyped.
+- `promote:homelab-ops` runs only after both builds succeed. It requires both
+  dotenv artifacts, validates each digest against its canonical repository
+  path, and writes one manifest update with `image`, `web_image` and
+  `services` `{"api": "mypocket-api", "worker": "mypocket-worker",
+  "web": "mypocket-web"}`. `migration.image` remains the Go API image; the
+  web image is never used to run migrations.
+- Promotion creates exactly one internal receipt tag `mypocket-prod-<semver>`
+  and pushes the manifest commit and receipt atomically. A repeated identical
+  promotion is a no-op; a conflicting receipt for the same tag fails.
+- There is no second manual tag, no app-side deploy or SSH step, and no
+  promotion MR. The owner-created source tag is the single release trigger.
+
+### Local preflight before tagging
+
+Run the local gate from [LOCAL_RELEASE_GATE.md](LOCAL_RELEASE_GATE.md), which
+builds both images and runs the disposable PostgreSQL/Redis/nginx smoke plus
+the promotion contract test:
+
+```sh
+(cd backend && CGO_ENABLED=0 go test ./... -count=1)
+docker build --platform linux/amd64 -f backend/Dockerfile -t mypocket-preflight/api .
+docker build --platform linux/amd64 -f app/Dockerfile -t mypocket-preflight/web .
+sh scripts/mypocket-smoke-images.sh mypocket-preflight/api mypocket-preflight/web 61
+sh scripts/mypocket-promotion-contract.test.sh
+(cd app && npm run check:design && npm run test:design && npm run test:release-gate \
+  && node --test scripts/obligations.test.mjs scripts/obligations-ui.test.mjs \
+    scripts/credit-ledger.test.mjs scripts/credit-shell-refresh.test.mjs \
+    scripts/notifications.test.mjs \
+    scripts/bank-notification-imports.test.mjs \
+    scripts/bank-imports-api-keys-navigation.test.mjs \
+    scripts/api-keys.test.mjs scripts/settings-export.test.mjs \
+    scripts/account-timezone-auth.test.mjs \
+    scripts/transaction-search.test.mjs \
+    scripts/transactions-search-navigation.test.mjs \
+    scripts/account-credit-notifications-navigation.test.mjs \
+    scripts/account-budgets-navigation.test.mjs \
+    scripts/settings-months-navigation.test.mjs \
+  && npm run build)
+```
+
+The smoke schema version must match `MYPOCKET_MIGRATION_VERSION` declared in
+`.gitlab-ci.yml`. The smoke verifies the web container serves the app root and
+proxies `/api/v1/health` to the API container, matching the production
+nginx configuration.
+
+### Post-promotion verification
+
+After the protected ops pipeline deploys:
+
+```sh
+git -C <homelab-ops clone> fetch --tags origin 'refs/tags/mypocket-prod-*'
+git -C <homelab-ops clone> show "mypocket-prod-<semver>":environments/prod/mypocket.json
+curl -fsS https://money.dungxbuif.com/api/v1/health
+curl -fsS https://money.dungxbuif.com/ | grep -F 'id="root"'
+docker service ls
+docker service ps mypocket-api
+docker service ps mypocket-worker
+docker service ps mypocket-web
+```
+
+Confirm the receipt manifest `image` and `web_image` digests match the Swarm
+service digests on `vm100-prod`, and that `/api/v1/health` still returns
+HTTP 200 from the new web image's proxy. `mypocket-web` should report `1/1`.
 
 ## Production database migration — 2026-11-02
 

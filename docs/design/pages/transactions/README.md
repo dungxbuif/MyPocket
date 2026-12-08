@@ -130,6 +130,84 @@ passes 392/392; Release warnings-as-errors build and native guards pass.
 Populated small-phone/large-text interaction and owner physical-device
 acceptance remain explicit UAT gates.
 
+## Web transaction search — 2026-12-08
+
+Bounded pure-search contract for [WEB-MOBILE-PARITY-20261208](../../../work/tickets/WEB-MOBILE-PARITY-20261208-DETAIL_DESIGN.md).
+Implementation lives in `app/src/services/transactionSearch.ts` with deterministic
+tests in `app/scripts/transaction-search.test.mjs`. It filters rows the screen has
+already loaded; it never calls the server, paginates or persists a query.
+
+- Input is the already loaded owner-scoped confirmed rows for the current
+  wallet/period scope, plus the category and wallet catalogs. Search runs after
+  those wallet/period filters and returns rows in the caller's existing
+  newest-first order. The period summary stays unfiltered; pending/outbox rows
+  are not part of the input.
+- Keyword is trimmed; blank query with no type/category filter returns no rows,
+  matching native `TransactionsViewModel.search`. A type or category filter
+  alone lists the matching rows.
+- Matching is case-insensitive and accent-blind like native: Unicode diacritics
+  are stripped and Vietnamese `đ`/`Đ` fold to `d`. Substring matches cover
+  category name, note, “Với” people, location, wallet name, jar name and amount.
+- Amount matches only a numeric query whose non-separator characters are all
+  digits (spaces, `.` and `,` are ignored): the digit string must appear in
+  `String(amount)`.
+- `type` (`income`/`expense`/`adjustment`) and `categoryID` are exact filters
+  combined with the keyword as AND.
+- When an owner id is supplied, rows with a different owner id, or with no
+  owner id, are excluded. Logout/owner switch clears search state and query.
+- The query is treated strictly as text — no regex, HTML or SQL interpretation.
+- States: blank filters show the entry prompt; no match shows the empty-result
+  state. Closing search clears query, type and category. Copy is Vietnamese.
+- The header search button opens `/transactions?search=1`. Direct links and
+  refresh keep that URL and reopen the fields; closing search removes only the
+  `search` flag and preserves `wallet_id`. Legacy `?search=%221%22` links also
+  open search. The router serializes string query values plainly so new links
+  use one readable form. `app/scripts/transactions-search-navigation.test.mjs`
+  exercises the real router serialization and normalization.
+- Fixture browser acceptance on 2026-12-08 covered direct link, header click,
+  reload, wallet selection plus reload, accent-blind keyword hit, no-result
+  state and a 375 px viewport.
+  The confirmed period cashflow remained unchanged by a search miss.
+
+## Web create idempotency — 2026-12-08
+
+Slice B of the [offline parity audit](../../../work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md)
+adds a retry identity to the existing online create paths only. It is not an
+offline outbox and does not claim offline parity.
+
+- A valid ordinary create draft mints one RFC 4122 v4 UUID
+  `Idempotency-Key` and sends it on `POST /api/v1/transactions`. A valid
+  transfer draft does the same on `POST /api/v1/transactions/transfer`. The
+  key is held in the open sheet, not per request.
+- If the same draft is submitted again after an ambiguous transport failure
+  (`NETWORK` / status `0`), the request reuses the identical key and the exact
+  same serialized body. The server can then replay the original write instead
+  of creating a second transaction or transfer pair.
+- On that ambiguous failure the sheet keeps the draft, fields and key and shows
+  mode-specific Vietnamese copy: ordinary create says the transaction may
+  already have been saved, while transfer says the transfer may already have
+  been saved. Both ask the user to retry with unchanged content so a
+  commit-then-lost-response cannot create a duplicate.
+- Key generation requires `crypto.randomUUID()` or secure
+  `crypto.getRandomValues()`. If neither exists the create fails closed with no
+  request and no retry identity; it never falls back to `Math.random` for a
+  financial write.
+- Changing any form field changes the serialized body and rotates the key, so
+  a deliberate edit cannot replay the previous intent. Switching between
+  transaction and transfer modes also uses a separate intent.
+- A successful create calls `onSaved()` and closes the sheet. A failed create
+  keeps the sheet, fields and draft identity in place for retry.
+- Edit and delete remain online-only and unkeyed; no `Mutation-Contract: 2`
+  header, durable queue, capability gate, receipt parsing or background drain
+  is added by this slice.
+- Focused proof: `node --test scripts/quick-add-idempotency.test.mjs` asserts
+  method, path, `Idempotency-Key`, JSON body, UUID format, key reuse/rotation,
+  fail-closed key generation, and the ambiguous copy contract. Both the
+  ordinary and transfer ambiguity tests commit the first write before the fake
+  transport failure, then retry the identical key/body: the ordinary case ends
+  with one transaction and the transfer case ends with exactly one paired
+  transfer, never a second write.
+
 ## Native queued creates — 2026-10-14
 
 DefaultAuth/root injects FinancialMutationQueue into shared ordinary/transfer
@@ -311,6 +389,18 @@ the transaction's persisted report-inclusion value.
   local-first: the editor uses the persisted owner-scoped Travel snapshot
   fetched with `expectedOwnerID` when available, freezes the selected/no-trip result with `auto_link_travel=false`,
   and never re-evaluates a later active event during replay.
+- The web Quick Add offline slice uses the same explicit Travel decision before
+  enqueueing a keyed ordinary create. A saved wallet/category/Travel snapshot
+  must be labeled as last-known data; a queued row must be labeled as waiting
+  for sync, never as a server-saved transaction. An account switch invalidates
+  the editor's owner-bound cache and pending callbacks. The browser form may
+  offer offline create only after a real IndexedDB snapshot is readable; edits
+  and deletes keep their online policy. Public offline copy waits for a
+  disposable-browser offline-to-online proof with one ledger write.
+  The authenticated page displays pending, auth-held, conflict and rejected
+  counts outside the editor, even after the sheet closes. Enqueue and final
+  state changes refresh that card immediately. Retry runs only in the visible
+  foreground; ledger data refreshes only after a verified applied receipt.
 - Wallet current balance is derived from ledger rows: opening balance plus income minus expense, with adjustments adding or subtracting by direction. Credit balance follows the same signed ledger, while available credit is `credit_limit + current_balance`; credit rows are mutated only through the dedicated credit API. Editing/deleting an ordinary row changes the derived balance; an adjustment is immutable and must be compensated by an opposite adjustment.
 
 APIs: `GET/POST /api/v1/transactions`, `POST /api/v1/transactions/transfer`, `PATCH/DELETE /api/v1/transactions/transfer/{transfer_id}`, `POST /api/v1/transactions/adjustment`, `POST /api/v1/transactions/bulk-delete`, `PATCH/DELETE /api/v1/transactions/{id}`, `GET /api/v1/wallets`, `GET /api/v1/categories`, and `GET /api/v1/jars?month=YYYY-MM` for active jar options. Credit uses `POST /api/v1/credit/wallets/{id}/entries`, `POST /api/v1/credit/wallets/{id}/payments`, and `GET /api/v1/credit/wallets/{id}/statement`. Recurring schedules are managed separately from this editor at `/account/recurring`.

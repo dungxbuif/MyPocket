@@ -1,5 +1,29 @@
 # Native recurring transactions
 
+## Web owner boundary — 2026-12-08
+
+The `/account/recurring` web panel is keyed by authenticated owner and clears
+rows, editor, messages, and pending state on owner change. Each load discards
+responses after a newer load, owner switch, or unmount. Due execution, deletion,
+and save callbacks only refresh the view for the owner that started them. A real
+Chromium test mounts the React panel and covers keyed and prop-only owner
+switches, logout during a deferred response, and due execution returning the
+action to its enabled state after refresh. Run `npm run test:recurring-owner-switch`
+from `app/`. The web editor now follows native `MPFormat.parsePositiveInteger`:
+it trims surrounding whitespace, accepts ASCII digits including leading zeros,
+and requires a positive safe integer. It leaves invalid draft text untouched
+and shows a validation error rather than rewriting a pasted value. An existing
+schedule keeps its draft across Hủy/reopen in the mounted panel; a different
+schedule starts its own draft. Successful save clears that schedule's draft,
+and route leave or authenticated owner switch clears in-memory drafts. The save
+action blocks duplicate submissions while pending. `npm run test:recurring-draft-parity`
+proves these behaviors against the real React
+component in Chromium. `npm run test:recurring-real-api` uses a disposable
+PostgreSQL database, Redis, Go API, Vite and Chromium to prove create, reload,
+edit/pause, yearly resume, run-due exactly once, no duplicate on a second run,
+and deletion preserving the generated ledger transaction. Deployed-host
+acceptance remains open.
+
 ## Task 4 ownership boundary
 
 The native implementation remains in

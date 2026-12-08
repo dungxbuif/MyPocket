@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { BaseButton } from "../atoms/BaseButton";
 import { Divider } from "../atoms/Divider";
 import { BaseSelect, FormField } from "../atoms/FormField";
 import { StatusMessage } from "../atoms/StatusMessage";
 import { Text } from "../atoms/Text";
-import { updateAccountTimezone, type UserProfile } from "../../services/auth";
+import { getStoredToken, updateAccountTimezone, type UserProfile } from "../../services/auth";
 import { ProfileHeroCard } from "../molecules/ProfileHeroCard";
-import { Wallet, Layers3, MessageSquareText, PieChart, BarChart3, Repeat2, Plane, ChartNoAxesCombined } from "lucide-react";
+import { Wallet, Layers3, MessageSquareText, PieChart, BarChart3, Repeat2, Plane, ChartNoAxesCombined, HandCoins, CreditCard, Bell, Landmark, KeyRound, Settings, CalendarDays } from "lucide-react";
 import { AccountMenuRow } from "../molecules/AccountMenuRow";
 import { SurfaceCard } from "../atoms/SurfaceCard";
+import { accountMonthKey } from "../../services/accountTime";
+import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 
 export function AccountPanel({
   user,
@@ -19,7 +22,9 @@ export function AccountPanel({
   onLogout: () => void;
   onTimezoneChange: (user: UserProfile) => void;
 }) {
-  const [timezone, setTimezone] = useState(user?.timezone ?? "Asia/Ho_Chi_Minh");
+  const navigate = useNavigate();
+  const timezone = useAccountTimezone();
+  const [timezoneValue, setTimezoneValue] = useState(user?.timezone ?? "Asia/Ho_Chi_Minh");
   const [savingTimezone, setSavingTimezone] = useState(false);
   const [timezoneMessage, setTimezoneMessage] = useState("");
   const [timezoneError, setTimezoneError] = useState("");
@@ -30,16 +35,16 @@ export function AccountPanel({
   }, [user?.timezone]);
 
   useEffect(() => {
-    setTimezone(user?.timezone ?? "Asia/Ho_Chi_Minh");
+    setTimezoneValue(user?.timezone ?? "Asia/Ho_Chi_Minh");
   }, [user?.timezone]);
 
   const saveTimezone = async () => {
-    if (!user || savingTimezone || timezone === user.timezone) return;
+    if (!user || savingTimezone || timezoneValue === user.timezone) return;
     setSavingTimezone(true);
     setTimezoneMessage("");
     setTimezoneError("");
     try {
-      const updated = await updateAccountTimezone(timezone);
+      const updated = await updateAccountTimezone(timezoneValue, false, getStoredToken());
       onTimezoneChange(updated);
       setTimezoneMessage("Đã cập nhật múi giờ tài khoản.");
     } catch (error) {
@@ -62,9 +67,23 @@ export function AccountPanel({
         <Divider className="mx-4" />
         <AccountMenuRow to="/account/recurring" icon={Repeat2} label="Giao dịch định kỳ" />
         <Divider className="mx-4" />
+        <AccountMenuRow to="/account/obligations" icon={HandCoins} label="Sổ nợ" />
+        <Divider className="mx-4" />
         <AccountMenuRow to="/account/travel" icon={Plane} label="Travel Mode" />
         <Divider className="mx-4" />
         <AccountMenuRow to="/account/portfolio" icon={ChartNoAxesCombined} label="Danh mục đầu tư" />
+        <Divider className="mx-4" />
+        <AccountMenuRow to="/account/credit" icon={CreditCard} label="Sổ tín dụng" />
+        <Divider className="mx-4" />
+        <AccountMenuRow to="/account/notifications" icon={Bell} label="Thông báo" />
+        <Divider className="mx-4" />
+        <AccountMenuRow to="/account/bank-imports" icon={Landmark} label="Nhập thông báo ngân hàng" />
+        <Divider className="mx-4" />
+        <AccountMenuRow to="/account/api-keys" icon={KeyRound} label="API Keys" />
+        <Divider className="mx-4" />
+        <AccountMenuRow to="/account/settings" icon={Settings} label="Cài đặt" />
+        <Divider className="mx-4" />
+        <AccountMenuRow onClick={() => void navigate({ to: "/months/$month", params: { month: accountMonthKey(new Date(), timezone) } })} icon={CalendarDays} label="Tháng" />
         <Divider className="mx-4" />
         <AccountMenuRow to="/reports" icon={BarChart3} label="Báo cáo" />
         <Divider className="mx-4" />
@@ -74,32 +93,14 @@ export function AccountPanel({
         <Text weight="semibold">Múi giờ</Text>
         <Text size="sm" tone="secondary">Ngày và tháng trong báo cáo dùng múi giờ này. Đổi múi giờ không thay đổi thời điểm giao dịch đã lưu.</Text>
         <FormField label="Múi giờ tài khoản">
-          <BaseSelect value={timezone} disabled={savingTimezone} onChange={event => { setTimezone(event.target.value); setTimezoneMessage(""); setTimezoneError(""); }}>
+          <BaseSelect value={timezoneValue} disabled={savingTimezone} onChange={event => { setTimezoneValue(event.target.value); setTimezoneMessage(""); setTimezoneError(""); }}>
             {timezones.map(value => <option key={value} value={value}>{value}</option>)}
           </BaseSelect>
         </FormField>
         {timezoneError ? <StatusMessage tone="danger">{timezoneError}</StatusMessage> : null}
         {timezoneMessage ? <StatusMessage>{timezoneMessage}</StatusMessage> : null}
-        <BaseButton className="w-full" disabled={savingTimezone || timezone === user?.timezone} loading={savingTimezone} onClick={() => void saveTimezone()}>Lưu múi giờ</BaseButton>
+        <BaseButton className="w-full" disabled={savingTimezone || timezoneValue === user?.timezone} loading={savingTimezone} onClick={() => void saveTimezone()}>Lưu múi giờ</BaseButton>
       </SurfaceCard>
-      {/* Cài đặt dữ liệu chưa có backend contract nên tạm không render. */}
-      {/* <section className="rounded-3xl bg-card p-2">
-        {items.map((item) => {
-          const Icon = item.icon;
-          return (
-            <button key={item.title} className="flex w-full items-center gap-3 rounded-2xl p-3 text-left hover:bg-row">
-              <div className="grid h-10 w-10 place-items-center rounded-full bg-success-soft text-action">
-                <Icon size={18} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold">{item.title}</p>
-                <p className="truncate text-sm text-secondary">{item.detail}</p>
-              </div>
-              <ChevronRight size={18} className="text-secondary" />
-            </button>
-          );
-        })}
-      </section> */}
     </>
   );
 }
