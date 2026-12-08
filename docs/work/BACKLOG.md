@@ -70,18 +70,20 @@ ledger GET is held aborts A's export with no A file/status before B exports its
 own rows under B's Bearer. Storage, console and URLs stay free of CSV contents
 and credentials. Deployed-host UAT and the web reminder contract remain open.
 
-The Web daily reminder backend slice is implemented locally: migration 000062,
-owner preference, owner-scoped Push subscriptions, provider/DNS validation,
-capability-gated enable, revoke semantics and pure due/claim tests. A pre-merge
-review fix enforces one active owner per Push endpoint through a partial unique
-index and transfers the row when another owner registers the same browser,
-disabling the previous owner if it was their last destination. Owner
-preference enable/disable, registration/transfer and revoke now share a
-PostgreSQL owner advisory lock so a concurrent last revoke cannot leave an
-enabled preference with zero subscriptions. It deliberately reports delivery
-unavailable until the sender/worker slice lands, so no web toggle or parity
-claim is open yet. Remaining: VAPID sender, service worker, Settings UI, worker
-hookup, production secrets and browser/device UAT.
+The Web daily reminder backend is implemented locally: migrations 000062 and
+000063, owner preference, owner-scoped Push subscriptions, provider/DNS
+validation, capability-gated enable, revoke semantics and pure due tests. The
+durable owner/local-date delivery queue uses `FOR UPDATE SKIP LOCKED`, an
+explicit lease, per-browser target rows, bounded same-local-day retries and
+404/410 revocation; a prior day is expired, never backfilled. The official
+webpush-go sender validates the VAPID pair, re-validates and pins a public
+endpoint at send time, refuses redirects and never logs endpoint/key material.
+`WEB_PUSH_ENABLED` defaults to false; `delivery_available` is fail-closed on
+valid configuration plus a fresh sender-worker heartbeat, and enabling also
+requires an active subscription. Owner preference enable/disable,
+registration/transfer and revoke share a PostgreSQL owner advisory lock. The
+browser service worker, Settings UI, production VAPID secrets and real
+browser/device UAT remain open, so no web toggle or parity claim is open yet.
 
 Transaction search now passes real-root Chromium owner-handoff acceptance at
 375 px (4/4 twice). Owner A filters by keyword/type/category/wallet on

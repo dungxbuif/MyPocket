@@ -7,7 +7,7 @@ status: implemented
 # Recurring worker
 
 `backend/cmd/worker` is a separate process sharing the API's PostgreSQL repositories
-and account-timezone logic. Each pass handles six independent operations:
+and account-timezone logic. Each pass handles seven independent operations:
 
 1. Materialize due recurring transactions for owners with active schedules.
 2. Ensure current periods for active recurring budget series, using the existing
@@ -23,6 +23,14 @@ and account-timezone logic. Each pass handles six independent operations:
    BTMC and BTMH adapters follow the official-source contracts used by the n8n
    Hanoi gold workflow, store only validated buyback quotes in VND per chỉ, and
    fence overlapping worker instances with `market_poll_claims`.
+7. When Web Push is explicitly enabled and configured, enqueue one durable
+   owner/local-date daily reminder after the selected minute, claim due rows
+   with `FOR UPDATE SKIP LOCKED` and a lease, and send a generic VAPID Web Push
+   to each active browser target. The worker re-validates the endpoint and pins
+   a public destination at send time, refuses redirects, retries transient
+   failures within the account-local day, and revokes 404/410 destinations.
+   It never backfills a prior local day and writes a heartbeat used by the API
+   capability gate.
 
 An error in one operation is logged and does not skip the other operations.
 The worker does not duplicate schedule calculations or write month-report snapshots.
@@ -62,3 +70,12 @@ fences sent/retry/revoked/failed updates by lease. APNs is disabled by default;
 valid `APNS_TEAM_ID`, `APNS_KEY_ID`, `APNS_TOPIC`, `APNS_PRIVATE_KEY` and
 environment are required, and invalid enabled configuration fails worker
 startup. Apple entitlements and signed-device acceptance remain external gates.
+
+Web Push daily reminders use the same worker loop. `WEB_PUSH_ENABLED=false` by
+default; when true, valid `WEB_PUSH_VAPID_PUBLIC_KEY`,
+`WEB_PUSH_VAPID_PRIVATE_KEY` (or `_FILE`) and `WEB_PUSH_VAPID_SUBJECT` are
+required, and invalid enabled configuration fails worker startup. The worker
+uses migrations `000062`/`000063`, records
+`daily_reminder_worker_heartbeats` on every pass, and the API advertises
+`delivery_available` only while that heartbeat is fresh. The browser service
+worker and Settings UI remain a separate slice.

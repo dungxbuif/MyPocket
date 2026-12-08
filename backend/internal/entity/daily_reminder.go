@@ -12,6 +12,12 @@ const (
 	DefaultDailyReminderMinuteOfDay = 21 * 60
 	// MaxDailyReminderMinuteOfDay is 23:59.
 	MaxDailyReminderMinuteOfDay = 24*60 - 1
+	// DailyReminderWorkerID identifies the sender-capable worker heartbeat. The
+	// API reports delivery as available only while this heartbeat is fresh.
+	DailyReminderWorkerID = "web-push-daily-reminder"
+	// DailyReminderMaxTargetAttempts bounds transient retries per subscription
+	// for one local day. A failed target is terminal and is not re-blasted later.
+	DailyReminderMaxTargetAttempts = 5
 )
 
 var (
@@ -54,16 +60,93 @@ type WebPushSubscription struct {
 
 func (WebPushSubscription) TableName() string { return "web_push_subscriptions" }
 
-// DailyReminderClaim is the durable idempotency key for one owner and one
-// account-local calendar date. The unique primary key is the claim.
+// Daily reminder delivery states. One row per owner and account-local date is
+// both the idempotency key and the durable queue entry. A worker leases the row
+// while it attempts delivery; an expired lease makes the row claimable again
+// after a crash, and a terminal state prevents a later duplicate send.
+const (
+	DailyReminderDeliveryPending    = "pending"
+	DailyReminderDeliveryProcessing = "processing"
+	DailyReminderDeliveryRetry      = "retry"
+	DailyReminderDeliverySent       = "sent"
+	DailyReminderDeliveryFailed     = "failed"
+	DailyReminderDeliveryExpired    = "expired"
+	DailyReminderDeliveryCancelled  = "cancelled"
+)
+
+// Daily reminder per-subscription target states. The target rows let a retry
+// skip a browser that already received the reminder while another browser that
+// failed transiently is tried again.
+const (
+	DailyReminderTargetPending   = "pending"
+	DailyReminderTargetRetry     = "retry"
+	DailyReminderTargetSent      = "sent"
+	DailyReminderTargetRevoked   = "revoked"
+	DailyReminderTargetFailed    = "failed"
+	DailyReminderTargetCancelled = "cancelled"
+)
+
+// DailyReminderClaim is the durable idempotency key and delivery queue row for
+// one owner and one account-local calendar date. The unique primary key is the
+// claim. Timezone is the account timezone used when the row was enqueued; the
+// worker re-reads the current timezone before sending.
 type DailyReminderClaim struct {
-	OwnerID   string    `gorm:"primaryKey"`
-	LocalDate time.Time `gorm:"type:date;primaryKey"`
-	Timezone  string    `gorm:"not null"`
-	ClaimedAt time.Time `gorm:"not null"`
+	OwnerID     string     `gorm:"primaryKey"`
+	LocalDate   time.Time  `gorm:"type:date;primaryKey"`
+	Timezone    string     `gorm:"not null"`
+	ClaimedAt   time.Time  `gorm:"not null"`
+	State       string     `gorm:"not null;default:pending"`
+	Attempts    int        `gorm:"not null;default:0"`
+	AvailableAt time.Time  `gorm:"not null"`
+	LeaseUntil  *time.Time `gorm:"column:lease_until"`
+	SentAt      *time.Time `gorm:"column:sent_at"`
+	LastError   string     `gorm:"column:last_error;not null;default:''"`
+	UpdatedAt   time.Time  `gorm:"not null"`
 }
 
 func (DailyReminderClaim) TableName() string { return "daily_reminder_claims" }
+
+// DailyReminderDeliveryTarget is the per-subscription state for one owner/date
+// delivery. SubscriptionID is intentionally not a composite owner foreign key:
+// an active endpoint can transfer to another owner, and the sender must then
+// refuse to deliver the previous owner's reminder to the new owner's browser.
+type DailyReminderDeliveryTarget struct {
+	OwnerID        string     `gorm:"primaryKey"`
+	LocalDate      time.Time  `gorm:"type:date;primaryKey"`
+	SubscriptionID string     `gorm:"primaryKey"`
+	State          string     `gorm:"not null;default:pending"`
+	Attempts       int        `gorm:"not null;default:0"`
+	AvailableAt    time.Time  `gorm:"not null"`
+	SentAt         *time.Time `gorm:"column:sent_at"`
+	LastError      string     `gorm:"column:last_error;not null;default:''"`
+	CreatedAt      time.Time  `gorm:"not null"`
+	UpdatedAt      time.Time  `gorm:"not null"`
+}
+
+func (DailyReminderDeliveryTarget) TableName() string {
+	return "daily_reminder_delivery_targets"
+}
+
+// DailyReminderSchedule is one enabled owner schedule joined with the current
+// account timezone. It carries no endpoint or key material.
+type DailyReminderSchedule struct {
+	OwnerID     string `gorm:"column:owner_id"`
+	MinuteOfDay int    `gorm:"column:minute_of_day"`
+	Timezone    string `gorm:"column:timezone"`
+}
+
+// DailyReminderWorkerHeartbeat is operational metadata only. The API uses the
+// newest heartbeat to prove that a sender-capable worker is actually deployed;
+// it never contains owner data, endpoints or key material.
+type DailyReminderWorkerHeartbeat struct {
+	WorkerID    string    `gorm:"primaryKey"`
+	HeartbeatAt time.Time `gorm:"not null"`
+	UpdatedAt   time.Time `gorm:"not null"`
+}
+
+func (DailyReminderWorkerHeartbeat) TableName() string {
+	return "daily_reminder_worker_heartbeats"
+}
 
 // DailyReminderDue is the pure result of evaluating one owner's reminder
 // schedule at an instant. LocalDate is the account-local YYYY-MM-DD label used

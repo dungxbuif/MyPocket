@@ -54,16 +54,16 @@ func TestMigrationHistoryIsOrderedAndHasCurrentRolloutFiles(t *testing.T) {
 		}
 	}
 
-	for _, version := range []int{35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62} {
+	for _, version := range []int{35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63} {
 		if _, ok := versions[version]; !ok {
 			t.Fatalf("current release migration %06d is missing", version)
 		}
 	}
-	if got := ordered[len(ordered)-1]; got != 62 {
-		t.Fatalf("latest migration=%06d, want 000062", got)
+	if got := ordered[len(ordered)-1]; got != 63 {
+		t.Fatalf("latest migration=%06d, want 000063", got)
 	}
 
-	for _, version := range []int{36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62} {
+	for _, version := range []int{36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63} {
 		name := fmt.Sprintf("%06d_", version)
 		foundDown := false
 		for _, entry := range entries {
@@ -247,6 +247,39 @@ func TestWebDailyReminderMigrationIsOwnerScopedAndSecretSafe(t *testing.T) {
 	for _, table := range []string{"DAILY_REMINDER_CLAIMS", "WEB_PUSH_SUBSCRIPTIONS", "DAILY_REMINDER_PREFERENCES"} {
 		if !strings.Contains(downSQL, "DROP TABLE IF EXISTS "+table) {
 			t.Errorf("000062 down migration does not drop %s", table)
+		}
+	}
+}
+
+func TestWebPushDeliveryQueueMigrationIsOwnerScopedAndLeasable(t *testing.T) {
+	up, err := migrationFiles.ReadFile("000063_web_daily_reminder_delivery.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	down, err := migrationFiles.ReadFile("000063_web_daily_reminder_delivery.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql, downSQL := strings.ToUpper(string(up)), strings.ToUpper(string(down))
+	for _, required := range []string{
+		`OWNER_ID TEXT NOT NULL REFERENCES "USER"(ID) ON DELETE CASCADE`,
+		"SUBSCRIPTION_ID TEXT NOT NULL REFERENCES WEB_PUSH_SUBSCRIPTIONS(ID) ON DELETE CASCADE",
+		"LOCAL_DATE DATE NOT NULL",
+		"STATE IN ('PENDING', 'PROCESSING', 'RETRY', 'SENT', 'FAILED', 'EXPIRED', 'CANCELLED')",
+		"PRIMARY KEY (OWNER_ID, LOCAL_DATE, SUBSCRIPTION_ID)",
+		"DAILY_REMINDER_DELIVERY_TARGETS_READY_IDX",
+		"WHERE STATE IN ('PENDING', 'RETRY')",
+		"LEASE_UNTIL TIMESTAMPTZ",
+		"ATTEMPTS INTEGER NOT NULL DEFAULT 0",
+		"DAILY_REMINDER_WORKER_HEARTBEATS",
+	} {
+		if !strings.Contains(sql, required) {
+			t.Errorf("000063_web_daily_reminder_delivery.up.sql missing queue contract %q", required)
+		}
+	}
+	for _, table := range []string{"DAILY_REMINDER_WORKER_HEARTBEATS", "DAILY_REMINDER_DELIVERY_TARGETS"} {
+		if !strings.Contains(downSQL, "DROP TABLE IF EXISTS "+table) {
+			t.Errorf("000063 down migration does not drop %s", table)
 		}
 	}
 }

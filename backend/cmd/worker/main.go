@@ -61,6 +61,25 @@ func main() {
 	var pushDeliveryRepository repository.PushDeliveryRepository
 	var pushTokenDeliveryRepository repository.PushTokenDeliveryRepository
 	var pushTransport push.Transport
+	var dailyReminderDeliveryRepository repository.DailyReminderDeliveryRepository
+	var dailyReminderTransport push.WebPushTransport
+	dailyReminderEndpoints := usecase.NewWebPushEndpointValidator()
+	if cfg.WebPushEnabled {
+		webPushConfig := push.WebPushConfig{
+			Enabled:         true,
+			VAPIDPublicKey:  cfg.WebPushVAPIDPublicKey,
+			VAPIDPrivateKey: cfg.WebPushVAPIDPrivateKey,
+			Subject:         cfg.WebPushVAPIDSubject,
+			TTL:             dailyReminderWebPushTTL,
+		}
+		if webPushTransport, transportErr := push.NewWebPushTransport(webPushConfig); transportErr != nil {
+			log.Fatalf("web push sender configuration invalid; configure WEB_PUSH_VAPID_* secrets")
+		} else {
+			dailyReminderTransport = webPushTransport
+			dailyReminderDeliveryRepository = repo.NewDailyReminderPostgresRepository(database)
+			log.Printf("web push daily reminder worker active")
+		}
+	}
 	if cfg.APNsEnabled {
 		apnsConfig := push.Config{
 			Enabled:     true,
@@ -124,6 +143,15 @@ func main() {
 		if pushTransport != nil {
 			if processed, err := runPushDeliveryPass(context.Background(), pushDeliveryRepository, pushTokenDeliveryRepository, pushTransport, strings.ToLower(strings.TrimSpace(cfg.APNsEnvironment)), time.Now().UTC()); err != nil {
 				log.Printf("push delivery worker pass failed after %d delivery(s): %v", processed, err)
+			}
+		}
+		if dailyReminderTransport != nil {
+			now := time.Now().UTC()
+			if err := dailyReminderDeliveryRepository.RecordDailyReminderWorkerHeartbeat(context.Background(), now); err != nil {
+				log.Printf("daily reminder worker heartbeat failed: %v", err)
+			}
+			if result, err := runDailyReminderPass(context.Background(), dailyReminderDeliveryRepository, dailyReminderTransport, dailyReminderEndpoints, now); err != nil {
+				log.Printf("daily reminder worker pass failed after enqueued=%d sent=%d retried=%d revoked=%d failed=%d: %v", result.Enqueued, result.Sent, result.Retried, result.Revoked, result.Failed, err)
 			}
 		}
 		if advisorExpiry != nil {

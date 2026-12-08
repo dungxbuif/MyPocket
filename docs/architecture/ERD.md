@@ -76,11 +76,28 @@ check requires `https://`; application validation further restricts hosts to
 documented push services and rejects private/link-local/loopback resolutions.
 
 `daily_reminder_claims` has a composite primary key `(owner_id, local_date)`
-with `owner_id` FK `user` `ON DELETE CASCADE`, the account timezone used for the
-claim and `claimed_at`. Insert-on-conflict returns no row on a retry, giving
-overlapping workers one durable claim per owner-local date. Claims and
-preferences are separate so the due calculation stays pure and testable; the
-worker hookup and actual VAPID sender are the next slice.
+with `owner_id` FK `user` `ON DELETE CASCADE`, the account timezone used when
+the row was enqueued and `claimed_at`. Migration `000063` extends the same row
+into the durable delivery queue: `state` (`pending`, `processing`, `retry`,
+`sent`, `failed`, `expired`, `cancelled`), `attempts`, `available_at`,
+`lease_until`, `sent_at` and a bounded `last_error`. A worker claims due rows
+with `FOR UPDATE SKIP LOCKED` and a lease; an expired `processing` lease is
+reclaimable after a crash, and terminal states prevent a duplicate send. Rows
+created by the earlier slice are marked `expired` and are never backfilled.
+`daily_reminder_claims_ready_idx` serves due/retry polling.
+
+`daily_reminder_delivery_targets` has a composite primary key `(owner_id,
+local_date, subscription_id)` with FKs to the claim and the subscription, both
+`ON DELETE CASCADE`. Per-browser `state`, `attempts`, `available_at`, `sent_at`
+and bounded `last_error` let a retry skip a destination that already accepted
+the reminder; a 404/410 target is `revoked`. The composite claim FK is
+`daily_reminder_delivery_targets_delivery_fk`.
+
+`daily_reminder_worker_heartbeats` stores only `worker_id`, `heartbeat_at` and
+`updated_at`. The API reports `delivery_available` only while the sender
+worker's heartbeat is fresh, so a configured secret alone cannot advertise
+delivery. Claims, targets and preferences are separate so the due calculation
+stays pure and testable.
 
 ## Field Ownership
 
@@ -200,8 +217,9 @@ Nguồn: [UI Quản lý nhóm](../design/system/DESIGN.md#account--quản-lý-nh
 - Rollbacks of `000014`/`000015` refuse to drop user jar/note data. Do not run destructive down migrations against populated environments. `000013` rollback retains account timezone preferences.
 - Adjustment ledger, credit/debt semantics, and recurring execution remain separate designs. Paired internal transfers are implemented through migration `000016`; pair edit/delete and replay idempotency remain follow-up work.
 - Migration `000062` adds owner reminder preferences, standards-based Web Push subscriptions and owner/local-date due claims; it stores no client-readable secrets and does not enable a sender by itself.
+- Migration `000063` turns the claim row into a leased delivery queue, adds per-subscription delivery targets and the sender-worker heartbeat table. Existing claims are marked `expired` so a pre-migration day is never sent later.
 
 ## Linked Decisions
 
-- [ADR-032 — Web Push daily reminder boundary](../decisions/ADR-032-web-push-daily-reminder.md) (accepted 2026-12-08; persistence/API slice implemented, sender/UI deferred).
+- [ADR-032 — Web Push daily reminder boundary](../decisions/ADR-032-web-push-daily-reminder.md) (accepted 2026-12-08; persistence/API and backend sender/worker implemented, browser UI deferred).
 - [ADR-008 — Account timezone and calendar dates](../decisions/ADR-008-account-timezone-and-calendar-dates.md) (proposed; implementation evidence recorded, owner decision status remains human-owned).

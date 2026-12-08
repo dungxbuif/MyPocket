@@ -17,6 +17,7 @@ type Config struct {
 	AIAdvisorGroundingEnabled        bool
 	FinanceAssistantURL              string
 	FinanceAssistantSecret           string
+	WebPushEnabled                   bool
 	WebPushVAPIDPublicKey            string
 	WebPushVAPIDPrivateKey           string
 	WebPushVAPIDSubject              string
@@ -68,6 +69,7 @@ func Load() Config {
 		AIAdvisorGroundingEnabled:        getenvBool("AI_ADVISOR_GROUNDING_ENABLED", false),
 		FinanceAssistantURL:              getenv("FINANCE_ASSISTANT_URL", ""),
 		FinanceAssistantSecret:           getenvOrFile("FINANCE_ASSISTANT_ASSERTION_SECRET", "FINANCE_ASSISTANT_ASSERTION_SECRET_FILE", ""),
+		WebPushEnabled:                   getenvBool("WEB_PUSH_ENABLED", false),
 		WebPushVAPIDPublicKey:            getenv("WEB_PUSH_VAPID_PUBLIC_KEY", ""),
 		WebPushVAPIDPrivateKey:           getenvOrFile("WEB_PUSH_VAPID_PRIVATE_KEY", "WEB_PUSH_VAPID_PRIVATE_KEY_FILE", ""),
 		WebPushVAPIDSubject:              getenv("WEB_PUSH_VAPID_SUBJECT", ""),

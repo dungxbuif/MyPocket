@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/mypocket/backend/internal/infrastructure/push"
 )
 
 var ErrWebPushEndpointInvalid = errors.New("web push endpoint is invalid")
@@ -20,24 +22,6 @@ var defaultWebPushServiceHosts = []string{
 	"web.push.apple.com",
 	"notify.windows.com",
 }
-
-var unsafeDestinationRanges = func() []*net.IPNet {
-	cidrs := []string{
-		"0.0.0.0/8",
-		"100.64.0.0/10",
-		"192.0.0.0/24",
-		"198.18.0.0/15",
-		"240.0.0.0/4",
-	}
-	result := make([]*net.IPNet, 0, len(cidrs))
-	for _, cidr := range cidrs {
-		_, network, err := net.ParseCIDR(cidr)
-		if err == nil {
-			result = append(result, network)
-		}
-	}
-	return result
-}()
 
 // WebPushEndpointValidator validates untrusted subscription endpoints before
 // they are persisted. Delivery code must still refuse redirects; this layer
@@ -54,40 +38,48 @@ func NewWebPushEndpointValidator() WebPushEndpointValidator {
 // Validate returns the normalized endpoint and host. Callers must store both
 // server-side and never return the endpoint or keys to a browser.
 func (v WebPushEndpointValidator) Validate(ctx context.Context, raw string) (string, string, error) {
+	normalized, host, _, err := v.ValidateWithIPs(ctx, raw)
+	return normalized, host, err
+}
+
+// ValidateWithIPs is the send-time variant: it returns the exact public
+// addresses that passed validation so the HTTP client can pin them instead of
+// resolving the hostname a second time (a DNS-rebinding window).
+func (v WebPushEndpointValidator) ValidateWithIPs(ctx context.Context, raw string) (string, string, []net.IP, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || len(raw) > 2048 {
-		return "", "", ErrWebPushEndpointInvalid
+		return "", "", nil, ErrWebPushEndpointInvalid
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil ||
 		parsed.Fragment != "" || parsed.RawFragment != "" || parsed.Opaque != "" || parsed.Path == "" {
-		return "", "", ErrWebPushEndpointInvalid
+		return "", "", nil, ErrWebPushEndpointInvalid
 	}
 	if port := parsed.Port(); port != "" && port != "443" {
-		return "", "", ErrWebPushEndpointInvalid
+		return "", "", nil, ErrWebPushEndpointInvalid
 	}
 	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
 	if host == "" || net.ParseIP(host) != nil {
-		return "", "", ErrWebPushEndpointInvalid
+		return "", "", nil, ErrWebPushEndpointInvalid
 	}
 	allowed := v.AllowedHosts
 	if len(allowed) == 0 {
 		allowed = defaultWebPushServiceHosts
 	}
 	if !webPushHostAllowed(host, allowed) {
-		return "", "", ErrWebPushEndpointInvalid
+		return "", "", nil, ErrWebPushEndpointInvalid
 	}
 	ips, err := v.resolve(ctx, host)
 	if err != nil || len(ips) == 0 {
-		return "", "", ErrWebPushEndpointInvalid
+		return "", "", nil, ErrWebPushEndpointInvalid
 	}
 	for _, ip := range ips {
 		if unsafeWebPushDestination(ip) {
-			return "", "", ErrWebPushEndpointInvalid
+			return "", "", nil, ErrWebPushEndpointInvalid
 		}
 	}
 	parsed.Host = host
-	return parsed.String(), host, nil
+	return parsed.String(), host, append([]net.IP(nil), ips...), nil
 }
 
 func (v WebPushEndpointValidator) resolve(ctx context.Context, host string) ([]net.IP, error) {
@@ -113,14 +105,5 @@ func webPushHostAllowed(host string, allowed []string) bool {
 }
 
 func unsafeWebPushDestination(ip net.IP) bool {
-	if ip == nil || !ip.IsGlobalUnicast() || ip.IsLoopback() || ip.IsPrivate() ||
-		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
-		return true
-	}
-	for _, network := range unsafeDestinationRanges {
-		if network.Contains(ip) {
-			return true
-		}
-	}
-	return false
+	return !push.IsPublicWebPushDestination(ip)
 }

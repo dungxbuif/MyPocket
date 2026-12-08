@@ -136,11 +136,11 @@ Proof before parity claim:
 
 ## Delivery slices and reconciliation
 
-The first implementation slice should define persistence, API and due-time
-worker tests. The second should add sender, service worker and Settings UI.
-Do not release an enabled toggle or claim parity before a real push send and
-supported-device acceptance. Each slice gets its own test evidence and loop
-guard. Update the parity matrix, validation matrix, API and data architecture,
+The first implementation slice defined persistence, API and due-time tests.
+The second adds the backend sender and worker; a third client slice must add
+the service worker and Settings UI. Do not release an enabled toggle or claim
+parity before a real push send and supported-device acceptance. Each slice gets
+its own test evidence and loop guard. Update the parity matrix, validation matrix, API and data architecture,
 Settings spec, `docs/CONTEXT.md`, backlog and changelog as behavior lands.
 Record a durable ADR for the web-push delivery/permission boundary. This
 detail design is approved by the owner's existing full-parity delegation;
@@ -166,8 +166,26 @@ concurrent last revoke. Evidence is recorded in
 [VALIDATION_MATRIX](../VALIDATION_MATRIX.md) and the boundary is
 [ADR-032](../../decisions/ADR-032-web-push-daily-reminder.md).
 
-Deferred and still open: VAPID sender, service worker, Settings UI, worker
-hookup and integration with a fake/real Push service, production secret
-provisioning, browser/real-device UAT, and any in-app inbox fallback. Slice 2
-must wire the due claim and capability flag before an enabled reminder can be
-claimed or released.
+## Slice 2 backend implementation status — 2026-12-08
+
+Implemented: migration `000063_web_daily_reminder_delivery` turns the claim row
+into a durable queue (state, attempts, availability, lease, sent/error) and adds
+per-browser delivery targets plus a sender-worker heartbeat; pre-existing
+claims are marked `expired`. The worker enqueues due owners after the selected
+minute, claims with `FOR UPDATE SKIP LOCKED`, re-checks the current preference
+and local date, sends through `webpush-go` v1.4.0 with VAPID, retries transient
+failures with a bounded attempt count inside the account-local day, revokes
+404/410 targets and settles the delivery state under a lease fence. A prior
+local day is never backfilled, and a retry skips a browser that already
+accepted the reminder. The sender re-validates the endpoint at send time and
+connects only to a verified public address with redirects and proxy use
+disabled; VAPID private material is never logged or returned. `WEB_PUSH_ENABLED`
+defaults to false. The API advertises `delivery_available` only when the VAPID
+configuration validates and the worker heartbeat is fresh, and enabling also
+requires an active subscription. Evidence is recorded in
+[VALIDATION_MATRIX](../VALIDATION_MATRIX.md).
+
+Deferred and still open: browser service worker, Settings UI, production VAPID
+secret provisioning, real Push-service/browser/device UAT, and any in-app inbox
+fallback. The backend delivery path is ready for the client slice, but no web
+toggle or parity claim is released yet.

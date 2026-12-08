@@ -16,6 +16,15 @@ type dailyReminderUserStub struct{ user *entity.User }
 
 func (s dailyReminderUserStub) FindByID(string) (*entity.User, error) { return s.user, nil }
 
+type dailyReminderActivationStub struct {
+	active bool
+	err    error
+}
+
+func (s dailyReminderActivationStub) DailyReminderWorkerActive(context.Context, time.Time, time.Duration) (bool, error) {
+	return s.active, s.err
+}
+
 type dailyReminderRepoStub struct {
 	preference    *entity.DailyReminderPreference
 	subscriptions []entity.WebPushSubscription
@@ -179,6 +188,47 @@ func TestDailyReminderEnablePersistsWhenSendCapable(t *testing.T) {
 	}
 	if repo.saved == nil || !repo.saved.Enabled {
 		t.Fatal("preference was not persisted")
+	}
+}
+
+func TestDailyReminderDeliveryFailsClosedWithoutFreshWorkerActivation(t *testing.T) {
+	enabled, minute := true, 1260
+	for _, tc := range []struct {
+		name       string
+		activation dailyReminderActivationStub
+	}{
+		{"heartbeat absent", dailyReminderActivationStub{}},
+		{"heartbeat check errors", dailyReminderActivationStub{err: errors.New("database unavailable")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &dailyReminderRepoStub{subscriptions: []entity.WebPushSubscription{{ID: "sub-1", OwnerID: "owner-1"}}}
+			service := newDailyReminderTestService(repo)
+			service.Activation = tc.activation
+			status, err := service.Status(context.Background(), "owner-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !status.Capability.SenderConfigured || status.Capability.DeliveryAvailable || status.Capability.CanEnable || status.Capability.Operational {
+				t.Fatalf("activation gate must fail closed: %+v", status.Capability)
+			}
+			if _, err := service.UpdatePreference(context.Background(), "owner-1", DailyReminderPreferenceInput{Enabled: &enabled, MinuteOfDay: &minute}); !errors.Is(err, ErrDailyReminderDeliveryUnavailable) {
+				t.Fatalf("enable without activation err=%v", err)
+			}
+			if repo.saved != nil {
+				t.Fatal("failed enable must not persist a preference")
+			}
+		})
+	}
+
+	repo := &dailyReminderRepoStub{subscriptions: []entity.WebPushSubscription{{ID: "sub-1", OwnerID: "owner-1"}}}
+	service := newDailyReminderTestService(repo)
+	service.Activation = dailyReminderActivationStub{active: true}
+	status, err := service.Status(context.Background(), "owner-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !status.Capability.DeliveryAvailable || !status.Capability.CanEnable {
+		t.Fatalf("fresh activation must be deliverable: %+v", status.Capability)
 	}
 }
 

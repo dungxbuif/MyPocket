@@ -52,23 +52,25 @@ run (1/1) at 375 px. It proves real list/mark-read, persisted state, a real
 notification preference was inspected only; delivery and deployed-host UAT
 remain open.
 
-The first Web daily reminder backend slice is implemented in migration 000062:
+The Web daily reminder backend is implemented in migrations 000062/000063:
 owner preference, owner-scoped standards-based Push subscriptions, provider
 allowlist plus DNS/IP/key validation, authenticated read/update/register/revoke
-routes, capability-gated enabling and pure due/claim semantics. Endpoint and key
-material stay server-side; revoking the last subscription disables the
-preference; one owner+local-date claim prevents duplicate sends. A pre-merge
-review fix makes one browser endpoint globally exclusive while active: a new
-owner registering an endpoint transfers the single row, clears prior delivery
-state and disables the previous owner when it was their last destination.
-Preference enable/disable, registration/transfer and revoke now share a
-PostgreSQL owner advisory transaction lock (both owners in sorted order for a
-transfer), so an enable cannot commit after a concurrent last revoke. Two-owner
-transfer and enable-vs-revoke concurrency tests pass; the full backend suite is
-green on an isolated migrated fixture. The API still reports delivery
-unavailable until the sender/worker slice lands, so no web toggle or parity
-claim is open. Sender, service worker, Settings UI, worker hookup, production
-secrets and real-device UAT remain next. See
+routes, capability-gated enabling and pure due semantics. Migration 000063
+turns the owner+local-date claim into a durable delivery queue with a worker
+lease, retry availability, per-browser targets and a sender-worker heartbeat.
+The worker claims with `FOR UPDATE SKIP LOCKED`, sends a generic payload through
+webpush-go/VAPID, retries transient failures within the account-local day,
+revokes 404/410 subscriptions and never backfills a prior day; the sender
+re-validates and pins the endpoint and refuses redirects. Endpoint, P-256 DH,
+auth-key and VAPID private material stay server-side. `WEB_PUSH_ENABLED`
+defaults to false; `delivery_available` requires valid VAPID configuration plus
+a fresh worker heartbeat, and enabling also requires an active subscription. A
+browser endpoint remains globally exclusive while active, and preference,
+registration/transfer and revoke share a PostgreSQL owner advisory lock. Queue,
+lease, retry, revocation, no-backfill, worker, VAPID and SSRF tests pass and the
+full backend suite is green on an isolated migrated fixture. Browser service
+worker, Settings UI, production VAPID secrets and real-device UAT remain next,
+so no web toggle or parity claim is open. See
 [detail design](work/tickets/WEB-DAILY-REMINDER-20261208-DETAIL_DESIGN.md) and
 [ADR-032](decisions/ADR-032-web-push-daily-reminder.md).
 

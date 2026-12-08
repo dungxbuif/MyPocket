@@ -32,6 +32,13 @@ type DailyReminderUserReader interface {
 	FindByID(string) (*entity.User, error)
 }
 
+// DailyReminderWorkerActivation proves an actual sender-capable worker is
+// deployed and heartbeating. The API fails closed if the check errors or the
+// heartbeat is stale, so a configured secret alone cannot advertise delivery.
+type DailyReminderWorkerActivation interface {
+	DailyReminderWorkerActive(context.Context, time.Time, time.Duration) (bool, error)
+}
+
 type DailyReminderPreferenceInput struct {
 	Enabled     *bool `json:"enabled"`
 	MinuteOfDay *int  `json:"minute_of_day"`
@@ -79,17 +86,21 @@ type WebPushRevocationResult struct {
 }
 
 // DailyReminderService owns the owner-scoped preference and subscription
-// contract. DeliveryAvailable is false until the sender/worker slice lands, so
-// this slice cannot claim an operational background reminder.
+// contract. DeliveryAvailable is still gated by a fresh sender-worker
+// heartbeat through Activation, so a configured secret alone cannot claim an
+// operational background reminder.
 type DailyReminderService struct {
 	Preferences       repository.DailyReminderRepository
 	Users             DailyReminderUserReader
 	Endpoints         WebPushEndpointValidator
 	SenderConfigured  bool
 	DeliveryAvailable bool
+	Activation        DailyReminderWorkerActivation
 	VAPIDPublicKey    string
 	Now               func() time.Time
 }
+
+const dailyReminderActivationMaxAge = 3 * time.Minute
 
 func NewDailyReminderService(preferences repository.DailyReminderRepository, users DailyReminderUserReader) *DailyReminderService {
 	return &DailyReminderService{
@@ -131,8 +142,7 @@ func (s *DailyReminderService) Status(ctx context.Context, ownerID string) (*Dai
 		summaries = append(summaries, subscriptionSummary(subscription))
 	}
 	timezone := strings.TrimSpace(user.Timezone)
-	senderConfigured := s.SenderConfigured && strings.TrimSpace(s.VAPIDPublicKey) != ""
-	deliveryAvailable := senderConfigured && s.DeliveryAvailable
+	senderConfigured, deliveryAvailable := s.capability(ctx)
 	canEnable := deliveryAvailable && len(summaries) > 0
 	status := &DailyReminderStatus{
 		Enabled:       preference.Enabled,
@@ -159,10 +169,11 @@ func (s *DailyReminderService) UpdatePreference(ctx context.Context, ownerID str
 		return nil, err
 	}
 	if *input.Enabled {
-		if !s.SenderConfigured || strings.TrimSpace(s.VAPIDPublicKey) == "" {
+		senderConfigured, deliveryAvailable := s.capability(ctx)
+		if !senderConfigured {
 			return nil, ErrDailyReminderSenderNotConfigured
 		}
-		if !s.DeliveryAvailable {
+		if !deliveryAvailable {
 			return nil, ErrDailyReminderDeliveryUnavailable
 		}
 	}
@@ -238,6 +249,21 @@ func (s *DailyReminderService) RevokeAllSubscriptions(ctx context.Context, owner
 		return 0, repository.ErrNotFound
 	}
 	return s.Preferences.RevokeAllSubscriptions(ctx, ownerID, s.now())
+}
+
+func (s *DailyReminderService) capability(ctx context.Context) (bool, bool) {
+	senderConfigured := s.SenderConfigured && strings.TrimSpace(s.VAPIDPublicKey) != ""
+	if !senderConfigured || !s.DeliveryAvailable {
+		return senderConfigured, false
+	}
+	if s.Activation == nil {
+		return true, true
+	}
+	active, err := s.Activation.DailyReminderWorkerActive(ctx, s.now(), dailyReminderActivationMaxAge)
+	if err != nil {
+		return true, false
+	}
+	return true, active
 }
 
 func (s *DailyReminderService) now() time.Time {
