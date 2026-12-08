@@ -30,14 +30,23 @@ CREATE TABLE IF NOT EXISTS web_push_subscriptions (
   CONSTRAINT web_push_subscriptions_keys_check
     CHECK (length(p256dh_key) > 0 AND length(auth_key) > 0),
   CONSTRAINT web_push_subscriptions_failure_count_check
-    CHECK (failure_count >= 0),
-  CONSTRAINT web_push_subscriptions_owner_endpoint_unique
-    UNIQUE (owner_id, endpoint)
+    CHECK (failure_count >= 0)
 );
+
+-- A browser Push endpoint identifies exactly one device registration. The
+-- same endpoint must never be active for two owners at once, otherwise a
+-- sender could deliver owner A's reminder to a device now registered by B.
+-- Revoked rows are retained as history and do not participate in the guard.
+CREATE UNIQUE INDEX IF NOT EXISTS web_push_subscriptions_active_endpoint_unique
+  ON web_push_subscriptions(endpoint)
+  WHERE revoked_at IS NULL;
 
 CREATE INDEX IF NOT EXISTS web_push_subscriptions_owner_active_idx
   ON web_push_subscriptions(owner_id, created_at DESC)
   WHERE revoked_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS web_push_subscriptions_owner_endpoint_idx
+  ON web_push_subscriptions(owner_id, endpoint);
 
 -- One durable claim per owner and account-local date prevents overlapping
 -- workers or retries from sending the same daily reminder twice.

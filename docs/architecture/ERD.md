@@ -60,10 +60,18 @@ timezone copy is stored, so a profile timezone edit applies to the next send.
 `web_push_subscriptions` is owner-scoped (`owner_id` FK `user` `ON DELETE
 CASCADE`) with an opaque `id`, endpoint and endpoint host, P-256 DH/auth key
 material, optional device label/user agent, delivery state (`failure_count`,
-`last_success_at`, `revoked_at`) and timestamps. `UNIQUE (owner_id, endpoint)`
-makes browser re-subscription an update of the same row, while the partial
-`web_push_subscriptions_owner_active_idx` serves active lists. Endpoint and key
-columns are server-only: no API response or log contains them. The endpoint
+`last_success_at`, `revoked_at`) and timestamps. The partial unique index
+`web_push_subscriptions_active_endpoint_unique` allows at most one active owner
+per endpoint globally, so a Push destination cannot deliver one owner's
+reminder after another owner registers it. Re-subscription refreshes the row;
+registering an endpoint active for another owner transfers the row and clears
+the previous owner's delivery state, disabling that owner when it was their
+last destination. `web_push_subscriptions_owner_active_idx` serves active lists
+and `web_push_subscriptions_owner_endpoint_idx` serves re-subscription
+reactivation. Preference changes, registration/transfer and revocation take a
+shared PostgreSQL transaction advisory lock per owner (both owners for a
+transfer, in sorted order) so an enable cannot race a last revoke. Endpoint and
+key columns are server-only: no API response or log contains them. The endpoint
 check requires `https://`; application validation further restricts hosts to
 documented push services and rejects private/link-local/loopback resolutions.
 

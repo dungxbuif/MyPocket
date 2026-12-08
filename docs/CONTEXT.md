@@ -57,10 +57,18 @@ owner preference, owner-scoped standards-based Push subscriptions, provider
 allowlist plus DNS/IP/key validation, authenticated read/update/register/revoke
 routes, capability-gated enabling and pure due/claim semantics. Endpoint and key
 material stay server-side; revoking the last subscription disables the
-preference; one owner+local-date claim prevents duplicate sends. The API
-reports delivery unavailable until the sender/worker slice lands, so no web
-toggle or parity claim is open. Sender, service worker, Settings UI, worker
-hookup, production secrets and real-device UAT remain next. See
+preference; one owner+local-date claim prevents duplicate sends. A pre-merge
+review fix makes one browser endpoint globally exclusive while active: a new
+owner registering an endpoint transfers the single row, clears prior delivery
+state and disables the previous owner when it was their last destination.
+Preference enable/disable, registration/transfer and revoke now share a
+PostgreSQL owner advisory transaction lock (both owners in sorted order for a
+transfer), so an enable cannot commit after a concurrent last revoke. Two-owner
+transfer and enable-vs-revoke concurrency tests pass; the full backend suite is
+green on an isolated migrated fixture. The API still reports delivery
+unavailable until the sender/worker slice lands, so no web toggle or parity
+claim is open. Sender, service worker, Settings UI, worker hookup, production
+secrets and real-device UAT remain next. See
 [detail design](work/tickets/WEB-DAILY-REMINDER-20261208-DETAIL_DESIGN.md) and
 [ADR-032](decisions/ADR-032-web-push-daily-reminder.md).
 

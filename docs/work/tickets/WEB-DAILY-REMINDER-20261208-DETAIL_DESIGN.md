@@ -62,11 +62,18 @@ owner's preference, subscription status or error.
    midnight 0..1439, account timezone sourced from current user profile) and
    owner-scoped web push subscriptions (opaque id, endpoint, P-256 DH and auth
    keys, timestamps). Store endpoint/key material only server-side, never in
-   logs or notification payloads. Retain a unique owner+endpoint constraint
-   and exact owner authorization on every read/write/revoke. Treat endpoint as
-   an untrusted server-side outbound URL: allow HTTPS only and restrict
-   destinations to documented push-service hosts with DNS/IP safety; reject
-   loopback/private/link-local destinations and redirects.
+   logs or notification payloads. Enforce at most one active owner per
+   endpoint globally with a partial unique index; a new owner registering an
+   endpoint that is still active for another owner transfers the row and
+   disables the previous owner when it was that owner's last destination.
+   Keep exact owner authorization on every read/write/revoke. Serialize owner
+   preference enable/disable, registration/transfer and revoke with a shared
+   PostgreSQL transaction advisory lock; a transfer locks both owners in sorted
+   order so two requests cannot commit an enabled preference with zero active
+   subscriptions. Treat endpoint as an untrusted server-side outbound URL:
+   allow HTTPS only and restrict destinations to documented push-service hosts
+   with DNS/IP safety; reject loopback/private/link-local destinations and
+   redirects.
 2. Add authenticated API: read preference/capability, upsert preference with
    validated minutes, register/update current subscription, revoke one/all
    subscriptions. Define stable errors for unsupported/invalid input, and
@@ -149,7 +156,13 @@ authenticated preference and subscription routes, MCP descriptors and OpenAPI.
 Enabling is refused unless both VAPID keys are configured, delivery is
 available and an active subscription exists; this slice always reports delivery
 unavailable, so no enabled toggle can be exposed yet. Endpoint and key material
-never leave the server. Evidence is recorded in
+never leave the server. A follow-up review fix made Push endpoint ownership
+globally exclusive while active: another owner registering the same browser
+endpoint transfers the single row and disables the previous owner when it was
+their last destination. Preference enable/disable, registration/transfer and
+revocation now take a shared PostgreSQL owner advisory lock (both owners in
+sorted order for a transfer), preventing an enable from committing after a
+concurrent last revoke. Evidence is recorded in
 [VALIDATION_MATRIX](../VALIDATION_MATRIX.md) and the boundary is
 [ADR-032](../../decisions/ADR-032-web-push-daily-reminder.md).
 

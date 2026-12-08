@@ -34,9 +34,18 @@ Accept the following boundary for the persistence/API slice:
   (`fcm.googleapis.com`, `updates.push.services.mozilla.com`,
   `web.push.apple.com`, `*.notify.windows.com`) whose resolved addresses are
   public and non-link-local. Redirects are not part of the delivery contract.
-- Keep the same owner+endpoint row on browser re-subscription. Revoking one or
-  all subscriptions is owner-scoped and disables the preference once no active
+- Keep at most one active owner per browser endpoint globally, enforced by a
+  partial unique index over active rows. Re-subscription by the same owner
+  refreshes that row; registering an endpoint that is still active for another
+  owner transfers the row to the new owner and disables the previous owner's
+  preference when it was that owner's last destination. Revoking one or all
+  subscriptions is owner-scoped and disables the preference once no active
   subscription remains.
+- Serialize preference enable/disable, registration/transfer and revocation
+  for an owner with a shared PostgreSQL transaction advisory lock. A transfer
+  takes both owners' locks in sorted order. This prevents an enable from
+  committing after a concurrent last revoke and leaves no enabled preference
+  without an active destination.
 - Report a reminder as operational only when both VAPID keys are configured,
   delivery is implemented and an active subscription exists. The first slice
   reports delivery unavailable and rejects enabling, so a toggle can never

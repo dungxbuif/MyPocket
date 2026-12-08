@@ -94,3 +94,4 @@ DATABASE_URL='postgres://dev:password@127.0.0.1:5432/mypocket_stage_v1?sslmode=d
 
 The application and tests continue to use `MIGRATIONS_PATH` when a non-default migration directory is needed.
 - `000061_travel_event_icon_completion.up.sql` adds `travel_events.icon_key` and `completed_at`; completed events stop auto-linking new transactions.
+- `000062_web_daily_reminder.up.sql` adds owner reminder preferences, standards-based Web Push subscriptions and owner+local-date due claims. A partial unique index allows at most one active owner per Push endpoint; application ownership transfer and owner advisory locks keep a subscription transfer and preference enable/revoke serialized. Endpoint/key material stays server-side, and the slice does not enable a sender or expose a toggle.

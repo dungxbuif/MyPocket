@@ -229,14 +229,20 @@ func TestWebDailyReminderMigrationIsOwnerScopedAndSecretSafe(t *testing.T) {
 		`OWNER_ID TEXT PRIMARY KEY REFERENCES "USER"(ID) ON DELETE CASCADE`,
 		"CHECK (MINUTE_OF_DAY BETWEEN 0 AND 1439)",
 		`OWNER_ID TEXT NOT NULL REFERENCES "USER"(ID) ON DELETE CASCADE`,
-		"UNIQUE (OWNER_ID, ENDPOINT)",
+		"UNIQUE INDEX IF NOT EXISTS WEB_PUSH_SUBSCRIPTIONS_ACTIVE_ENDPOINT_UNIQUE",
+		"ON WEB_PUSH_SUBSCRIPTIONS(ENDPOINT)",
+		"WHERE REVOKED_AT IS NULL",
 		"CHECK (ENDPOINT LIKE 'HTTPS://%'",
 		"PRIMARY KEY (OWNER_ID, LOCAL_DATE)",
 		"WEB_PUSH_SUBSCRIPTIONS_OWNER_ACTIVE_IDX",
+		"WEB_PUSH_SUBSCRIPTIONS_OWNER_ENDPOINT_IDX",
 	} {
 		if !strings.Contains(sql, required) {
 			t.Errorf("000062_web_daily_reminder.up.sql missing owner/secret contract %q", required)
 		}
+	}
+	if strings.Contains(sql, "UNIQUE (OWNER_ID, ENDPOINT)") {
+		t.Error("000062_web_daily_reminder.up.sql must not allow the same active endpoint for two owners")
 	}
 	for _, table := range []string{"DAILY_REMINDER_CLAIMS", "WEB_PUSH_SUBSCRIPTIONS", "DAILY_REMINDER_PREFERENCES"} {
 		if !strings.Contains(downSQL, "DROP TABLE IF EXISTS "+table) {

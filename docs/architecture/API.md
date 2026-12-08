@@ -313,9 +313,15 @@ has both VAPID keys, a send-capable delivery implementation and at least one
 active subscription; this slice deliberately reports delivery unavailable until
 the sender/worker slice lands. `POST
 /api/v1/notifications/web-push-subscriptions` registers or refreshes one
-owner+endpoint browser subscription, accepting only HTTPS endpoints on
-documented push-service hosts with public DNS destinations. Endpoint, P-256 DH
-and auth key material stay server-side and are never returned or logged.
+browser subscription, accepting only HTTPS endpoints on documented push-service
+hosts with public DNS destinations. An endpoint has at most one active owner
+globally: re-subscribing from the same owner refreshes its row, while a
+different owner registering the still-active endpoint transfers ownership and
+disables the previous owner's preference when that was the last destination.
+Registration, transfer, preference updates and revocation share a PostgreSQL
+owner advisory lock (both owners in sorted order for a transfer), so an enable
+cannot commit after a concurrent last revoke. Endpoint, P-256 DH and auth key
+material stay server-side and are never returned or logged.
 `DELETE /api/v1/notifications/web-push-subscriptions/{id}` and
 `DELETE /api/v1/notifications/web-push-subscriptions` revoke one or all
 owner-scoped subscriptions; revoking the last active destination disables the
