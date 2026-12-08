@@ -22,14 +22,17 @@ shared_fields:
 updated: 2026-12-08
 ---
 
-## Root web restoration — in review, 2026-12-08
+## Root web restoration — live, parity UAT in progress, 2026-12-08
 
-The first protected web source tag `prod-0.0.6` stopped in app pipeline #164:
-`test:web` launched the AI Chromium test in a Node Alpine job without Chrome.
-No web promotion or route change ran. The follow-up CI branch moves only that
-browser check to the existing Chromium job and adds Linux-root launch flags.
-Local Node Alpine web gates pass 219/219 and the full root Linux Chromium job
-passes AI browser plus 125/125 suites. A new protected source tag is required.
+Protected source tag `prod-0.0.8` passed app pipeline #167 and promoted through
+ops pipeline #168. The web, API and worker are 1/1 on VM100; the Pi5 edge route
+serves `money.dungxbuif.com` and `money-web.dungxbuif.com`. Public root,
+deep links, assets, API health and OpenAPI returned 200. The protected browser
+job passed 125/125 on retry after one Portfolio settlement flake. Public
+unauthenticated mobile/desktop rendering passed. Authenticated deployed-host
+UAT and remaining parity-matrix rows are open. The earlier `prod-0.0.6` Chrome
+placement and `prod-0.0.7` nested Docker DNS/deploy failures were corrected
+before this release.
 
 Notifications now has a disposable Go API/PostgreSQL/Redis/Chromium acceptance
 run (1/1) at 375 px. It proves real list/mark-read, persisted state, a real
@@ -120,9 +123,15 @@ and desktop checks pass 5/5, including first-frame privacy, late reads, B 401
 and mutation completion. Disposable Go API/PostgreSQL/Redis/Chromium
 acceptance passes 1/1 at 375 px for entry/refund/payment/delete, exact-key
 receipt replay, a real 409 preserving draft, paired payment SQL readback and
-zero ordinary transaction writes. Deployed-host Credit UAT remains open.
-The ops web identity is enrolled
-on `homelab-ops/main`; live web remains 0/0 and public `/` still returns 404.
+zero ordinary transaction writes. A companion disposable acceptance now also
+proves browser lost-response retry for both an entry and a paired payment: the
+real HTTP 201 commits, CDP drops only the browser response, and the unchanged
+sheet retries with the identical frozen key/body and replay receipt, leaving
+one entry row/receipt and one payment receipt with two shared-transfer legs,
+true API/SQL balances, no ordinary transaction write, and no owner-B reads or
+owner-A paint after a browser handoff. Deployed-host Credit UAT remains open.
+The ops web identity, promotion manifest and route playbook are on
+`homelab-ops/main`; the live web and public `/` checks passed as noted above.
 The recurring web panel now binds its state and asynchronous callbacks to the
 authenticated owner. Local Chromium passes keyed and prop-only A/B switches,
 logout during a deferred response, and due execution refreshing back to an

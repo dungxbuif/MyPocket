@@ -20,11 +20,12 @@ updated: 2026-12-08
 
 ## Root web restoration — active, 2026-12-08
 
-Protected `prod-0.0.6` app pipeline #164 stopped before promotion because the
-AI browser check ran in `test:web` without Chrome. A focused CI fix now passes
-local Alpine web gates (219/219) and the root Linux browser gate (AI browser
-plus 125/125); merge the fix and create a new protected source tag. Web
-service rollout, public route cutover and deployed-host UAT remain open.
+Protected `prod-0.0.8` passed app pipeline #167 and ops pipeline #168. Web,
+API and worker are 1/1 on VM100; the Pi5 edge route serves both public hosts.
+Root, deep links, assets, API health and OpenAPI returned 200, and public
+unauthenticated mobile/desktop rendering passed. The protected browser gate
+passed 125/125 on retry after one Portfolio settlement flake. Authenticated
+deployed-host UAT and incomplete parity-matrix rows remain open.
 
 [Plan](../superpowers/plans/2026-12-08-mypocket-web-port.md) ·
 [mobile matrix](tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md) ·
@@ -33,9 +34,8 @@ Implemented locally: obligations, credit ledger, notifications, bank import
 management, API-key lifecycle, Settings CSV, Months account entry, timezone
 auth fix, owner-scoped assistant pointer, transaction search and the web image
 promotion/ops route contracts. Open: full action-by-action fixture/deployed-host
-UAT, public-host offline receipt readback, full docs
-reconciliation and protected
-release. Public `/` still returns 404 until the ops rollout and route cutover.
+UAT, public-host offline receipt readback and remaining parity gaps. The
+protected release and public route cutover are complete.
 Notifications now passes disposable real-API/Chromium acceptance at 375 px:
 two-owner list and mark-read isolation, persisted read state, account-timezone
 dates and real 404 rollback. Goal preference delivery and deployed-host UAT
@@ -53,7 +53,7 @@ the non-empty wallet and ledger row, and list/detail/scoped-ledger reloads plus
 owner-B no-read isolation pass at 375 px/desktop. Deployed-host UAT remains open.
 Wallet-list owner handoff is now fenced: Chromium passed 9/9 for first-frame
 privacy, late A reads/delete, B 401 and responsive layout after catching real
-pre-fix failures. Protected-tag and deployed-host checks remain open.
+pre-fix failures. Deployed-host checks remain open.
 Bank Imports now passes a disposable real-API/Chromium acceptance run at 375 px:
 shortcut-seeded review, lost committed response and identical-key retry with
 one SQL ledger row, reject with none, mapping mask/delete and two-owner scope.
@@ -65,9 +65,8 @@ audit. A new `test:web:browser` job gates web image build on fifteen Chromium
 suites (104/104 on root Linux); the original four passed 23/23 in root-Linux
 Docker and macOS, Portfolio correction and metadata edit/delete passed 8/8 each,
 and unit/source
-passed 6/6 in each; catalog-first create passed 11/11. Protected GitLab tag
-pipeline and production image smoke
-remain open.
+passed 6/6 in each; catalog-first create passed 11/11. The protected GitLab
+tag pipeline and production image smoke passed with `prod-0.0.8`.
 Portfolio trade corrections pass 8/8 local Chromium UI checks and 1/1
 disposable real Go API/PostgreSQL/Redis/Chromium acceptance for replace/void,
 receipt replay and zero wallet ledger side effects. Remaining Portfolio work
@@ -90,8 +89,13 @@ owner-A delete previously reloaded A's statement with B's token; the wallet
 panel now discards save/delete completions after unmount. Disposable real Go
 API/PostgreSQL/Redis/Chromium acceptance passes 1/1 for entry/refund/payment
 and delete, exact-key receipt replay, a real 409 draft, paired-leg SQL readback
-and no ordinary transaction write. Browser lost-response retry and deployed-host
-Credit UAT remain open.
+and no ordinary transaction write. A companion disposable acceptance passes
+1/1 for both an entry and a paired payment lost-response retry: each real HTTP
+201 commits, CDP drops only the browser response, and the unchanged UI retries
+with the identical frozen key/body and replay receipt, leaving one entry
+row/receipt and one payment receipt with two legs, true API/SQL balances, no
+ordinary transaction write, and no owner-B reads or owner-A paint after a
+browser handoff. Deployed-host Credit UAT remains open.
 Sổ nợ now binds the two-request direct repayment to one owner token and hides
 A's data on the first B render. Chromium owner-switch checks pass 4/4 at 375 px
 on macOS and root Linux, including late repayment/archive completion without
@@ -116,10 +120,9 @@ Recurring owner isolation, native interval parsing, same-item draft retention
 and run-due pending reset pass real Chromium tests. A disposable real API and
 Chromium run proves edit/pause/resume/run-due exactly once and delete preserving
 the generated ledger row. Deployed-host recurring UAT remains in the queue.
-Source branch `codex/mypocket-web-port` is pushed to
-`homelab/mypocket`, not merged. The staged ops manifest and route/deploy
-contract are on `homelab-ops/main`; the web service is still 0/0 and the edge
-route remains unpublished.
+The web source was merged to `homelab/mypocket/main`. The ops manifest and
+route/deploy contract are on `homelab-ops/main`; the web service is 1/1 and
+the edge route is published.
 Insider and Portfolio 401 defects found in fixture UAT are fixed locally.
 Portfolio owner isolation now passes real Chromium A/B, logout, 401 and empty
 state checks (7/7). Per-asset trade history and post-create readback now pass
