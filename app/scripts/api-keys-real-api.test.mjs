@@ -1039,9 +1039,3 @@ test("real-API API-key browser acceptance: create, one-time secret, reload/leave
     if (workDir) await rm(workDir, { recursive: true, force: true });
   }
 });
-
-// __APPEND_END__
-
-
-
-
