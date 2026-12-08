@@ -1,0 +1,74 @@
+---
+artifact_type: detail_design
+id: WEB-JARS-REAL-API-20261208
+status: in_progress
+owner: ai
+updated: 2026-12-08
+---
+
+# Jar monthly configuration: real API browser acceptance
+
+## Authority and gap
+
+The owner-approved [web parity design](WEB-MOBILE-PARITY-20261208-DETAIL_DESIGN.md)
+and [Task 6 plan](../../superpowers/plans/2026-12-08-mypocket-web-port.md)
+require real action/state proof for the [Jars row](WEB-MOBILE-PARITY-20261208-MATRIX.md).
+The current fixture UAT only created one jar with 100,000 VND allocation and
+reloaded it. It did not prove editing a month's allocation, isolating another
+month, or a second owner's view. The [Jars page contract](../../design/pages/jars/README.md)
+and `JarManagementPanel` specify `POST /jars`,
+`PUT /jars/{id}/months/{YYYY-MM}` and owner-scoped monthly reads.
+
+## Approach
+
+Use the existing unique disposable PostgreSQL/Redis/Go API/Vite/Chromium
+acceptance pattern. No HTTP stubs or production financial data. At 375 px,
+owner A opens `/jars?month=2026-12`, creates a fixed-allocation jar through the
+real sheet, and proves one POST plus API/read-only SQL persistence. Edit the
+same jar through **Sửa tháng này** to 150,000 VND, prove exactly one PUT for
+`2026-12`, reload and verify the summary and row. Change to `2027-01` using the
+real month selector; verify the server initializes January from December's
+150,000 VND configuration, then edit only January to 25% allocation and prove December's
+snapshot still has 150,000 VND. Reload both deep links and read back the two
+month configurations through the API and SQL. At 1440 px, check the two month
+views and action reachability without horizontal overflow.
+
+Use a second synthetic owner on the same disposable API/database. Prove B sees
+no A jar in browser or owner API reads, and B's attempt to edit A's stable jar
+ID is rejected by the server without changing A's rows. Every browser API read
+must use the active synthetic owner's Bearer; no token in URL/logs. A separate
+first-frame account-switch test remains required if this harness only starts B
+in a fresh browser document; do not relabel fresh-session isolation as a
+same-instance handoff proof.
+
+The test may touch `app/scripts/`, `app/package.json` and evidence docs only.
+If a product defect is reproduced, stop to diagnose it against the page/API
+contract before changing `JarManagementPanel` or its route composition. Reuse
+the current `PageBackHeader`, `BaseSelect`, `SurfaceCard`, `BaseButton`,
+`BaseBottomSheet`, `FormField`, `BaseTextInput`, `Progress` and `StatusMessage`
+bases; no new primitive or visual override is needed.
+
+## Alternatives and risks
+
+A source-only check or mocked UI test cannot prove the monthly snapshot or
+owner boundary. A production write would violate the plan's protected-data
+constraint. The main risks are treating a local draft as server-saved, editing
+the stable jar identity rather than just the selected month, an accidental
+January edit to December, a cross-owner read/write, and a width assertion
+weakened to hide overflow. SQL is read-only and confined to the unique test DB.
+
+## Proof, reconciliation and limit
+
+Run the focused real-API browser test, `npm run check:design`,
+`npm run test:design`, `npm run typecheck`, `npm run build`, and
+`git diff --check`. Keep exact command/result evidence in the
+[validation matrix](../VALIDATION_MATRIX.md), [parity matrix](WEB-MOBILE-PARITY-20261208-MATRIX.md),
+Jars page contract, [context](../../CONTEXT.md), [backlog](../BACKLOG.md) and
+[changelog](../../releases/CHANGELOG.md). Requirements, architecture, API and
+ERD remain unchanged unless a defect forces a separate contract review; no
+ADR is planned. Authenticated deployed-host UAT and same-instance owner
+handoff remain open. Follow repository Rule 10: stop after three repeats on a
+path or five total fix/test cycles and leave a Draft MR for review.
+
+Approval: this is a verification slice under the owner's approved web parity
+design and plan; it introduces no new user-facing or server contract.
