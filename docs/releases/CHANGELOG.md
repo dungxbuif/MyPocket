@@ -26,6 +26,16 @@ shared_fields: [status]
   `npm run test:settings-export-real-api` passes 1/1 twice; no product behavior
   changed. Authenticated deployed-host UAT and the web reminder contract remain
   open.
+- Added real-root Chromium acceptance for transaction-search owner handoff at
+  375 px. Owner A filters `/transactions?search=1` by keyword, type, category
+  and wallet; with A's transaction GET held, real logout plus the B password
+  login produces a loading first B search frame with empty criteria and no A
+  row, note, wallet, category, amount, count or query. A's late response cannot
+  repaint B, every post-switch request uses B's Bearer, B search and a full
+  deep-link reload work, and logout clears results so the logged-out deep link
+  shows only auth. `npm run test:transactions-search-owner-switch` passes 4/4
+  twice; the suite is in the protected browser job and no product behavior
+  changed. Deployed-host UAT remains open.
 - Added a disposable real-API acceptance for the web `/account/api-keys` panel:
   owner A creates through the real editor (exactly one POST), the one-time
   secret stays masked and absent from the DOM until explicit reveal, copies

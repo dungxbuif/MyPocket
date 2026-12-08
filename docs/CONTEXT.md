@@ -65,6 +65,17 @@ A's export with no A file/status before B downloads only B's rows. Browser
 storage, console and URLs stayed free of CSV contents and credentials.
 Authenticated deployed-host UAT and the web reminder contract remain open.
 
+Transaction search now has real-root Chromium owner-handoff acceptance at
+375 px. Owner A opens `/transactions?search=1` and keyword/type/category/wallet
+filters work; with A's transaction GET held, the real account logout and B
+password login produce a first B search frame that is loading with empty
+criteria and no A row, note, wallet, category, amount, count or query. A's late
+response cannot repaint B, every post-switch request uses B's Bearer, B search
+and a full `?search=1` reload work, and logout clears results so the logged-out
+deep link shows only auth. `npm run test:transactions-search-owner-switch`
+passes 4/4 twice with no overflow or browser errors; no product code changed.
+Deployed-host UAT remains open.
+
 The web wallet list now has a separate detail action and an
 owner-scoped `/account/wallets/$walletId` route for basic/goal/credit wallets;
 the main row still opens the scoped ledger. Fixture Chromium and navigation
