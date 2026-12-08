@@ -196,10 +196,21 @@ December totals/categories/jar, the inclusive `01/12/2026 – 31/12/2026`
 account-timezone range, one note PUT/DELETE with API/SQL/reload readback,
 dirty month-change cancel/confirm, fresh-document owner-B isolation and
 375 px/1440 px layout. Authenticated deployed-host Months UAT remains open.
-Reports owner/month/wallet isolation passes 7/7 Chromium checks on macOS and
-root Linux, including the first transition render, late A report/Insider/wallet
-responses, B wallet scope and error state at 375 px and desktop widths.
-Deployed-host Reports UAT remains open.
+Reports real-API acceptance now passes (`npm run test:reports-real-api`, 1/1)
+against a disposable Go API/PostgreSQL/Redis/Vite/Chromium stack at 375 px and
+1440 px. With the browser clock at the `Asia/Ho_Chi_Minh` month boundary and
+UTC browser timezone, `/reports` requested account-local `2026-12` (not UTC
+`2026-11`) with A's Bearer and no wallet filter. API-derived income/expense/net,
+two category groups, Insider average/days, bar chart and both daily trend
+polylines matched, with API/read-only-SQL agreement and the pre-boundary plus
+`included_in_reports=false` rows excluded. The visible shared picker listed two
+owner-A wallets; selecting the primary wallet scoped both APIs and repainted
+only that wallet's totals/category/Insider rows. A deep-link reload restored
+the aggregate with no stale filter; 1440 px passed without overflow. A fresh
+owner-B document painted only B's real values, B's cross-owner monthly report
+was a real 404, and B's A-wallet Insider returned no rows. No product source
+changed. Reports owner/month/wallet isolation still passes 7/7 Chromium checks
+on macOS and root Linux. Authenticated deployed-host Reports UAT remains open.
 Credit owner-switch Chromium checks pass 5/5 at 375 px and desktop. A late
 owner-A delete previously reloaded A's statement with B's token; the wallet
 panel now discards save/delete completions after unmount. Disposable real Go
