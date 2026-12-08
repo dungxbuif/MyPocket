@@ -168,6 +168,12 @@ create sheet, an invalid goal draft cannot POST, a goal previously excluded
 from the total is included with one PATCH, a real 409 delete conflict keeps
 the non-empty wallet and ledger row, and list/detail/scoped-ledger reloads plus
 owner-B no-read isolation pass at 375 px/desktop. Deployed-host UAT remains open.
+The same wallet-detail real-API run now starts at `/`, clicks the visible
+Overview `Quản lý`, asserts `/account/wallets` and the owner wallet list, then
+continues the existing main-row `/transactions?wallet_id=<basic id>` scoped
+ledger assertions; 1/1 in 7.5 s with design/build gates green and no product
+code change. Authenticated deployed-host wallet/transaction navigation UAT
+remains open.
 Wallet-list owner handoff is now fenced: Chromium passed 9/9 for first-frame
 privacy, late A reads/delete, B 401 and responsive layout after catching real
 pre-fix failures. Deployed-host checks remain open.
