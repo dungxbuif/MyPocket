@@ -121,6 +121,7 @@ test:web:browser:
       scripts/credit-owner-switch-ui.test.mjs
       scripts/obligations-owner-switch-ui.test.mjs
       scripts/bank-imports-owner-switch-ui.test.mjs
+      scripts/notifications-owner-switch-ui.test.mjs
 
 build:image:
   stage: build

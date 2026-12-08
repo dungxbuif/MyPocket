@@ -75,6 +75,12 @@ different features.
 
 ## Tests
 
+`app/scripts/notifications-owner-switch-ui.test.mjs` drives the real panel in
+Chromium at 375 px. It verifies the first account-switch frame hides the old
+owner, B 401 cannot restore A data, late A list/mark-read success/failure
+cannot mutate B, and same-owner optimistic rollback still works. The browser
+uses an owner-scoped fetch fixture; real API and deployed-host checks remain.
+
 `app/scripts/notifications.test.mjs` covers the service paths and bearer token,
 account-timezone date, unread/read split and section copy, the stale-response
 owner gate, optimistic mark-read/rollback reducer, and static rendering of the

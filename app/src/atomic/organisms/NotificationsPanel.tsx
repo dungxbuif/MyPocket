@@ -69,24 +69,51 @@ export function NotificationsPanel({ ownerID = "", refreshKey = 0 }: { ownerID?:
   const gateRef = useRef<NotificationRequestGate | null>(null);
   if (gateRef.current === null) gateRef.current = new NotificationRequestGate(ownerID);
   const ownerRef = useRef(ownerID);
+  const stateOwnerRef = useRef(ownerID);
+  // Monotonic counters fenced per owner switch. `generationRef` invalidates any
+  // asynchronous completion owned by a previous account; `requestRef` also
+  // rejects slower same-owner reads when a newer load has started.
+  const generationRef = useRef(0);
+  const requestRef = useRef(0);
+
+  // Render-synchronous owner gate. The reducer may still hold the previous
+  // owner's rows when the owner prop changes; this commit must paint a fresh
+  // loading inbox (no rows, no mark-read action) before passive effects run.
+  // The refs are fenced now so a late previous-owner response is already stale
+  // by the time it resolves, even if it lands before the effect below.
+  const ownerChanged = stateOwnerRef.current !== ownerID;
+  if (ownerChanged) {
+    ownerRef.current = ownerID;
+    generationRef.current += 1;
+    requestRef.current += 1;
+  }
+  const visible = ownerChanged ? initialNotificationInbox() : state;
 
   const load = useCallback(async () => {
+    const owner = ownerRef.current;
+    const generation = generationRef.current;
+    const request = ++requestRef.current;
     const gate = gateRef.current as NotificationRequestGate;
-    const key = gate.start(ownerRef.current);
+    const key = gate.start(owner);
+    const isCurrent = () =>
+      generation === generationRef.current &&
+      request === requestRef.current &&
+      key.ownerID === ownerRef.current &&
+      gate.accepts(key);
     dispatch({ type: "loading" });
     try {
       const items = await fetchNotifications();
-      if (!gate.accepts(key)) return;
+      if (!isCurrent()) return;
       dispatch({ type: "loaded", items });
     } catch {
-      if (!gate.accepts(key)) return;
+      if (!isCurrent()) return;
       dispatch({ type: "failed", message: LOAD_ERROR });
     }
   }, []);
 
   useEffect(() => {
-    if (ownerRef.current !== ownerID) {
-      ownerRef.current = ownerID;
+    if (stateOwnerRef.current !== ownerID) {
+      stateOwnerRef.current = ownerID;
       dispatch({ type: "reset" });
     }
     void load();
@@ -94,26 +121,31 @@ export function NotificationsPanel({ ownerID = "", refreshKey = 0 }: { ownerID?:
 
   const markRead = async (item: Notification) => {
     if (!isNotificationUnread(item)) return;
-    const requestOwner = ownerRef.current;
+    const owner = ownerRef.current;
+    const generation = generationRef.current;
+    // Never act on a row that belongs to a different owner than this commit.
+    if (stateOwnerRef.current !== owner) return;
     dispatch({ type: "read", id: item.id, readAt: new Date().toISOString() });
     try {
       await markNotificationRead(item.id);
     } catch {
-      if (requestOwner !== ownerRef.current) return;
+      // A completion from before an owner switch must not roll back, paint an
+      // error, or otherwise mutate the next owner's inbox.
+      if (owner !== ownerRef.current || generation !== generationRef.current || stateOwnerRef.current !== owner) return;
       dispatch({ type: "unread", id: item.id, message: MARK_READ_ERROR });
     }
   };
 
-  const { unread, read } = splitNotifications(state.items);
-  const hasItems = state.items.length > 0;
+  const { unread, read } = splitNotifications(visible.items);
+  const hasItems = visible.items.length > 0;
 
   return (
     <div className="space-y-3">
-      <ScreenHeader title="Thông báo" action={<BaseButton variant="chip" size="sm" onClick={() => void load()} disabled={state.loading}>Làm mới</BaseButton>} />
-      {state.loading && !hasItems ? <NotificationsLoadingState /> : null}
-      {state.error && hasItems ? <StatusMessage tone="danger">{state.error}</StatusMessage> : null}
-      {!state.loading && state.error && !hasItems ? <NotificationsErrorState message={state.error} onRetry={() => void load()} /> : null}
-      {!state.loading && !state.error && !hasItems ? <NotificationsEmptyState /> : null}
+      <ScreenHeader title="Thông báo" action={<BaseButton variant="chip" size="sm" onClick={() => void load()} disabled={visible.loading}>Làm mới</BaseButton>} />
+      {visible.loading && !hasItems ? <NotificationsLoadingState /> : null}
+      {visible.error && hasItems ? <StatusMessage tone="danger">{visible.error}</StatusMessage> : null}
+      {!visible.loading && visible.error && !hasItems ? <NotificationsErrorState message={visible.error} onRetry={() => void load()} /> : null}
+      {!visible.loading && !visible.error && !hasItems ? <NotificationsEmptyState /> : null}
       {hasItems ? (
         <div className="space-y-4">
           {unread.length > 0 ? <NotificationsSection title={notificationSectionTitle(true, unread.length)} items={unread} timezone={timezone} onMarkRead={markRead} /> : null}

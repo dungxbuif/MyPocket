@@ -12,6 +12,11 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Hid prior-owner Notifications rows/actions in the first account-switch frame
+  and fenced late list/mark-read completions. A 375 px Chromium suite passes
+  5/5 after 4 cases failed against the previous panel. Real-API and
+  deployed-host acceptance remain open. The protected browser matrix passes
+  104/104 on root Linux with a passing app build.
 - Added 375 px Chromium Bank Import checks for first-frame account isolation,
   late approval success/409 and unchanged-key retry after a fixture-side
   commit. The protected Chromium matrix passes 99/99 on root Linux;
