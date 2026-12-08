@@ -99,6 +99,20 @@ temporary UTC-account negative run. Test only: no product code changed.
 Authenticated deployed-host shortcut UAT remains open, as do totals after a
 persisted transaction change and note independence.
 
+## Web wallet-list journey browser acceptance — 2026-12-08
+
+`cd app && npm run test:wallet-detail-real-api` (1/1) now starts the existing
+owner-A journey at `/`, waits for the real `Ví của tôi` section and the visible
+`Quản lý` action, clicks that button, and asserts the exact `/account/wallets`
+route plus the basic/goal/credit owner wallet names. It then continues the
+existing basic main-row click to `/transactions?wallet_id=<basic id>` and keeps
+the scoped-ledger included/excluded assertions. The same run still proves the
+distinct `Chi tiết` route, full reloads, owner-B isolation and the real 401,
+read-only SQL and 375 px/desktop layout against a disposable Go
+API/PostgreSQL/Redis stack. `check:design`, `test:design`, `build` and
+`git diff --check` pass. Test only: no product code changed; authenticated
+deployed-host wallet/transaction navigation UAT remains open.
+
 ## Hũ trong Tổng quan — implemented 2026-11-03
 
 Thẻ tháng thêm hai `MPGroupedRow`: "Hũ: còn có thể chi tổng X" và "Chưa phân bổ tháng này: Y", dữ liệu từ `GET /jars?month=`; nút "Xem hũ tháng" giữ nguyên. Xem [JARS-AS-WALLET-CARDS](../../../work/tickets/JARS-AS-WALLET-CARDS-20261103-DETAIL_DESIGN.md).

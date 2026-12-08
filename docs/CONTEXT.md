@@ -107,6 +107,16 @@ and authenticated content; no width overflows and no fatal console error is
 recorded. No product code changed; authenticated deployed-host shortcut UAT
 remains open.
 
+Overview → wallet-list → scoped-ledger now has one real-API browser journey
+(`npm run test:wallet-detail-real-api`, 1/1 in 7.5 s). Owner A starts at `/`,
+clicks the visible Overview `Quản lý`, asserts `/account/wallets` plus the
+basic/goal/credit owner wallet list, then continues the existing basic main-row
+to `/transactions?wallet_id=<basic id>` with the same included/excluded ledger
+assertions. The distinct `Chi tiết`, reloads, owner B/401, read-only SQL and
+375 px/desktop checks are unchanged; `check:design`, `test:design`, `build` and
+`git diff --check` pass. Test only; authenticated deployed-host wallet and
+transaction navigation UAT remains open.
+
 Budgets now has a disposable Go API/PostgreSQL/Redis/Vite/Chromium acceptance
 run (1/1) at 375 px and 1440 px. It proves form create/edit/reload on `/budgets`
 and `/account/budgets`, exact one-PATCH edits, API/read-only-SQL readback, real
