@@ -118,6 +118,16 @@ to edit an existing masked mapping.
 - The client never sends `notification_text`, `source_text`, a shortcut secret,
   a device token or a device authority secret.
 
+## Browser acceptance
+
+`cd app && npm run test:bank-imports-owner-switch` drives the actual panel in
+Chromium at 375 px. The owner-A approval is held after POST, then the stored
+session and owner prop switch to B. The first transition frame hides A's row
+and draft; a late success or 409 cannot trigger a B reload, notice or parent
+callback. An ambiguous lost response replays the same key/body and records one
+commit in the owner-scoped browser fixture. This is browser/fixture evidence,
+not real Go API/PostgreSQL or deployed-host acceptance.
+
 ## iOS-only limits
 
 - Notification capture and background execution belong to the iOS App

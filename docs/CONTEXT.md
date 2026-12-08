@@ -30,9 +30,9 @@ The local web image serves root, a deep link and static assets when the
 disposable Docker network provides the production `mypocket-api` DNS alias.
 The clean web dependency lockfile now passes a high-severity npm audit, and
 the tag-only `test:web` job enforces that gate. A separate protected-tag
-`test:web:browser` job runs thirteen owner/recurring/Portfolio/Months/Reports,
+`test:web:browser` job runs fourteen owner/recurring/Portfolio/Months/Reports,
 Credit and Obligations Chromium suites before the web image can build. The
-matrix passes 95/95 on root Linux with the full-repo build gate. The original
+matrix passes 99/99 on root Linux with the full-repo build gate. The original
 four passed 23/23 in root Linux Docker and macOS, correction and asset metadata
 passed 8/8 each, and unit/source
 passed 6/6 in both, and catalog-first creation passed 11/11 in both.

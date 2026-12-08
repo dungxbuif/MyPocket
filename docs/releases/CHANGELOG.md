@@ -12,6 +12,10 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added 375 px Chromium Bank Import checks for first-frame account isolation,
+  late approval success/409 and unchanged-key retry after a fixture-side
+  commit. The protected Chromium matrix passes 99/99 on root Linux;
+  real-API and deployed-host acceptance remain open.
 - Bound Sổ nợ's transaction-create and repayment-link requests to one owner
   token, and hid prior-owner rows in the first account-switch frame. Late A
   repayment/archive completions no longer reload B or paint A under B.

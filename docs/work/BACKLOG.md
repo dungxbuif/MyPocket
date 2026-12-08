@@ -33,8 +33,8 @@ release. Public `/` still returns 404 until the ops rollout and route cutover.
 The local arm64 web image serves root, deep links and assets with a disposable
 `mypocket-api` network alias. The three high dependency advisories were cleared
 by a clean lockfile update; `test:web` now gates release on a clean high-severity
-audit. A new `test:web:browser` job gates web image build on thirteen Chromium
-suites (95/95 on root Linux); the original four passed 23/23 in root-Linux
+audit. A new `test:web:browser` job gates web image build on fourteen Chromium
+suites (99/99 on root Linux); the original four passed 23/23 in root-Linux
 Docker and macOS, Portfolio correction and metadata edit/delete passed 8/8 each,
 and unit/source
 passed 6/6 in each; catalog-first create passed 11/11. Protected GitLab tag
