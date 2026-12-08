@@ -12,6 +12,12 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added disposable real-API Chromium Bank Imports acceptance for shortcut-seeded
+  pending rows, approve after a lost committed response with one keyed ledger
+  row, reject without a ledger row, mapping mask/delete, owner isolation and
+  deep-link refresh (1/1). The backend replays a committed approval with the
+  same key even if a later override body differs; a different key returns 409.
+  Desktop and deployed-host acceptance remain open.
 - Added disposable real-API Chromium Sổ nợ acceptance for create/edit,
   optimistic-version 409, direct repayment, unlink/relink, client-side link
   failure recovery, archive and deep-link refresh, with SQL transaction/link

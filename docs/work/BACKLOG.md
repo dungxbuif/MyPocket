@@ -30,6 +30,10 @@ promotion/ops route contracts. Open: full action-by-action fixture/deployed-host
 UAT, public-host offline receipt readback, full docs
 reconciliation and protected
 release. Public `/` still returns 404 until the ops rollout and route cutover.
+Bank Imports now passes a disposable real-API/Chromium acceptance run at 375 px:
+shortcut-seeded review, lost committed response and identical-key retry with
+one SQL ledger row, reject with none, mapping mask/delete and two-owner scope.
+Desktop and deployed-host Bank Imports checks remain open.
 The local arm64 web image serves root, deep links and assets with a disposable
 `mypocket-api` network alias. The three high dependency advisories were cleared
 by a clean lockfile update; `test:web` now gates release on a clean high-severity

@@ -102,6 +102,11 @@ transaction after two run-due actions. Deployed-host recurring UAT remains open.
 Obligations, credit ledger, notifications, bank imports, account API keys,
 Settings CSV, Months navigation and transaction search are implemented in an
 isolated worktree and have focused tests plus bounded disposable-browser checks.
+Bank Imports additionally passes disposable real Go API/PostgreSQL/Redis and
+375 px Chromium acceptance (1/1): shortcut-seeded pending imports, committed
+approval response loss and identical-key retry with one SQL ledger row, reject
+with none, mapping mask/delete, reload and two-owner isolation. Desktop and
+deployed-host acceptance remain open.
 The search URL defect found by browser QA was fixed and retested. Owner-scoped
 assistant storage is implemented. A durable owner-scoped Quick Add read cache
 and offline coordinator now feed the web form. Local Chromium proves queued

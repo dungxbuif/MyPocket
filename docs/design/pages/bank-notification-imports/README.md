@@ -125,8 +125,17 @@ Chromium at 375 px. The owner-A approval is held after POST, then the stored
 session and owner prop switch to B. The first transition frame hides A's row
 and draft; a late success or 409 cannot trigger a B reload, notice or parent
 callback. An ambiguous lost response replays the same key/body and records one
-commit in the owner-scoped browser fixture. This is browser/fixture evidence,
-not real Go API/PostgreSQL or deployed-host acceptance.
+commit in the owner-scoped browser fixture.
+
+`cd app && npm run test:bank-imports-real-api` separately drives this route at
+375 px against a disposable real Go API, PostgreSQL and Redis. Pending imports
+are seeded through the supported shortcut/device-authority API. Chromium proves
+approval after a committed response is lost, identical-key/body retry with one
+SQL ledger row, reject with no row, mapping create/mask/delete, deep-link reload
+and two-owner isolation. The real backend returns 200 with the original receipt
+for a committed approval's same key even if a later override body differs; a
+different approval key returns 409. The web rotates the key when its draft
+changes. Desktop and deployed-host acceptance remain open.
 
 ## iOS-only limits
 
