@@ -48,5 +48,5 @@ registry credentials, the protected and masked app promotion credentials
 `HOMELAB_OPS_PUSH_USER` and `HOMELAB_OPS_PUSH_TOKEN`, and the ops-only
 `MYPOCKET_DATABASE_URL`. Keep canonical credentials in the `Homelab Secret`
 vault. The public API stays at `https://money.dungxbuif.com/api/v1/`.
-Finance Assistant is deprecated and outside current CI/CD scope. The legacy
-web service is dormant and outside this API and worker release.
+Finance Assistant is deprecated and outside current CI/CD scope. The root web
+service has its own protected image and route checks in the current pipeline.
