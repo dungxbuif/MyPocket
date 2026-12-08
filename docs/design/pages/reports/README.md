@@ -1,5 +1,33 @@
 # Reports and Money Insider page contract
 
+## Web owner isolation — 2026-12-08
+
+`ReportsPanel` is bound to the authenticated owner as well as the account month
+and optional wallet scope. `FinancePrototypePage` keys the panel by
+`auth.user.id` and passes `ownerID`; the panel also treats a prop-only owner
+change as a new scope, so the first transition render is its own loading state,
+never the previous owner's report, Money Insider rows, wallet name or selected
+wallet.
+
+Only a snapshot tagged with the exact owner/month/wallet key may render. A
+response from an abandoned owner, month or wallet is discarded by effect
+cancellation plus a generation guard, so deferred A report/Insider/wallet
+responses cannot repaint B and a late A wallet list cannot refill B's picker. A
+failed report load renders the shared error/retry state without exposing
+another scope's totals. An owner switch resets the wallet filter: B's first
+monthly and Insider requests carry B's Bearer token and no `wallet_id`.
+
+Proof: `npm run test:reports-owner-switch` mounts the real panel in Vite and
+headless Chromium, switches the production stored session and asserts the
+first transition frame, B's request headers/scope, late A responses, B's error
+state and 375px/desktop overflow. Before implementation the same test failed:
+`FinancePrototypePage` had no keyed `ownerID`, the panel never reloaded on a
+prop-only owner switch (no B requests), and the source binding assertions
+failed. `npm run check:design`, `npm run test:design` and `npm run build` pass.
+No API, schema or report arithmetic changed. Known gap: the proof measures
+layout overflow but does not screenshot-compare the panel against a visual
+reference.
+
 ## Evidence-backed findings — local in_review, 2026-11-02
 
 The [approved design](../../../work/tickets/REPORTS-AI-USEFULNESS-20261102-DETAIL_DESIGN.md)

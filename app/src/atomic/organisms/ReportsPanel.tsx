@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BaseBarChart, BaseDonutChart, BaseTrendChart } from "../molecules/BaseCharts";
 import { SurfaceCard } from "../atoms/SurfaceCard";
 import { Text } from "../atoms/Text";
@@ -13,40 +13,74 @@ import { fetchMonthlyReport, type MonthlyReport } from "../../services/monthlyRe
 import { fetchWallets, type Wallet } from "../../services/wallets";
 import { WalletScopeSelector } from "../molecules/WalletScopeSelector";
 
-export function ReportsPanel({ masked }: { masked: boolean }) {
+type ReportScope = { ownerID: string; month: string; walletID: string };
+type ReportSnapshot = { scope: ReportScope; report: MonthlyReport; insider: InsiderSummary | null; wallets: Wallet[] };
+type LoadState = { scopeKey: string; state: "loading" | "ready" | "error" };
+
+function scopeKeyOf(scope: ReportScope) {
+  return `${scope.ownerID}\u0000${scope.month}\u0000${scope.walletID}`;
+}
+
+export function ReportsPanel({ ownerID, masked }: { ownerID: string; masked: boolean }) {
   const timezone = useAccountTimezone();
   const month = accountMonthKey(new Date(), timezone);
-  const [report, setReport] = useState<MonthlyReport | null>(null);
-  const [insider, setInsider] = useState<InsiderSummary | null>(null);
-  const [wallets, setWallets] = useState<Wallet[]>([]);
-  const [walletID, setWalletID] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [snapshot, setSnapshot] = useState<ReportSnapshot | null>(null);
+  // The selected wallet belongs to one authenticated owner. Keeping the owner
+  // beside it means a prop-only owner switch reads an empty scope immediately,
+  // before any effect can reset state or issue B's first request.
+  const [walletScope, setWalletScope] = useState<{ ownerID: string; walletID: string }>({ ownerID, walletID: "" });
+  const [loadState, setLoadState] = useState<LoadState>({ scopeKey: "", state: "loading" });
   const [retry, setRetry] = useState(0);
+  const generationRef = useRef(0);
+  const walletID = walletScope.ownerID === ownerID ? walletScope.walletID : "";
+  const scope: ReportScope = { ownerID, month, walletID };
+  const scopeKey = scopeKeyOf(scope);
+  // Render only data that was loaded for this exact owner/month/wallet scope.
+  // A prop-only owner switch therefore paints the loading state on its first
+  // commit instead of the previous owner's report, Insider or wallet rows.
+  const scoped = snapshot && scopeKeyOf(snapshot.scope) === scopeKey ? snapshot : null;
+  const status = loadState.scopeKey === scopeKey ? loadState.state : "loading";
 
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(false);
-    Promise.allSettled([fetchMonthlyReport(month, { granularity: "day", walletID: walletID || undefined }), fetchMoneyInsider(month, { walletID: walletID || undefined }), fetchWallets()]).then(([reportResult, insiderResult, walletsResult]) => {
-      const next = reportResult.status === "fulfilled" ? reportResult.value : null;
-      if (!cancelled) {
-        setReport(next);
-        setInsider(insiderResult.status === "fulfilled" ? insiderResult.value : null);
-        if (walletsResult.status === "fulfilled") setWallets(walletsResult.value);
-        setError(!next);
-      }
-    }).finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [month, retry, walletID]);
+    setWalletScope(current => current.ownerID === ownerID ? current : { ownerID, walletID: "" });
+    setSnapshot(current => current && current.scope.ownerID === ownerID ? current : null);
+  }, [ownerID]);
 
-  if (loading) return <StatusMessage>Đang tải báo cáo tháng...</StatusMessage>;
-  if (error || !report) return <div className="space-y-2"><StatusMessage tone="danger">Không thể tải báo cáo từ dữ liệu thật.</StatusMessage><BaseButton variant="ghost" onClick={() => setRetry(value => value + 1)}>Thử lại</BaseButton></div>;
+  useEffect(() => {
+    const generation = ++generationRef.current;
+    const requestScope: ReportScope = { ownerID, month, walletID };
+    const requestKey = scopeKeyOf(requestScope);
+    let cancelled = false;
+    setLoadState({ scopeKey: requestKey, state: "loading" });
+    Promise.allSettled([fetchMonthlyReport(month, { granularity: "day", walletID: walletID || undefined }), fetchMoneyInsider(month, { walletID: walletID || undefined }), fetchWallets()]).then(([reportResult, insiderResult, walletsResult]) => {
+      if (cancelled || generationRef.current !== generation) return;
+      const next = reportResult.status === "fulfilled" ? reportResult.value : null;
+      if (!next) {
+        // A failed scope never paints another scope's snapshot around the
+        // error banner; the gate above already hides it, and this drops it.
+        setSnapshot(current => current && scopeKeyOf(current.scope) === requestKey ? current : null);
+        setLoadState({ scopeKey: requestKey, state: "error" });
+        return;
+      }
+      setSnapshot({
+        scope: requestScope,
+        report: next,
+        insider: insiderResult.status === "fulfilled" ? insiderResult.value : null,
+        wallets: walletsResult.status === "fulfilled" ? walletsResult.value : [],
+      });
+      setLoadState({ scopeKey: requestKey, state: "ready" });
+    });
+    return () => { cancelled = true; };
+  }, [ownerID, month, retry, walletID]);
+
+  if (status === "loading") return <StatusMessage>Đang tải báo cáo tháng...</StatusMessage>;
+  if (status === "error" || !scoped || !scoped.report) return <div className="space-y-2"><StatusMessage tone="danger">Không thể tải báo cáo từ dữ liệu thật.</StatusMessage><BaseButton variant="ghost" onClick={() => setRetry(value => value + 1)}>Thử lại</BaseButton></div>;
+  const { report, insider, wallets } = scoped;
   const max = Math.max(report.totals.income, report.totals.expense, 1);
   const bars = [Math.round(report.totals.income / max * 100), Math.round(report.totals.expense / max * 100)];
   const trend = report.series.map(point => ({ day: point.from.slice(0, 10) || point.label, income: point.income, expense: point.expense }));
   return <>
-    <WalletScopeSelector wallets={wallets} selectedID={walletID || null} onSelect={id => setWalletID(id ?? "")} />
+    <WalletScopeSelector wallets={wallets} selectedID={walletID || null} onSelect={id => setWalletScope({ ownerID, walletID: id ?? "" })} />
     <SurfaceCard padding="md">
       <SectionTitle title="Tổng quan báo cáo" action={month} />
       <BaseBarChart values={bars} dangerFrom={1} label="Thu và chi trong tháng" />

@@ -6517,3 +6517,7 @@ Not proven: notification delivery on a device, offline save of details, place en
 ## Months owner and month isolation — 2026-12-08
 
 - `cd app && npm run test:months-owner-switch`: PASS 10/10 independently in real Chromium on macOS and root Linux at 375 px. It proves a deferred A GET cannot paint under B, and late A save/delete completion cannot issue a B-token readback or replace B's draft. Layout-effect snapshots prove the first render after an owner or month change hides the previous summary, note, error and actions. The three new first-frame assertions turn red when render gating is disabled and pass after restoration. Dirty-note month confirmation and narrow layout pass. This is an owner-scoped HTTP fixture, not deployed-host UAT.
+
+## Reports owner, month and wallet isolation — 2026-12-08
+
+- `cd app && npm run test:reports-owner-switch`: PASS 7/7 independently in real Chromium on macOS and root Linux at 375 px and desktop widths. The real panel binds report, Money Insider, wallet list and selected wallet to the exact owner/month/wallet scope; its first prop-only owner-switch frame hides A's data. Deferred A initial and wallet-scoped responses cannot repaint B or refill B's wallet picker. B's failed report shows an error without A's data, and all B reads use B Bearer. The source invocation is keyed by owner. This is an owner-scoped HTTP fixture; deployed-host UAT remains open.

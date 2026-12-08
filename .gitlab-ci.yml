@@ -117,6 +117,7 @@ test:web:browser:
       scripts/recurring-owner-switch.test.mjs
       scripts/recurring-draft-parity.test.mjs
       scripts/months-owner-switch-ui.test.mjs
+      scripts/reports-owner-switch-ui.test.mjs
 
 build:image:
   stage: build

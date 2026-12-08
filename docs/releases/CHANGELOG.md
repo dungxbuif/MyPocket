@@ -12,6 +12,10 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Bound Reports, Money Insider and wallet selection to the authenticated
+  owner/month/wallet scope. The first switch frame hides prior-owner data;
+  late responses cannot refill it. Chromium passes 7/7 on macOS and root
+  Linux at mobile and desktop widths; deployed-host UAT remains open.
 - Bound the Months summary and note editor to the authenticated owner and
   selected month. Late read/write callbacks cannot repaint the next owner,
   and the first transition frame hides the prior scope. Chromium passes 10/10
