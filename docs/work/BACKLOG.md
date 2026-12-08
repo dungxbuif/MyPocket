@@ -30,6 +30,11 @@ promotion/ops route contracts. Open: full action-by-action fixture/deployed-host
 UAT, public-host offline receipt readback, full docs
 reconciliation and protected
 release. Public `/` still returns 404 until the ops rollout and route cutover.
+Notifications now passes disposable real-API/Chromium acceptance at 375 px:
+two-owner list and mark-read isolation, persisted read state, account-timezone
+dates and real 404 rollback. Goal preference delivery and deployed-host UAT
+remain open. The next implementation slice is the missing web wallet detail
+action and `/account/wallets/$walletId` route.
 Bank Imports now passes a disposable real-API/Chromium acceptance run at 375 px:
 shortcut-seeded review, lost committed response and identical-key retry with
 one SQL ledger row, reject with none, mapping mask/delete and two-owner scope.

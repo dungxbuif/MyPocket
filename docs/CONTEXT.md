@@ -24,6 +24,13 @@ updated: 2026-12-08
 
 ## Root web restoration — in review, 2026-12-08
 
+Notifications now has a disposable Go API/PostgreSQL/Redis/Chromium acceptance
+run (1/1) at 375 px. It proves real list/mark-read, persisted state, a real
+404 rollback, timezone dates and two-owner isolation. The goal-wallet
+notification preference was inspected only; delivery and deployed-host UAT
+remain open. Next web implementation slice: the missing dedicated wallet
+detail route and action from the wallet list.
+
 The root React app is being restored for `money.dungxbuif.com` with the mobile
 workflow inventory in [the web parity matrix](work/tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md).
 The local web image serves root, a deep link and static assets when the

@@ -85,3 +85,13 @@ uses an owner-scoped fetch fixture; real API and deployed-host checks remain.
 account-timezone date, unread/read split and section copy, the stale-response
 owner gate, optimistic mark-read/rollback reducer, and static rendering of the
 unread/read sections plus loading/empty/error states.
+
+`npm run test:notifications-real-api` builds a disposable Go API and migration
+against a unique local PostgreSQL database and isolated Redis, then drives the
+real `/account/notifications` route in Chromium at 375 px. It passes for two
+synthetic owners, real list/read and owner-scoped 404 responses, server order,
+account-timezone midnight dates, optimistic transition, persisted reload,
+real 404 rollback, and no device-token calls. It seeds controlled inbox rows
+directly only in the disposable database because the API has no arbitrary
+notification producer. It inspects the goal-wallet preference without claiming
+notification delivery. Deployed-host UAT remains open.

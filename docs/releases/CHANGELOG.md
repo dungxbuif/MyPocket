@@ -12,6 +12,10 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added disposable real-API Chromium Notifications acceptance for inbox order,
+  local-midnight dates, read-state persistence, real 404 rollback and two-owner
+  isolation at 375 px (1/1). Controlled rows are seeded only in a disposable
+  database; goal notification delivery and deployed-host UAT remain open.
 - Added disposable real-API Chromium Bank Imports acceptance for shortcut-seeded
   pending rows, approve after a lost committed response with one keyed ledger
   row, reject without a ledger row, mapping mask/delete, owner isolation and
