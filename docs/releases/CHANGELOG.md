@@ -71,7 +71,7 @@ shared_fields: [status]
   breakdown, and switching to `2026-12` stops the card at 30,000 VND with no
   January amounts. Test only: no product, API, schema, runtime or
   design-contract behavior changed. Local gate PASS 1/1; remove-from-month,
-  manual/AI assignment, same-instance handoff and authenticated deployed-host
+  AI assignment, same-instance handoff and authenticated deployed-host
   `/jars` UAT remain open.
 
 - Added `app/scripts/budgets-real-api.test.mjs` and

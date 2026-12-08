@@ -54,3 +54,10 @@ the only pre-green correction was harness-only: the shared `assertNoOverflow`
 now tolerates a desktop vertical-scrollbar inset while still rejecting
 horizontal `scrollWidth` overflow, because the added cumulative card makes the
 1440 px page taller. Cycle count: one fix/test cycle after the initial run.
+
+Coordinator review tightened both horizontal assertions to compare
+`scrollWidth` and `bodyScrollWidth` against the actual `clientWidth`, rather
+than the outer 1440 px viewport, so the vertical scrollbar cannot mask a small
+horizontal overflow. `cd app && npm run test:jars-real-api` then passed 1/1
+again (6.6 s). The Jars page spec and changelog now distinguish the already
+proven manual assignment from AI assignment, which remains open.

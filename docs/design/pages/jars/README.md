@@ -143,7 +143,7 @@ paints 30,000 VND and omits all January amounts, while both deep links reload
 with the stable identity. The cumulative card and `Sửa tháng này` remain
 reachable at 1440 px without horizontal overflow. `check:design`,
 `test:design`, `typecheck`, `build` and `git diff --check` pass. Remove-from-
-month, manual/AI transaction assignment, same-instance owner handoff and
+month, AI transaction assignment, same-instance owner handoff and
 authenticated deployed-host UAT remain open.
 
 ## Organization reference composition — 2026-10-26
