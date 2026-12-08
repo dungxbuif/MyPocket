@@ -24,15 +24,25 @@ updated: 2026-12-08
 
 ## Root web restoration — live, parity UAT in progress, 2026-12-08
 
-Protected release preparation for the merged Web Push backend requires the
-source promotion schema to advance from 61 to 63. The version/guide alignment
-is on a focused branch; migration/worker tests and the local promotion
-contract pass. Client reminder work remains in Draft MR !17 and is not part
-of the next source tag.
+Protected `prod-0.0.11` passed app pipeline #173 and ops pipeline #174. The
+verified receipt and independent VM100 readback show API/worker/web 1/1 on the
+promoted digests, clean schema 63, and `WEB_PUSH_ENABLED=false` on API/worker.
+Public canonical root, deep links, assets, API health and OpenAPI returned 200.
+The `money-web` router ID is the catch-all for `money.dungxbuif.com`; the
+separate hostname `money-web.dungxbuif.com` is not declared. Authenticated
+deployed-host UAT and remaining parity-matrix rows are open. Browser reminder
+client work remains blocked in Draft MR !17 and is excluded from this tag.
+
+Protected `prod-0.0.9` and `prod-0.0.10` app pipelines passed but ops rolled
+back service images. The first attempt safely backed up and migrated schema
+61→63. The next diagnostic receipt revealed that the new worker exited because
+the old service spec had `WEB_PUSH_ENABLED=true` without VAPID fields. Ops MR
+!14 disabled this exact invalid runtime state during the 0.0.11 rollout while
+preserving spec validation and rollback.
 
 Protected source tag `prod-0.0.8` passed app pipeline #167 and promoted through
 ops pipeline #168. The web, API and worker are 1/1 on VM100; the Pi5 edge route
-serves `money.dungxbuif.com` and `money-web.dungxbuif.com` with the promoted
+serves `money.dungxbuif.com` with the promoted
 `prod-0.0.8` web (1/1). Public root, deep links, assets, API health and OpenAPI
 returned 200. The protected browser job passed 125/125 on retry after one
 Portfolio settlement flake. Public

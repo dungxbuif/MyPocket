@@ -2,7 +2,7 @@
 artifact_type: release_note
 version: 0.0.11
 date: 2026-12-08
-status: draft
+status: verified
 source_tag: prod-0.0.11
 ---
 
@@ -37,9 +37,27 @@ reminder client in Draft MR !17 remains excluded.
 
 ## Production acceptance
 
-Pending protected app and ops receipts, immutable digests, schema readback,
-public route checks and authenticated deployed-host UAT. Release approval
-remains with the human owner.
+Source commit `3dd020109c8d63b775894d34290a2671a3bb727c` passed protected
+app pipeline [#173](https://gitlab.dungxbuif.com/homelab/mypocket/-/pipelines/173).
+Ops pipeline
+[#174](https://gitlab.dungxbuif.com/homelab/homelab-ops/-/pipelines/174)
+validated, deployed and verified the receipt. PostgreSQL was already clean at
+schema 63. API and worker run digest
+`sha256:206f78d6c1e09958482c2d2fa0198000b1191337b8532550d65c35a8a3af99c4`;
+web runs
+`sha256:b9df3e114669499418e02e18db0f2b9144c319b9ca3f3f6f4ea110f223557f33`.
+All three VM100 services are 1/1 and the verified receipt reports healthy API
+and web, running worker, and exact service-spec hashes. Independent VM100
+readback matched those digests and showed `WEB_PUSH_ENABLED=false` on API and
+worker.
+
+Independent public checks returned 200 for `/`, `/transactions`, `/account`,
+`/assistant`, both referenced assets, `/api/v1/health` with `status=ok`, the
+Swagger UI and its live `doc.json`, which includes the daily reminder route.
+The declared `money-web` router serves the canonical
+`money.dungxbuif.com` host; `money-web.dungxbuif.com` is not a declared host.
+Authenticated deployed-host UAT is still pending. Human release approval is
+not recorded; status is `verified`, not `done`.
 
 ## Known issues
 
