@@ -39,7 +39,20 @@ Notifications now has a disposable Go API/PostgreSQL/Redis/Chromium acceptance
 run (1/1) at 375 px. It proves real list/mark-read, persisted state, a real
 404 rollback, timezone dates and two-owner isolation. The goal-wallet
 notification preference was inspected only; delivery and deployed-host UAT
-remain open. The web wallet list now has a separate detail action and an
+remain open.
+
+The account API-key panel now has a disposable real-API/Chromium
+acceptance (1/1) at 375 px and desktop: exactly one UI create POST, a masked
+one-time secret absent from the DOM until explicit reveal, exact reveal/copy,
+a page-computed SHA-256 matching SQL `secret_hash`, secret-free metadata,
+leave/return erasure, explicit revoke with persisted `revoked_at` and a real
+401, an API-created expiring key's label plus a backdated 401, owner-B
+no-read/no-revoke with Bearer isolation, deep-link refresh, no overflow and no
+secret in browser storage. A committed create whose browser response was
+dropped is not retried. UI expiry creation is not claimed; authenticated
+deployed-host UAT remains open.
+
+The web wallet list now has a separate detail action and an
 owner-scoped `/account/wallets/$walletId` route for basic/goal/credit wallets;
 the main row still opens the scoped ledger. Fixture Chromium and navigation
 checks pass 13/13 at 375 px and desktop, including deep link, owner change,

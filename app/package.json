@@ -42,6 +42,8 @@
     "test:bank-imports-real-api": "node --test scripts/bank-imports-real-api.test.mjs",
     "test:notifications-owner-switch": "node --test scripts/notifications-owner-switch-ui.test.mjs",
     "test:notifications-real-api": "node --test scripts/notifications-real-api.test.mjs",
+    "test:api-keys": "node --test scripts/api-keys.test.mjs",
+    "test:api-keys-real-api": "node --test scripts/api-keys-real-api.test.mjs",
     "test:portfolio-trade-history": "node --test scripts/portfolio-trade-history.test.mjs",
     "test:portfolio-correction-service": "node --test scripts/portfolio-correction-service.test.mjs",
     "test:portfolio-correction-ui": "node --test scripts/portfolio-correction-ui.test.mjs",

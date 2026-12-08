@@ -83,13 +83,11 @@ Slice source: [WEB-MOBILE-PARITY plan](../../../superpowers/plans/2026-12-08-myp
 
 ### Route and composition
 
-- Route integration is owned by the coordinator after this slice: the panel is
-  route-ready under the account tab (proposed `/account/api-keys` with an
-  account menu entry), like
+- The panel is mounted at `/account/api-keys` under the authenticated account
+  tab and linked from the account menu. Like
   [ObligationsPanel](../../../../app/src/atomic/organisms/ObligationsPanel.tsx)
   it takes `{ ownerID, refreshKey?, onChanged? }` and owns fetching, state and
-  composition. This slice does not edit `router.tsx`, `AccountPanel.tsx` or
-  `FinancePrototypePage.tsx`.
+  composition. The route mounts it with an owner key.
 - Files: [panel](../../../../app/src/atomic/organisms/ApiKeysPanel.tsx) ·
   [client](../../../../app/src/services/apiKeys.ts).
 - Bases: `ScreenHeader`, `SurfaceCard`, `Text`, `Divider`, `StatusMessage`,
@@ -179,8 +177,21 @@ Create sends `name` only; `expires_at` is not sent because the native
   no-retry/no-secret-claim policy, no-storage/no-log guarantees for the
   secret, owner token switch, and rendered masked/revealed/copy/revoke
   confirmation states.
-- `npm run check:design` and `npm run typecheck` in `app/` (plus `npm run
-  test:design`/`npm run build` when concurrent edits permit).
+- `npm run test:api-keys-real-api` (`app/scripts/api-keys-real-api.test.mjs`)
+  — disposable real Go API/PostgreSQL/Redis/headless Chromium at 375 px and
+  desktop. Owner A creates through the real editor with exactly one POST, the
+  masked one-time secret is absent from the DOM until explicit reveal, the
+  revealed secret copies exactly and matches a page-computed SHA-256 against
+  SQL `secret_hash`, the metadata GET never returns a secret, leave/return
+  erases the secret block, explicit revoke persists `revoked_at` and leaves
+  the key unauthorized (401), and a disposable API-created expiring key shows
+  its account-timezone label and returns 401 after a disposable SQL backdate.
+  Owner B cannot list or revoke A's key and every browser request carries the
+  current stored Bearer. A committed create whose browser response is dropped
+  at the CDP Response stage is not retried and never claims a secret. No
+  expiry creation is claimed from the UI.
+- `npm run check:design`, `npm run test:design`, `npm run build` and
+  `git diff --check` in `app/` pass.
 
 ### Known gaps and platform limits (API-key slice)
 
@@ -192,9 +203,9 @@ Create sends `name` only; `expires_at` is not sent because the native
   clipboard history. Copy remains explicit and one-shot at the UI level.
 - Expiry input is omitted for native parity even though the backend accepts
   `expires_at`; existing expiring keys still display their expiry status.
-- Route integration (`router.tsx`, account menu) is the coordinator's
-  follow-up; fixture browser E2E (login, refresh/deep link, 375px, owner
-  switch) and coordinator diff review remain open acceptance gates.
+- Route integration (`router.tsx`, account menu) is done; the disposable
+  real-API Chromium acceptance above covers login/deep link, 375 px/desktop and
+  owner switch. Deployed-host authenticated UAT remains open.
 
 ## Web port contract — Settings CSV export (SettingsPanel)
 

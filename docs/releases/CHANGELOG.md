@@ -12,6 +12,18 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added a disposable real-API acceptance for the web `/account/api-keys` panel:
+  owner A creates through the real editor (exactly one POST), the one-time
+  secret stays masked and absent from the DOM until explicit reveal, copies
+  exactly and matches a page-computed SHA-256 against SQL `secret_hash`, and
+  metadata responses never return it. Leave/return erases the secret; explicit
+  revoke persists `revoked_at`, removes the row and leaves the key at 401.
+  A disposable API-created expiring key shows its account-timezone label and
+  returns 401 after a disposable SQL backdate. Owner B cannot list or revoke
+  A's key and browser traffic uses the current stored Bearer. A committed
+  create whose browser response is dropped is not retried and never claims a
+  secret. `npm run test:api-keys-real-api` passes 1/1; no product behavior
+  changed. UI expiry creation is not claimed; deployed-host UAT remains open.
 - Corrected protected CI after `prod-0.0.6` stopped before promotion: the AI
   browser check now runs in the Chromium job, while PWA and AI contracts stay
   in Node Alpine. Linux-root Chromium receives its required launch flags.
