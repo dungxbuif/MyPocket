@@ -12,6 +12,11 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Corrected protected CI after `prod-0.0.6` stopped before promotion: the AI
+  browser check now runs in the Chromium job, while PWA and AI contracts stay
+  in Node Alpine. Linux-root Chromium receives its required launch flags.
+  Local Alpine web tests pass 219/219 and root Linux Chromium passes the AI
+  browser flow plus 125/125 suites; production deployment remains pending.
 - Fenced the wallet list to the authenticated owner across first-frame
   transition, late reads and a late delete. A Chromium suite captured the
   prior leak and cross-owner refresh before the fix, then passed 9/9 at 375 px

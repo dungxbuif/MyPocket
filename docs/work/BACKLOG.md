@@ -20,6 +20,12 @@ updated: 2026-12-08
 
 ## Root web restoration — active, 2026-12-08
 
+Protected `prod-0.0.6` app pipeline #164 stopped before promotion because the
+AI browser check ran in `test:web` without Chrome. A focused CI fix now passes
+local Alpine web gates (219/219) and the root Linux browser gate (AI browser
+plus 125/125); merge the fix and create a new protected source tag. Web
+service rollout, public route cutover and deployed-host UAT remain open.
+
 [Plan](../superpowers/plans/2026-12-08-mypocket-web-port.md) ·
 [mobile matrix](tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md) ·
 [offline audit](tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md).

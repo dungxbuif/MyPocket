@@ -24,6 +24,13 @@ updated: 2026-12-08
 
 ## Root web restoration — in review, 2026-12-08
 
+The first protected web source tag `prod-0.0.6` stopped in app pipeline #164:
+`test:web` launched the AI Chromium test in a Node Alpine job without Chrome.
+No web promotion or route change ran. The follow-up CI branch moves only that
+browser check to the existing Chromium job and adds Linux-root launch flags.
+Local Node Alpine web gates pass 219/219 and the full root Linux Chromium job
+passes AI browser plus 125/125 suites. A new protected source tag is required.
+
 Notifications now has a disposable Go API/PostgreSQL/Redis/Chromium acceptance
 run (1/1) at 375 px. It proves real list/mark-read, persisted state, a real
 404 rollback, timezone dates and two-owner isolation. The goal-wallet

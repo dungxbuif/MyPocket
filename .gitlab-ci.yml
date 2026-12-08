@@ -64,9 +64,11 @@ test:web:
     - npm audit --audit-level=high
     - npm run check:design
     - npm run test:design
-    - npm run test:release-gate
+    - node --test scripts/pwa-release-gate.test.mjs
+    - node scripts/ai-entry.test.mjs
     - >-
-      node --test --test-concurrency=1 scripts/obligations.test.mjs scripts/obligations-ui.test.mjs
+      node --test --test-concurrency=1 scripts/ci-chrome-placement.test.mjs
+      scripts/obligations.test.mjs scripts/obligations-ui.test.mjs
       scripts/credit-ledger.test.mjs scripts/credit-shell-refresh.test.mjs
       scripts/notifications.test.mjs
       scripts/bank-notification-imports.test.mjs
@@ -107,6 +109,7 @@ test:web:browser:
     - chromium --version
     - cd app
     - npm ci
+    - node scripts/ai-entry-browser.test.mjs
     - >-
       node --test --test-concurrency=1 scripts/portfolio-owner-switch.test.mjs
       scripts/portfolio-trade-history.test.mjs

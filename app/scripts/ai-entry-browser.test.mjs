@@ -11,9 +11,14 @@ let chrome, socket;
 try {
   await server.listen();
   const port = server.httpServer.address().port;
-  chrome = spawn(process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',[
-    '--headless=new','--no-first-run','--no-default-browser-check','--disable-background-timer-throttling','--disable-renderer-backgrounding','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank',
-  ],{stdio:['ignore','ignore','pipe']});
+  const chromePath = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  const chromeArgs = ['--headless=new','--no-first-run','--no-default-browser-check','--disable-background-timer-throttling','--disable-renderer-backgrounding'];
+  // Root Linux containers (the Docker executor CI) run as uid 0, where Chromium refuses
+  // to start without --no-sandbox, and the container's small /dev/shm needs
+  // --disable-dev-shm-usage. Local macOS keeps the standard launch arguments.
+  if(process.platform === 'linux' && typeof process.getuid === 'function' && process.getuid() === 0) chromeArgs.push('--no-sandbox','--disable-dev-shm-usage');
+  chromeArgs.push('--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank');
+  chrome = spawn(chromePath,chromeArgs,{stdio:['ignore','ignore','pipe']});
   const endpoint = await new Promise((resolve,reject)=>{
     let output=''; const timeout=setTimeout(()=>reject(new Error('Chrome startup timeout')),15000);
     chrome.once('error',reject);
