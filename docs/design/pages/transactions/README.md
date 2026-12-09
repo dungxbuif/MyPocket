@@ -263,9 +263,16 @@ key. No API endpoint, database schema or migration changed.
 The owner-bound ledger projects a waiting create absent from the server list as
 a provisional row with **Đang chờ đồng bộ**, including it in provisional list
 totals. An applied create may bridge a stale GET until the server row appears;
-the matching server ID wins without duplication. The provisional row cannot
-open the editor until dependent edit/delete is implemented. Never-sent cancel
-remains in the queue card; attempted creates remain there until verified.
+the matching server ID wins without duplication. A waiting client-ID create
+opens the ordinary editor through the existing `TransactionItem` row base,
+`BaseBottomSheet`, and `TransactionFields`. Save rewrites a provably unsent
+create in place or queues one dependent PATCH after a possible HTTP send. The
+editor keeps the create's explicit travel decision. A first capability failure
+before HTTP still permits rewrite or cancellation even though it took a lease;
+an ambiguous POST does not. An applied projected row stays locked until a
+fresh server ledger read supplies its version. Projected creates cannot enter
+bulk delete. Never-sent cancel remains in the queue card; attempted creates
+remain there until verified.
 
 Local proof: client-ID golden vectors 8/8, receipts 23/23, sender 22/22,
 IndexedDB outbox 108/108, runtime 87/87, ledger projection 18/18, Chromium
@@ -273,6 +280,14 @@ root/form 1/1 each and disposable Go/PostgreSQL/Redis/Chromium create/replay
 1/1. An earlier Overview bootstrap failure did not reproduce when the real
 API test ran alone; no root cause was established. Deployed-host UAT and
 sent-parent dependent mutations remain open.
+
+Local continuation proof: IndexedDB Chromium 213/213, owner-bound runtime
+94/94, form Chromium 1/1, and disposable real-API browser 1/1 for an unsent
+rewrite from Transactions followed by one edited create POST and correct
+readback/balance. A second real-API browser chain passes 1/1 for an attempted
+create with lost response, one held dependent PATCH, ordered replay, verified
+version and final ledger/balance. Deployed-host UAT remains open. No new base,
+visual token, API endpoint, schema, or deployment was added.
 
 ### Attempted create dependent delete — local, 2026-12-10
 

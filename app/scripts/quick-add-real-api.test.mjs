@@ -23,6 +23,11 @@
 //    dependent delete; replay resolves the parent before a versioned DELETE.
 // 9. Edits a provisional never-sent create from Transactions while offline,
 //    then proves one keyed POST contains the edited body and balances read back.
+// 10. Drops the response to a third committed create POST, edits that
+//     attempted provisional row from the cached Transactions ledger while
+//     offline, and proves the frozen parent body/key, one held child PATCH
+//     intent, then an ordered create replay before a Mutation-Contract 2
+//     PATCH carrying the persisted parent receipt version.
 //
 // The optional transfer-pair branch is intentionally not exercised here; the
 // ordinary transaction branch is the release gate for this slice.
@@ -300,7 +305,7 @@ async function findMissingPrerequisites() {
   return missing;
 }
 
-test("real-API Quick Add offline create and dependent delete: disposable Postgres/Go API/Vite/Chromium", { timeout: 600_000 }, async (t) => {
+test("real-API Quick Add offline create and dependent delete/update: disposable Postgres/Go API/Vite/Chromium", { timeout: 720_000 }, async (t) => {
   const missing = await findMissingPrerequisites();
   if (missing.length > 0) {
     const message = `BLOCKED: real-API Quick Add E2E prerequisites are unavailable: ${missing.join("; ")}`;
@@ -872,8 +877,233 @@ test("real-API Quick Add offline create and dependent delete: disposable Postgre
     assert.equal(editedServerRow?.note, editedDraftNote);
     assert.equal((await api("/wallets")).json.data.find(item => item.id === wallet.id)?.current_balance, 100_000 - amount - 11_000);
 
+    // ------------------------------------------------------------------
+    // Phase 8 — an attempted create becomes the parent of a dependent
+    // PATCH. Like phase 6, a new keyed create POST must commit on Go
+    // while only its Chromium response is dropped, so the frozen request
+    // is genuinely ambiguous. The offline edit from the cached
+    // Transactions ledger may not rewrite the attempted parent body/key
+    // and may not PATCH before the parent receipt is verified; reconnect
+    // must replay the create first and then send one keyed
+    // Mutation-Contract 2 PATCH with the persisted receipt version.
+    // ------------------------------------------------------------------
+    const attemptedNote = `E2E attempted create ${suffix}`;
+    const attemptedAmount = 12_000;
+    const patchedNote = `E2E attempted create edited ${suffix}`;
+    const patchedAmount = 15_000;
+    const ledgerBeforeAttempt = await api("/transactions");
+    const walletsBeforeAttempt = await api("/wallets");
+    assert.equal(ledgerBeforeAttempt.status, 200);
+    assert.equal(walletsBeforeAttempt.status, 200);
+    const ledgerCountBeforeAttempt = ledgerBeforeAttempt.json.data.length;
+    const balanceBeforeAttempt = walletsBeforeAttempt.json.data.find((item) => item.id === wallet.id)?.current_balance;
+    assert.ok(Number.isSafeInteger(balanceBeforeAttempt));
+
+    // Warm the Transactions read cache with a fresh online ledger read.
+    await evaluate("window.__h.clickText('Giao dịch')");
+    await waitFor(() => hasText(editedDraftNote), "the committed phase 7 row to warm the Transactions cache", 30_000);
+    await evaluate("window.__h.clickText('Tổng quan')");
+
+    createResponseDropped = false;
+    await call("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/transactions", requestStage: "Response" }] });
+    dropNextCreateResponse = true;
+    await evaluate("window.__h.clickAria('Thêm giao dịch')");
+    await waitFor(() => evaluate("!!document.querySelector('button[aria-label=\"Nhóm\"]:not([disabled])')"), "Quick Add for the attempted create", 30_000);
+    await evaluate("window.__h.openCategoryPicker()");
+    await waitFor(() => evaluate("window.__h.exists('input[aria-label=\"Tìm kiếm nhóm\"]')"), "the attempted create category picker", 10_000);
+    await evaluate(`window.__h.setInput('Tìm kiếm nhóm', ${JSON.stringify(categoryName)})`);
+    await waitFor(() => evaluate(`window.__h.categoryOptionExists(${JSON.stringify(categoryName)})`), "the attempted create category option", 10_000);
+    await evaluate(`window.__h.clickCategory(${JSON.stringify(categoryName)})`);
+    await evaluate(`window.__h.setInput('Số tiền', ${JSON.stringify(String(attemptedAmount))})`);
+    await evaluate(`window.__h.setInput('Ghi chú', ${JSON.stringify(attemptedNote)})`);
+    await waitFor(() => evaluate("window.__h.buttonEnabled('Lưu')"), "attempted create Save");
+    const attemptedPostStartedAt = Date.now();
+    await evaluate("window.__h.clickText('Lưu')");
+    await waitFor(() => createResponseDropped, "the attempted create response to be dropped", 30_000);
+    await call("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+    await waitFor(() => evaluate("navigator.onLine === false"), "offline hold after the attempted create");
+    await waitFor(async () => (await evaluate("window.__h.rows()")).some((row) => row.operation === "transaction.create" && row.body.note === attemptedNote && row.state === "retryWait"),
+      "the attempted create whose only its browser response failed", 30_000);
+    await call("Fetch.disable");
+
+    // The response drop must not have been a failed write: Go committed the
+    // keyed create even though the browser never saw the receipt.
+    const attemptedCreate = (await evaluate("window.__h.rows()")).find((row) => row.operation === "transaction.create" && row.body.note === attemptedNote);
+    assert.ok(attemptedCreate, "the attempted create is durable in IndexedDB");
+    assert.match(attemptedCreate.idempotencyKey, UUID_PATTERN, "the attempted create keeps a client UUID key");
+    assert.match(attemptedCreate.body.id, UUID_PATTERN, "the attempted create keeps its stable client row ID");
+    assert.equal(attemptedCreate.state, "retryWait", "the ambiguous create waits for a verified receipt");
+    assert.ok(attemptedCreate.attemptCount >= 1, "the create POST was attempted before its response was dropped");
+    const attemptedKey = attemptedCreate.idempotencyKey;
+    const attemptedBody = JSON.stringify(attemptedCreate.body);
+    const droppedPostRequest = networkRequests.find((request) => request.method === "POST"
+      && pathnameOf(request.url) === "/api/v1/transactions"
+      && request.headers["idempotency-key"] === attemptedKey
+      && request.ts >= attemptedPostStartedAt && request.ts < Date.now());
+    assert.ok(droppedPostRequest, "the browser issued the create POST whose response was dropped");
+    assert.equal(networkResponses.some((response) => response.requestId === droppedPostRequest.requestId), false,
+      "Chromium received no create response for the committed first POST");
+
+    const committedLedger = await api("/transactions");
+    assert.equal(committedLedger.status, 200);
+    const committedRow = committedLedger.json.data.find((row) => row.id === attemptedCreate.body.id);
+    assert.ok(committedRow, "the dropped create response still committed on the real Go API");
+    assert.equal(committedRow.amount, attemptedAmount);
+    assert.equal(committedRow.note, attemptedNote);
+    assert.equal(committedRow.version, 1, "the committed ambiguous create starts at version 1");
+
+    // Close the queued sheet precisely, then wait for the durable queue.
+    await waitFor(() => hasText("Đã lưu trên thiết bị"), "the ambiguous create to show queued status", 30_000);
+    await waitFor(() => evaluate("window.__h.buttonEnabled('Hủy')"), "the attempted-create sheet to finish saving", 30_000);
+    await evaluate("window.__h.clickText('Hủy')");
+    await waitFor(() => evaluate("!document.querySelector('button[aria-label=\"Nhóm\"]')"), "the attempted-create sheet to close", 30_000);
+    await waitFor(async () => (await evaluate("window.__h.rows()")).some((row) => row.idempotencyKey === attemptedKey && row.state === "retryWait"),
+      "the closed sheet to leave the attempted create queued", 30_000);
+    const afterClose = (await evaluate("window.__h.rows()")).find((row) => row.idempotencyKey === attemptedKey);
+    assert.equal(JSON.stringify(afterClose.body), attemptedBody, "the frozen create body survived the sheet close without a rewrite");
+    assert.equal((await evaluate("window.__h.rows()")).filter((row) => row.targetId === attemptedCreate.body.id).length, 0,
+      "no dependent child exists before the edit");
+
+    const committedWallets = await api("/wallets");
+    assert.equal(committedWallets.json.data.find((item) => item.id === wallet.id)?.current_balance, balanceBeforeAttempt - attemptedAmount,
+      "the committed ambiguous create already moved the real wallet balance once");
+
+    // Open the provisional row from the warmed Transactions ledger.
+    await evaluate("window.__h.clickText('Giao dịch')");
+    await waitFor(() => hasText(attemptedNote), "the attempted provisional row in the cached Transactions list", 30_000);
+    try {
+      await waitFor(() => evaluate(`window.__h.clickTransactionNote(${JSON.stringify(attemptedNote)})`), "the attempted provisional row editor", 30_000);
+    } catch (error) {
+      console.error("ATTEMPTED EDIT DEBUG", JSON.stringify({
+        body: (await text()).slice(0, 1400),
+        buttons: await evaluate(`[...document.querySelectorAll('button')].filter(button => (button.textContent || '').includes(${JSON.stringify(attemptedNote)})).map(button => ({ text: button.textContent, disabled: button.disabled }))`),
+        rows: (await evaluate("window.__h.rows()")).filter(row => row.body?.note === attemptedNote || row.targetId === attemptedCreate.body.id),
+      }));
+      throw error;
+    }
+    await waitFor(() => hasText("Sửa giao dịch"), "the attempted create editor open", 30_000);
+    await evaluate(`window.__h.setInput('Số tiền', ${JSON.stringify(String(patchedAmount))})`);
+    await evaluate(`window.__h.setInput('Ghi chú', ${JSON.stringify(patchedNote)})`);
+    await evaluate("window.__h.clickText('Lưu')");
+
+    // The attempted parent may not be rewritten; the edit becomes exactly one
+    // child PATCH intent behind the parent, held until its receipt resolves.
+    let updateChild = null;
+    try {
+      await waitFor(async () => {
+        updateChild = (await evaluate("window.__h.rows()")).find((row) => row.operation === "transaction.update" && row.targetId === attemptedCreate.body.id) ?? null;
+        return !!updateChild;
+      }, "one dependent transaction.update child", 30_000);
+    } catch (error) {
+      console.error("DEPENDENT PATCH DEBUG", JSON.stringify({
+        body: (await text()).slice(0, 1400),
+        rows: (await evaluate("window.__h.rows()")).filter(row => row.idempotencyKey === attemptedKey || row.targetId === attemptedCreate.body.id),
+      }));
+      throw error;
+    }
+    assert.match(updateChild.idempotencyKey, UUID_PATTERN, "the child PATCH intent carries its own UUID key");
+    assert.notEqual(updateChild.idempotencyKey, attemptedKey, "the dependent PATCH uses a separate key from its parent");
+    assert.equal(updateChild.body.amount, patchedAmount, "the child PATCH freezes the edited amount");
+    assert.equal(updateChild.body.note, patchedNote, "the child PATCH freezes the edited note");
+    assert.equal(updateChild.body.wallet_id, wallet.id, "the child PATCH keeps the frozen wallet");
+    assert.equal(Date.parse(updateChild.body.occurred_at), Date.parse(attemptedCreate.body.occurred_at), "the child PATCH keeps the frozen occurred_at instant");
+    assert.ok(Number.isSafeInteger(updateChild.body.expected_version) && updateChild.body.expected_version >= 1,
+      "the child PATCH holds a local version placeholder before its parent receipt");
+    assert.equal(updateChild.attemptCount, 0, "the held child is never claimed before its parent receipt");
+
+    const attemptedParent = (await evaluate("window.__h.rows()")).find((row) => row.idempotencyKey === attemptedKey);
+    assert.equal(attemptedParent.idempotencyKey, attemptedKey, "the attempted parent keeps its idempotency key");
+    assert.equal(JSON.stringify(attemptedParent.body), attemptedBody, "the attempted parent body stays byte-for-byte frozen");
+    assert.notEqual(attemptedParent.state, "applied", "the parent is still unverified while offline");
+    assert.equal((await evaluate("window.__h.rows()")).filter((row) => row.targetId === attemptedCreate.body.id).length, 1,
+      "exactly one dependent child targets the provisional row");
+    assert.equal(networkRequests.filter((request) => request.ts >= attemptedPostStartedAt && request.method === "PATCH"
+      && pathnameOf(request.url).startsWith("/api/v1/transactions")).length, 0,
+      "no PATCH reached the network before the parent receipt");
+
+    await waitFor(() => hasText("Đã lưu thay đổi trên thiết bị"), "the dependent update to show queued status", 30_000);
+    await waitFor(() => evaluate("window.__h.buttonEnabled('Hủy')"), "the dependent-update editor to finish saving", 30_000);
+    await evaluate("window.__h.clickText('Hủy')");
+    await waitFor(() => evaluate("!document.querySelector('button[aria-label=\"Nhóm\"]')"), "the dependent-update editor to close", 30_000);
+    await waitFor(() => evaluate(`[...document.querySelectorAll('button')].some(button => (button.textContent || '').includes(${JSON.stringify(patchedNote)}) && (button.textContent || '').includes('Đang chờ đồng bộ'))`),
+      "the pending dependent edit to overlay the provisional ledger row", 30_000);
+
+    // Reconnect: the create must replay first under its frozen key, and only
+    // then may one Mutation-Contract 2 PATCH send the persisted version.
+    const patchOnlineStartedAt = Date.now();
+    await call("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await waitFor(() => evaluate("navigator.onLine === true"), "online after the dependent update");
+    await evaluate("window.dispatchEvent(new Event('online')); true");
+    await waitFor(async () => (await evaluate(`window.__h.rowState(${JSON.stringify(attemptedKey)})`)) === "applied", "the replayed create receipt", 90_000);
+    await waitFor(async () => (await evaluate(`window.__h.rowState(${JSON.stringify(updateChild.idempotencyKey)})`)) === "applied", "the dependent PATCH receipt", 90_000);
+
+    const patchChainRequests = networkRequests.filter((request) => request.ts >= patchOnlineStartedAt
+      && (request.method === "POST" || request.method === "PATCH")
+      && pathnameOf(request.url).startsWith("/api/v1/transactions"));
+    const replayCreateRequest = patchChainRequests.find((request) => request.method === "POST" && request.headers["idempotency-key"] === attemptedKey);
+    const patchRequest = patchChainRequests.find((request) => request.method === "PATCH" && request.headers["idempotency-key"] === updateChild.idempotencyKey);
+    assert.ok(replayCreateRequest && patchRequest, "reconnect sends the create replay and the dependent PATCH");
+    assert.ok(patchChainRequests.indexOf(replayCreateRequest) < patchChainRequests.indexOf(patchRequest),
+      "the attempted create replay precedes its dependent PATCH");
+    assert.deepEqual(JSON.parse(replayCreateRequest.postData), JSON.parse(attemptedBody), "the replay POST sends the identical frozen body");
+    assert.ok(replayCreateRequest.headers["authorization"] === `Bearer ${token}`, "the replay POST carries the real owner Bearer");
+    assert.equal(networkRequests.filter((request) => request.method === "POST"
+      && pathnameOf(request.url) === "/api/v1/transactions"
+      && request.headers["idempotency-key"] === attemptedKey && request.ts >= patchOnlineStartedAt).length, 1,
+      "reconnect replays the ambiguous create POST under the same key exactly once");
+    assert.equal(networkRequests.filter((request) => request.method === "PATCH" && request.headers["idempotency-key"] === updateChild.idempotencyKey).length, 1,
+      "exactly one browser PATCH uses the child key");
+
+    const persistedParent = (await evaluate("window.__h.rows()")).find((row) => row.idempotencyKey === attemptedKey);
+    assert.equal(persistedParent.state, "applied");
+    assert.ok(Number.isSafeInteger(persistedParent.serverVersion) && persistedParent.serverVersion >= 1,
+      "the parent persisted a positive receipt version");
+
+    assert.equal(patchRequest.headers["mutation-contract"], "2", "the dependent PATCH declares Mutation-Contract 2");
+    assert.ok(patchRequest.headers["authorization"] === `Bearer ${token}`, "the PATCH carries the real owner Bearer");
+    const patchPayload = JSON.parse(patchRequest.postData);
+    assert.equal(patchPayload.expected_version, persistedParent.serverVersion,
+      "the PATCH sends the persisted parent receipt version, not a guessed one");
+    assert.equal(patchPayload.amount, patchedAmount, "the PATCH sends the edited amount");
+    assert.equal(patchPayload.note, patchedNote, "the PATCH sends the edited note");
+
+    await waitFor(() => networkResponses.some((response) => response.requestId === replayCreateRequest.requestId), "the create replay response", 10_000);
+    const replayResponse = networkResponses.find((response) => response.requestId === replayCreateRequest.requestId);
+    assert.equal(replayResponse.status, 200, "the replayed create is acknowledged as 200, not a second 201");
+    const replayReceiptRaw = await call("Network.getResponseBody", { requestId: replayCreateRequest.requestId });
+    const replayReceipt = JSON.parse(replayReceiptRaw.body);
+    assert.equal(replayReceipt.meta.mutation.operation, "transaction.create");
+    assert.equal(replayReceipt.meta.mutation.idempotency_key, attemptedKey);
+    assert.equal(replayReceipt.meta.mutation.status, "applied");
+    assert.equal(replayReceipt.meta.mutation.replayed, true, "the server replayed the committed create instead of double writing");
+    assert.equal(replayReceipt.data.id, attemptedCreate.body.id, "the replay names the frozen client row ID");
+    assert.equal(persistedParent.serverVersion, replayReceipt.data.version, "the outbox stores the version from the verified create receipt");
+    assert.ok(patchRequest.ts > replayResponse.ts, "the PATCH starts after the replay receipt reached Chromium");
+
+    await waitFor(() => networkResponses.some((response) => response.requestId === patchRequest.requestId), "the dependent PATCH response", 10_000);
+    assert.equal(networkResponses.find((response) => response.requestId === patchRequest.requestId).status, 200, "the dependent PATCH is applied");
+
+    // Final real-API readback: exactly one created-and-updated row/version.
+    const finalLedger = await api("/transactions");
+    assert.equal(finalLedger.status, 200);
+    assert.equal(finalLedger.json.data.length, ledgerCountBeforeAttempt + 1, "the chain adds exactly one committed row");
+    const finalRows = finalLedger.json.data.filter((row) => row.id === attemptedCreate.body.id);
+    assert.equal(finalRows.length, 1, "the attempted create exists as exactly one final server row");
+    const finalRow = finalRows[0];
+    assert.equal(finalRow.amount, patchedAmount, "the server reflects the patched amount exactly once");
+    assert.equal(finalRow.note, patchedNote, "the server reflects the patched note exactly once");
+    assert.equal(finalRow.version, 2, "the created row advances exactly one version through the PATCH");
+    assert.equal(finalRow.wallet_id, wallet.id);
+    assert.equal(finalRow.category_id, category.id);
+    assert.equal(finalRow.type, "expense");
+    assert.equal(finalRow.included_in_reports, true);
+    assert.equal(finalRow.travel_event_id ?? null, null, "the explicit no-travel choice survived the chain");
+    const finalWallets = await api("/wallets");
+    assert.equal(finalWallets.json.data.find((item) => item.id === wallet.id)?.current_balance, balanceBeforeAttempt - patchedAmount,
+      "the wallet balance reflects exactly one create updated once by the PATCH");
+
     assert.equal(await evaluate("window.__h.sessionOwner()"), owner.id, "the session survived the whole lifecycle");
-    console.log("PASS: real-API Quick Add offline create and dependent delete — verified receipts, ordered keyed writes, no duplicate or balance drift.");
+    console.log("PASS: real-API Quick Add offline create and dependent delete/update — verified receipts, ordered keyed writes, no duplicate or balance drift.");
   } finally {
     try { socket?.close(); } catch { /* already closed */ }
     if (chrome && chrome.exitCode === null) {

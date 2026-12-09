@@ -44,8 +44,11 @@ unsent child; attempted children cannot be silently cancelled. Queue UI and
 bulk-selection guards are wired. The disposable real-API create→delete chain
 passed; a new disposable Go/PostgreSQL/Redis/Chromium run also proves root
 Transactions editor activation, one in-place offline rewrite, one keyed POST
-with edited fields, readback and balance. Attempted-create dependent PATCH and
-deployed-host UAT remain open.
+with edited fields, readback and balance. A further disposable real-API
+browser run now proves a committed create with lost browser response, a held
+dependent PATCH, ordered keyed replay, receipt-version use and final
+ledger/balance readback. Full-network PWA bootstrap and deployed-host UAT
+remain open.
 
 An additional local slice now offers confirmed cancellation for a queued
 ordinary create that has never been sent. The outbox verifies owner, origin,

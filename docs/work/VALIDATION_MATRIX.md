@@ -36,7 +36,7 @@ updated: 2026-12-10
 | --- | --- |
 | Dependent create edit, local | PASS: Chromium IndexedDB outbox 213/213; owner-bound runtime 94/94; Quick Add form 1/1 includes offline provisional create edit, same key/row/client ID/travel, edited amount and zero POST/PATCH. TypeScript and design check pass. |
 | Provisional create edit, real API | PASS 1/1: disposable Go/PostgreSQL/Redis/Vite/Chromium opens the provisional row from Transactions, rewrites the never-sent create under one key/client ID/travel, sends one edited POST on reconnect, and reads back fields and balance. The same run keeps create→dependent-delete proof using a real committed POST with its browser response dropped. |
-| Attempted create→dependent edit, real API | OPEN: ordered create replay→PATCH with receipt version and final balance readback. Applied projected rows remain locked until server reload. |
+| Attempted create→dependent edit, real API | PASS locally: `cd app && node --test scripts/quick-add-real-api.test.mjs` passed twice under GLM 5.3 and once after independent review (1/1 each). Disposable Go/PostgreSQL/Redis/Vite/Chromium drops a committed POST response, edits the provisional row offline, confirms one durable held `transaction.update` without rewriting parent or early PATCH, then observes keyed create replay before one `Mutation-Contract: 2` PATCH. The edited waiting content appears in Transactions while a second edit is disabled. Parent receipt version 1 is persisted and matches `expected_version`; separate Chromium IndexedDB checks prove a non-1 version (3) is frozen at first child claim. Final API row/version/travel and balance are read back. Applied projected rows remain locked until server reload. |
 
 | Gate | Result |
 | --- | --- |

@@ -295,3 +295,47 @@ instead of a capability failure before HTTP. The test intermittently saw an
 initial `/categories` 500 while later direct reads returned 200; its bootstrap
 retries the page at most twice. The cause of that transient 500 is not yet
 established. Attempted create→dependent PATCH real-API proof remains open.
+
+### Attempted create→update real-API acceptance design
+
+Use the same disposable API/browser fixture and response-stage Chrome Fetch
+interception as the create→delete proof. Let a new keyed create POST commit on
+Go, fail only its browser response, then take the browser offline before a
+retry. After the queued sheet closes, open its provisional row from the cached
+Transactions ledger and change amount and note. The original create body and
+key must remain byte-for-byte frozen; exactly one child `transaction.update`
+must be durable for the same client ID with a separate key and local version
+placeholder. There must be no PATCH before the parent receipt. Restore the
+network and observe a keyed create replay and then one keyed
+`Mutation-Contract: 2` PATCH. The parent must persist a positive receipt
+version and the child must send that version as `expected_version` on first
+claim. Final real API ledger/version and wallet balance must reflect exactly
+one create plus one update, with the explicit travel choice unchanged. Reuse
+the existing `TransactionItem`, `BaseBottomSheet`, `TransactionFields`,
+`QuickAddQueueStatus` and owner-scoped read cache; no product base or endpoint
+change is planned. Test failure should be diagnosed at the earliest contract
+boundary before changing implementation. Docs to reconcile: this ticket,
+Transactions screen spec, validation matrix, context/backlog, changelog and
+the human/agent-readable offline sync guide.
+
+The first full disposable browser/API run passed 1/1 in approximately 70 s.
+The response-stage interceptor dropped only the browser's answer after Go
+committed a new keyed create. The offline editor preserved the parent body/key
+and queued one held update with a separate key; no PATCH reached the network
+before parent receipt verification. Reconnect replayed the same create key
+before one versioned PATCH. Readback showed exactly one final row at version 2
+with edited amount/note, unchanged travel and the corresponding wallet balance.
+GLM 5.3 ran the full test twice consecutively (1/1 each, about 70 s and 68 s).
+DeepSeek reviewed the test and identified assertions that were weaker than the
+intended proof. The tightened test now captures the pre-chain ledger/balance,
+takes Chromium offline immediately after the dropped response, waits for sheet
+idle before close, checks the pending edited row in Transactions, scopes
+network counts to this chain and proves the replay response precedes PATCH.
+The first tightened run failed only because its new overlay assertion required
+the row button to remain enabled; the product intentionally disables a second
+edit while the child is waiting. Removing that incorrect enabled condition
+made the next full run pass 1/1 in about 70 s. `npm run build`,
+`npm run test:design` and `git diff --check` pass. The real API's initial
+create version is 1, so the E2E establishes receipt agreement and HTTP order;
+the separate IndexedDB browser test proves the first-claim rewrite for a
+non-1 verified parent version (3). This distinction remains explicit.

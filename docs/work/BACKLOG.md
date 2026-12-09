@@ -29,9 +29,10 @@ cancellable. Applied projected rows without a fresh server copy stay out of
 single and bulk editing. Chromium outbox 213/213, runtime 94/94, and focused
 form 1/1 and disposable real-API root/browser proof 1/1 pass for the unsent
 rewrite, including one edited create POST and correct ledger/balance. Still
-open: real-API attempted create→dependent PATCH proof, full-network bootstrap,
-deployed-host UAT, and broad native
-UI/function parity.
+open: full-network bootstrap, deployed-host UAT, and broad native UI/function
+parity. A disposable real-API browser acceptance now passes 1/1 for an actual
+committed create whose browser response is dropped, followed by a held child
+PATCH, ordered create replay, receipt version, and final ledger/balance readback.
 
 The next local dependency slice now lets the owner cancel an ordinary create
 from the queue only while it is provably never sent (atomic outbox guard,

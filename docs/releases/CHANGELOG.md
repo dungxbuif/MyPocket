@@ -19,8 +19,10 @@ shared_fields: [status]
   before HTTP still allows editing or cancellation. Applied projected rows
   wait for a fresh server read before editing. Local Chromium form, runtime
   and IndexedDB checks pass. A disposable real-API browser run confirms the
-  unsent rewrite produces one edited POST and correct ledger/balance readback;
-  attempted-create dependent PATCH and deployed-host UAT remain open.
+  unsent rewrite produces one edited POST and correct ledger/balance readback.
+  A separate real-API browser chain confirms a committed create with lost
+  response is replayed under its key before one dependent versioned PATCH;
+  final ledger/version and balance agree. Deployed-host UAT remains open.
 
 ## Unreleased: stable IDs and provisional offline creates — 2026-12-10
 

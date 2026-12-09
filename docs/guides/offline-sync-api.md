@@ -52,8 +52,10 @@ change to that target is refused. An applied projected row without a fresh
 server ledger copy cannot be edited or bulk deleted. These are web client
 rules; no endpoint, payload shape, schema, or migration changed.
 The disposable real-API browser check confirms one edited POST and correct
-ledger/balance readback for the never-sent path. The attempted-create PATCH
-chain still needs a real-API acceptance run.
+ledger/balance readback for the never-sent path. A second browser chain drops
+the response to a committed create, keeps the parent body/key frozen, then
+confirms the create replay precedes one versioned dependent PATCH and final
+ledger/balance readback. Production UAT remains open.
 
 ### Never-sent create cancellation (local)
 
