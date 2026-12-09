@@ -39,14 +39,26 @@ import {
   type SyncCapabilityFailureReason,
 } from "./syncCapabilities";
 
-export const QUICK_ADD_OFFLINE_OPERATIONS = ["transaction.create", "transfer.create"] as const;
+export const QUICK_ADD_OFFLINE_OPERATIONS = [
+  "transaction.create",
+  "transfer.create",
+  "transaction.update",
+  "transaction.delete",
+] as const;
 
 export type QuickAddOfflineOperation = (typeof QUICK_ADD_OFFLINE_OPERATIONS)[number];
+
+export const QUICK_ADD_CREATE_OPERATIONS = ["transaction.create", "transfer.create"] as const;
+export const QUICK_ADD_MUTATION_OPERATIONS = ["transaction.update", "transaction.delete"] as const;
+
+export type QuickAddCreateOperation = (typeof QUICK_ADD_CREATE_OPERATIONS)[number];
+export type QuickAddMutationOperation = (typeof QUICK_ADD_MUTATION_OPERATIONS)[number];
 
 export type QuickAddErrorCode =
   | "invalid_request"
   | "invalid_account"
   | "intent_conflict"
+  | "target_busy"
   | "auth_unavailable"
   | "session_changed"
   | "storage_unavailable"
@@ -64,7 +76,7 @@ export class QuickAddOfflineError extends Error {
 }
 
 export type QuickAddCreateInput = {
-  operation: QuickAddOfflineOperation;
+  operation: QuickAddCreateOperation;
   /** Caller-provided UUID. Frozen with the body before the first await. */
   idempotencyKey: string;
   /** Validated by the store; cloned and frozen before any await here. */
@@ -75,6 +87,7 @@ export type QuickAddQueueReceipt = {
   rowId: string;
   operation: QuickAddOfflineOperation;
   idempotencyKey: string;
+  targetId: string | null;
   state: OfflineOutboxState;
   /** True when the intent is durable locally but not server-confirmed. */
   queued: boolean;
@@ -86,6 +99,7 @@ export type QuickAddIntentStatus = {
   rowId: string;
   operation: QuickAddOfflineOperation;
   idempotencyKey: string;
+  targetId: string | null;
   state: OfflineOutboxState;
   attemptCount: number;
   nextAttemptAt: number | null;
@@ -97,6 +111,17 @@ export type QuickAddIntentStatus = {
 export type QuickAddMatchInput = {
   operation: QuickAddOfflineOperation;
   /** Compared by canonical content, not key order or instant spelling. */
+  body: Record<string, unknown>;
+  /** Required for mutation matches; absent/null only matches creates. */
+  targetId?: string | null;
+};
+
+export type QuickAddMutationInput = {
+  operation: QuickAddMutationOperation;
+  /** Caller-provided UUID. Frozen with the body before the first await. */
+  idempotencyKey: string;
+  /** Exact server row id. Kept outside the body for the DELETE wire shape. */
+  targetId: string;
   body: Record<string, unknown>;
 };
 
@@ -141,6 +166,8 @@ export type QuickAddOfflineRuntime = {
   readonly ownerId: string;
   readonly origin: string;
   enqueueCreate: (input: QuickAddCreateInput) => Promise<QuickAddQueueReceipt>;
+  /** Durable versioned edit/delete intent with an exact target and version. */
+  enqueueMutation: (input: QuickAddMutationInput) => Promise<QuickAddQueueReceipt>;
   /**
    * Finds the oldest non-terminal intent with the same operation and canonical
    * frozen body. Applied/cancelled/rejected/conflict rows are never returned, so
@@ -160,14 +187,22 @@ const WAITING_STATES: ReadonlySet<OfflineOutboxState> = new Set(["pending", "sen
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type FrozenCreateInput = {
-  operation: QuickAddOfflineOperation;
+  operation: QuickAddCreateOperation;
   idempotencyKey: string;
+  body: Readonly<Record<string, unknown>>;
+};
+
+type FrozenMutationInput = {
+  operation: QuickAddMutationOperation;
+  idempotencyKey: string;
+  targetId: string;
   body: Readonly<Record<string, unknown>>;
 };
 
 type FrozenMatchInput = {
   operation: QuickAddOfflineOperation;
   body: Readonly<Record<string, unknown>>;
+  targetId: string | null;
 };
 
 function invalid(message: string): never {
@@ -224,8 +259,8 @@ function freezeDeep<T>(value: T): T {
  */
 function freezeCreateInput(input: QuickAddCreateInput): FrozenCreateInput {
   if (!isRecord(input)) invalid("intent must be an object");
-  if (!(QUICK_ADD_OFFLINE_OPERATIONS as readonly string[]).includes(input.operation as string)) {
-    invalid("unsupported operation");
+  if (!(QUICK_ADD_CREATE_OPERATIONS as readonly string[]).includes(input.operation as string)) {
+    invalid("unsupported create operation");
   }
   if (typeof input.idempotencyKey !== "string" || !UUID_PATTERN.test(input.idempotencyKey)) {
     invalid("idempotency key must be a UUID");
@@ -239,18 +274,46 @@ function freezeCreateInput(input: QuickAddCreateInput): FrozenCreateInput {
   });
 }
 
+function freezeMutationInput(input: QuickAddMutationInput): FrozenMutationInput {
+  if (!isRecord(input)) invalid("intent must be an object");
+  if (!(QUICK_ADD_MUTATION_OPERATIONS as readonly string[]).includes(input.operation as string)) {
+    invalid("unsupported mutation operation");
+  }
+  if (typeof input.idempotencyKey !== "string" || !UUID_PATTERN.test(input.idempotencyKey)) {
+    invalid("idempotency key must be a UUID");
+  }
+  if (!identifier(input.targetId)) invalid("target id is required");
+  if (!isRecord(input.body)) invalid("body must be an object");
+  const body = cloneJSON(input.body) as Record<string, unknown>;
+  return Object.freeze({
+    operation: input.operation,
+    idempotencyKey: input.idempotencyKey.toLowerCase(),
+    targetId: input.targetId,
+    body: freezeDeep(body),
+  });
+}
+
 function freezeMatchInput(input: QuickAddMatchInput): FrozenMatchInput {
   if (!isRecord(input)) invalid("intent must be an object");
   if (!(QUICK_ADD_OFFLINE_OPERATIONS as readonly string[]).includes(input.operation as string)) {
     invalid("unsupported operation");
   }
   if (!isRecord(input.body)) invalid("body must be an object");
+  const isCreate = (QUICK_ADD_CREATE_OPERATIONS as readonly string[]).includes(input.operation as string);
+  let targetId: string | null = null;
+  if (isCreate) {
+    if (input.targetId !== undefined && input.targetId !== null) invalid("creates must not carry a target id");
+  } else {
+    if (!identifier(input.targetId)) invalid("target id is required");
+    targetId = input.targetId;
+  }
   const body = cloneJSON(input.body) as Record<string, unknown>;
   // Mirrors the outbox freeze: ordinary transactions never auto-link on replay.
   if (input.operation === "transaction.create") body.auto_link_travel = false;
   return Object.freeze({
     operation: input.operation,
     body: freezeDeep(body),
+    targetId,
   });
 }
 
@@ -303,6 +366,7 @@ function toRuntimeError(error: unknown): QuickAddOfflineError {
   if (code === "invalid_payload") return new QuickAddOfflineError("invalid_request", "invalid payload");
   if (code === "invalid_account") return new QuickAddOfflineError("invalid_account", "invalid account");
   if (code === "intent_conflict") return new QuickAddOfflineError("intent_conflict", "intent conflict");
+  if (code === "target_busy") return new QuickAddOfflineError("target_busy", "target busy");
   if (code === "storage_unavailable" || code === "corrupt_store") {
     return new QuickAddOfflineError("storage_unavailable", "durable storage is unavailable");
   }
@@ -317,6 +381,7 @@ function toStatus(row: OfflineOutboxRow): QuickAddIntentStatus {
     rowId: row.rowId,
     operation: row.operation,
     idempotencyKey: row.idempotencyKey,
+    targetId: row.targetId,
     state: row.state,
     attemptCount: row.attemptCount,
     nextAttemptAt: row.nextAttemptAt,
@@ -413,6 +478,39 @@ export async function openQuickAddOfflineRuntime(
       rowId: row.rowId,
       operation: row.operation,
       idempotencyKey: row.idempotencyKey,
+      targetId: row.targetId,
+      state: row.state,
+      queued: WAITING_STATES.has(row.state),
+      serverApplied: row.state === "applied",
+    };
+  }
+
+  async function enqueueMutation(input: QuickAddMutationInput): Promise<QuickAddQueueReceipt> {
+    ensureOpen();
+    const frozen = freezeMutationInput(input);
+    const started = requireOwnedSession();
+    let row: OfflineOutboxRow;
+    try {
+      row = await outbox.enqueue(
+        {
+          operation: frozen.operation,
+          idempotencyKey: frozen.idempotencyKey,
+          targetId: frozen.targetId,
+          body: { ...frozen.body },
+        },
+        now(),
+      );
+    } catch (error) {
+      throw toRuntimeError(error);
+    }
+    // Durable for this owner even if the session just changed, but the caller
+    // must never receive a "queued for the active owner" receipt.
+    ensureStillOwned(started);
+    return {
+      rowId: row.rowId,
+      operation: row.operation,
+      idempotencyKey: row.idempotencyKey,
+      targetId: row.targetId,
       state: row.state,
       queued: WAITING_STATES.has(row.state),
       serverApplied: row.state === "applied",
@@ -433,6 +531,7 @@ export async function openQuickAddOfflineRuntime(
     const wanted = bodyContentKey(frozen.body as Record<string, unknown>);
     for (const row of rows) {
       if (row.operation !== frozen.operation) continue;
+      if (row.targetId !== frozen.targetId) continue;
       // Terminal rows are deliberately excluded: a verified identical draft must
       // become a new ledger entry, never a silent replay of an old receipt.
       if (!WAITING_STATES.has(row.state)) continue;
@@ -512,5 +611,5 @@ export async function openQuickAddOfflineRuntime(
     }
   }
 
-  return { ownerId, origin, enqueueCreate, findReusableIntent, drain, listStatuses, blockAuth, resumeAuth, close };
+  return { ownerId, origin, enqueueCreate, enqueueMutation, findReusableIntent, drain, listStatuses, blockAuth, resumeAuth, close };
 }

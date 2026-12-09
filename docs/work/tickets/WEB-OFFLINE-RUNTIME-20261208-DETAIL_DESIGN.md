@@ -3,7 +3,7 @@ artifact_type: detail_design
 id: WEB-OFFLINE-RUNTIME-20261208
 status: in_progress
 owner: shared
-updated: 2026-12-08
+updated: 2026-12-09
 source: WEB-MOBILE-PARITY-20261208
 ---
 
@@ -286,3 +286,19 @@ the same key returns the original row without a second balance change. The
 database and child processes are removed in `finally`. This is local real-API
 proof, not public-host acceptance. Transfer-pair lifecycle and broader parity
 remain open.
+
+Versioned edit/delete checkpoint: the durable runtime now carries
+`transaction.update` and `transaction.delete` rows with a frozen target and
+`expected_version` through the real Quick Add editor. Capability gating requires
+the advertised operation plus `client_ids` and `versioned_writes`; the sender
+emits `PATCH`/`DELETE /api/v1/transactions/{id}` with `Mutation-Contract: 2` and
+the exact frozen body; update/delete receipts are validated against the target,
+frozen fields and next/pre-delete version. `VERSION_CONFLICT` is terminal and
+visible, and a second waiting mutation of the same target is blocked, while a queued
+edit keeps its UUID/body across close/reopen. Focused suites pass: receipts
+18/18, sender 21/21, capabilities 24/24, outbox Chromium 72/72, runtime Chromium
+72/72, form Chromium including verified edit/delete, offline edit reopen/reuse,
+`target_busy` and conflict. Gaps: no page-level mutation rows after the sheet
+closes, no server-copy/new-intent conflict recovery, no offline open from a
+cached ledger snapshot, and no disposable real-API edit/delete readback. See
+[the slice design](WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209-DETAIL_DESIGN.md).

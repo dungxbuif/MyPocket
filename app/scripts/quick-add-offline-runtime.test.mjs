@@ -158,16 +158,49 @@ const suite = String.raw`async () => {
       return json({ data: {
         contract_version: 1,
         enabled: true,
-        operations: ["transaction.create", "transfer.create"],
+        operations: ["transaction.create", "transfer.create", "transaction.update", "transaction.delete"],
         receipt_metadata: "/meta/mutation",
         idempotency_key_required_for_offline: true,
         transaction_create_context: "explicit_travel_v1",
+        client_ids: true,
+        versioned_writes: true,
       } });
     }
-    const record = { target: target, body: options.body, key: headers.get("Idempotency-Key"), auth: headers.get("Authorization") };
+    const record = { target: target, method: options.method, body: options.body, key: headers.get("Idempotency-Key"), auth: headers.get("Authorization") };
     creates.push(record);
     const body = JSON.parse(options.body);
     const key = record.key;
+    if (record.method === "PATCH" || record.method === "DELETE") {
+      const targetId = decodeURIComponent(new URL(target).pathname.split("/").pop());
+      const replayedMutation = (mutations.get(key) || 0) > 0;
+      if (!replayedMutation) mutations.set(key, 1);
+      if (hold && hold.key === key) {
+        hold.started = true;
+        await hold.gate;
+      }
+      if (loseKey === key) {
+        loseKey = null;
+        throw new Error("connection reset after commit");
+      }
+      const receipt = record.method === "PATCH"
+        ? {
+            data: {
+              id: targetId, owner_id: OWNER_A, wallet_id: body.wallet_id,
+              category_id: body.category_id === undefined ? null : body.category_id,
+              jar_id: body.jar_id === undefined ? null : body.jar_id,
+              travel_event_id: null, type: body.type, amount: body.amount,
+              occurred_at: body.occurred_at, note: body.note === undefined ? null : body.note,
+              included_in_reports: body.included_in_reports, transfer_id: null,
+              version: body.expected_version + 1,
+            },
+            meta: { mutation: { operation: "transaction.update", idempotency_key: key, status: "applied", replayed: replayedMutation, resources: [{ type: "transaction", id: targetId, version: body.expected_version + 1 }] } },
+          }
+        : {
+            data: [{ id: targetId }],
+            meta: { mutation: { operation: "transaction.delete", idempotency_key: key, status: "applied", replayed: replayedMutation, resources: [{ type: "transaction", id: targetId, version: body.expected_version }] } },
+          };
+      return json(receipt, 200);
+    }
     posts.set(key, (posts.get(key) || 0) + 1);
     const replayed = (mutations.get(key) || 0) > 0;
     if (!replayed) mutations.set(key, 1);
@@ -357,6 +390,44 @@ const suite = String.raw`async () => {
   const recovered = await runtimeA.drain();
   check("same-owner recovery replays and verifies", recovered.applied === 1 && (mutations.get(keyE) || 0) === 1, recovered);
   check("recovery reuses the same key", creates.filter((call) => call.key === keyE).length === 2);
+
+  // Versioned edit/delete through the same durable runtime.
+  const editTarget = "tx-edit-1";
+  const editBody = {
+    wallet_id: "wallet-a",
+    category_id: "category-a",
+    jar_id: null,
+    type: "expense",
+    amount: 31000,
+    occurred_at: "2026-12-08T03:00:00Z",
+    note: "Đã sửa",
+    included_in_reports: true,
+    expected_version: 2,
+  };
+  const editKey = crypto.randomUUID();
+  const editReceipt = await runtimeA.enqueueMutation({ operation: "transaction.update", idempotencyKey: editKey, targetId: editTarget, body: editBody });
+  check("a mutation receipt carries the exact target", editReceipt.targetId === editTarget && editReceipt.operation === "transaction.update" && editReceipt.queued === true, editReceipt);
+  const reusableEdit = await runtimeA.findReusableIntent({ operation: "transaction.update", body: editBody, targetId: editTarget });
+  check("a pending mutation is reusable by target and body", reusableEdit !== null && reusableEdit.rowId === editReceipt.rowId && reusableEdit.idempotencyKey === editKey.toLowerCase(), reusableEdit);
+  check("a mutation match requires the same target", (await runtimeA.findReusableIntent({ operation: "transaction.update", body: editBody, targetId: "other-row" })) === null);
+  const busy = await codes(() => runtimeA.enqueueMutation({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: editTarget, body: { expected_version: 2 } }));
+  check("a second mutation of the same pending target is blocked", busy === "target_busy", busy);
+  const editDrain = await runtimeA.drain();
+  check("the edit drain verifies one receipt", editDrain.applied === 1, editDrain);
+  const editCalls = creates.filter((call) => call.key === editKey);
+  check("the edit is a single keyed PATCH", editCalls.length === 1 && editCalls[0].method === "PATCH", editCalls.map((call) => call.method));
+  check("the edit targets the server row id", editCalls[0].target.endsWith("/api/v1/transactions/" + editTarget), editCalls[0].target);
+  check("the edit body keeps the exact expected_version", JSON.parse(editCalls[0].body).expected_version === 2);
+
+  const deleteTarget = "tx-delete-1";
+  const deleteKey = crypto.randomUUID();
+  await runtimeA.enqueueMutation({ operation: "transaction.delete", idempotencyKey: deleteKey, targetId: deleteTarget, body: { expected_version: 5 } });
+  const deleteDrain = await runtimeA.drain();
+  check("the delete drain verifies one receipt", deleteDrain.applied === 1, deleteDrain);
+  const deleteCalls = creates.filter((call) => call.key === deleteKey);
+  check("the delete is a single keyed DELETE", deleteCalls.length === 1 && deleteCalls[0].method === "DELETE", deleteCalls.map((call) => call.method));
+  check("the delete body only carries expected_version", JSON.stringify(JSON.parse(deleteCalls[0].body)) === JSON.stringify({ expected_version: 5 }));
+  check("a mutation without a target is refused before storage", (await codes(() => runtimeA.enqueueMutation({ operation: "transaction.update", idempotencyKey: crypto.randomUUID(), targetId: "", body: editBody }))) === "invalid_request");
 
   // A missing/disabled capability never falls back to a keyless send.
   const blockedCreates = [];

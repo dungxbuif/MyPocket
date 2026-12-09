@@ -1,0 +1,168 @@
+# Web offline transaction edit/delete parity — detail design (2026-12-09)
+
+## Decision and scope
+
+The native app queues `transaction.update` and `transaction.delete` under
+Mutation-Contract 2 when the server advertises them, client identifiers and
+versioned writes. Before this slice, the web Quick Add editor called unkeyed
+PATCH/DELETE and its durable outbox handled creates only. Extend the owner-and-API-
+origin-scoped browser outbox through the real edit/delete form and recovery UI.
+This is one vertical slice of the broader mobile parity goal; transfer, travel,
+adjustment and dependent offline-created-row mutations require later slices.
+
+## Intended behavior
+
+- A server-backed ordinary row has a positive `version` in `GET /transactions`.
+  Editing or deleting it queues a frozen intent with a UUID idempotency key,
+  target ID and `expected_version`. The queued state is explicit; the form
+  never reports a server save until it validates the applied receipt.
+- The form can work from an owner-scoped cached ledger snapshot, with the age of
+  that snapshot visible. An absent version, unsupported server capability,
+  unavailable IndexedDB or unknown owner fails closed with an actionable error.
+- Before every send, fetch capabilities for the current owner and require the
+  advertised operation plus `client_ids` and `versioned_writes`. Send PATCH or
+  DELETE with `Mutation-Contract: 2`, `Idempotency-Key`, and exactly the frozen
+  body. A lost response replays the same key, target and body.
+- Validate `meta.mutation` operation, key, applied status and resources against
+  the target and version. For PATCH, also validate returned row fields against
+  the frozen edit. For DELETE, validate the deleted ID and receipt resource.
+  Unverified 200 is retryable, never success.
+- `VERSION_CONFLICT` leaves the intent visible and never retries it. A later
+  mutation may be queued only after the waiting intent is terminal; its own
+  frozen `expected_version` still protects against overwriting a newer server
+  row. Full server-copy/new-intent recovery remains an open follow-up. Other 409 and 4xx outcomes
+  remain distinct. Account switch/logout holds rows and hides old owner data.
+- A second edit/delete of the same target while an earlier mutation is pending
+  must not race it. Initial slice blocks a second intent with a clear message;
+  no speculative version chaining. Deleting an offline-created row is also
+  deferred until client-ID dependency handling exists.
+
+## Wire, schema and flow
+
+- Backend routes already exist in `transaction_versioned.go` and shipped in
+  `prod-0.0.4`: `PATCH /api/v1/transactions/{id}` with ordinary transaction
+  fields and positive `expected_version`; `DELETE` on the same path with
+  `{ "expected_version": n }`. Both require `Mutation-Contract: 2` and an
+  `Idempotency-Key` to enter the receipt path. No backend schema change.
+- Extend `Transaction` with `version`; extend the existing IndexedDB row with
+  optional target ID or a new schema version while preserving create rows.
+  Validate operation-specific bodies and identity before persistence. Keep
+  target outside JSON body for the DELETE wire shape and idempotency identity.
+- Extend capability parser, sender path/method/header selection and receipt
+  validation. Bind editor submission and deletion to the owner-scoped runtime;
+  the page queue card shows edit/delete states and manual retry/recovery.
+- An edit's travel link must use the versioned travel route or be explicitly
+  excluded from this PATCH slice; never claim a travel change committed when
+  ordinary PATCH did not change it.
+
+## Documentation and verification
+
+- Internal: reconcile this design, offline runtime design, parity audit and
+  changelog with actual code and test evidence. Public: update task-oriented
+  offline guide and its stable Markdown API reference together only after the
+  browser flow is proven. State local versus deployed behavior accurately.
+- Tests: outbox migration and duplicate/target guards; capability gates;
+  exact keyed PATCH/DELETE and receipt mismatch; lost response replay; 409
+  conflict; owner switch; real form in Chromium; disposable real API/database
+  offline-to-online edit and delete with balance and version readback. Run
+  `check:design`, `test:design`, production build and `git diff --check`.
+
+## Release boundary
+
+This branch is not a production release. Before any release follow the frozen
+Homelab one-tag runner/ops contract and verify protected runners, token, tags
+and app-specific CI rules. Deployed-host readback remains a separate gate.
+
+## Implementation status (2026-12-09, local, uncommitted)
+
+Implemented as one vertical slice through the real form and the durable runtime:
+
+- `offlineOutbox.ts` stores `transaction.update` / `transaction.delete` rows with
+  an optional `targetId` (legacy create rows normalize to `null`; no schema bump),
+  validates operation-specific bodies, blocks a second waiting intent on the same
+  target with `target_busy`, and includes the target in content identity.
+- `syncCapabilities.ts` parses `client_ids` and `versioned_writes` and gates both
+  mutation operations with `versioned_writes_unsupported`; a retyped flag is
+  malformed, not silently supported.
+- `offlineSender.ts` routes an update to `PATCH /api/v1/transactions/{id}` and a
+  delete to `DELETE` on the same path with `Mutation-Contract: 2`,
+  `Idempotency-Key`, and exactly the frozen body. `VERSION_CONFLICT` /
+  `IDEMPOTENCY_KEY_REUSED` become terminal `conflict`; an unverified 200 stays
+  retryable with the same key.
+- `offlineReceipts.ts` adds `validateMutationReceipt`. An update requires the
+  returned row to match the frozen edit fields at `expected_version + 1` and the
+  receipt resource to name the same target at that version. A delete requires
+  `data:[{id}]` for the target and the receipt resource at the pre-delete version.
+  A travel or auto-link key inside an ordinary PATCH intent fails closed.
+- `quickAddOfflineRuntime.ts` adds `enqueueMutation`, target-aware
+  `findReusableIntent`, and maps `target_busy` to an owner-visible error.
+- `QuickAddSheet.tsx` sends edit and delete through the runtime, freezes
+  `transaction.version`, disables delete retry (a retried delete has no row to
+  read back), and re-reads the queued row's persisted state before a manual retry
+  may report saved. An absent version fails closed with actionable copy.
+- Transaction and wallet-detail editors notify the root queue lifecycle on
+  enqueue and settlement, so its owner-scoped status counts refresh even when
+  an edit starts outside the root Quick Add button.
+- Create behavior, legacy rows and the existing online read cache are unchanged.
+
+### Evidence (run locally on 2026-12-09)
+
+- `cd app && npx tsc --noEmit` — pass.
+- `node --test scripts/offline-receipts.test.mjs` — 18/18, including update/delete
+  receipt mismatch, version/resource mismatch, malformed intents and travel smuggling.
+- `node --test scripts/offline-sender.test.mjs` — 21/21, including exact keyed
+  PATCH/DELETE, lost-response replay, `VERSION_CONFLICT` terminal with no
+  auto-retry, an owner switch while reading a 409, invalid mutation receipt
+  retry, and a missing target refused before any HTTP write.
+- `node --test scripts/sync-capabilities.test.mjs` — 24/24, including new-operation
+  advertisement plus `client_ids`/`versioned_writes` and malformed flag types.
+- `node --test scripts/offline-outbox-browser.test.mjs` — real Chromium 72/72,
+  including mutation rows, target guard and legacy-row normalization.
+- `node scripts/quick-add-offline-runtime.test.mjs` — real Chromium 72/72,
+  including mutation matching by target and `target_busy`.
+- `node --test scripts/quick-add-offline-form.test.mjs` — real Chromium: verified
+  edit PATCH with `expected_version` and no travel key, verified delete with only
+  `expected_version`, missing-version fail-closed, offline edit durability plus
+  reopen/reuse of the frozen intent, `target_busy`, and a visible
+  `VERSION_CONFLICT`.
+- `npm run check:design`, `npm run test:design`, `npm run build`,
+  `git diff --check` — pass.
+- `npm run test:transaction-jar-real-api` — 1/1: the real editor sent a keyed
+  ordinary PATCH and PostgreSQL/API readback confirmed its `jar_id:null` change.
+  This proves the online edit path, not an offline edit/delete lifecycle.
+- `npm run test:quick-add-real-api` — 1/1 for the existing offline create path
+  after extending its Overview wallet-paint wait to 60 seconds. Two earlier
+  runs timed out at the 30-second wallet-paint step before opening the form;
+  the diagnostic retry and the final run passed. No create-path regression was
+  observed, though this bootstrap timing remains worth watching in CI.
+
+### Not implemented in this subset (explicit gaps)
+
+- Page-level queue-card rows for edit/delete after the sheet closes: the existing
+  owner queue card drains and reports counts, but `TransactionsPanel` still
+  refreshes the ledger only on `onSaved`; only the sheet-internal queued status and
+  manual retry are proven for mutations.
+- Conflict recovery that creates a new intent from the server's current version:
+  a conflict stays visible with reload-the-ledger guidance; there is no automatic
+  re-base or "use server copy" action.
+- Opening the editor from an owner-scoped cached ledger snapshot while offline:
+  the editor still needs a row with `version` already loaded in the current
+  page. An offline reload cannot reopen that row from local storage.
+- Deleting an offline-created (client-ID dependency) row and any travel change
+  through the ordinary PATCH remain out of scope; the form never exposes travel
+  for an existing row, so no travel change is silently claimed.
+- Disposable real-API/PostgreSQL **offline edit+delete** with balance/version
+  readback is not implemented. The existing real-API jar test covers one online
+  edit; offline edit/delete proof uses real Chromium/IndexedDB with scripted
+  HTTP. Deployed-host readback remains a release gate.
+
+## Trace
+
+- Backlog: [BACKLOG](../BACKLOG.md)
+- Runtime design: [WEB-OFFLINE-RUNTIME-20261208](WEB-OFFLINE-RUNTIME-20261208-DETAIL_DESIGN.md)
+- Parity audit: [WEB-OFFLINE-PARITY-20261208](WEB-OFFLINE-PARITY-20261208-AUDIT.md)
+- Proof: [VALIDATION_MATRIX](../VALIDATION_MATRIX.md) row "Web offline transaction edit/delete"
+- Change log: [CHANGELOG](../../releases/CHANGELOG.md)
+- Public guide: [docs/guides/offline-sync-api.md](../../guides/offline-sync-api.md)
+- Context: [CONTEXT](../../CONTEXT.md)
+- Server contract: [transaction_versioned.go](../../../backend/internal/controller/http/transaction_versioned.go)

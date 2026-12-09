@@ -15,7 +15,7 @@ import { categoryPresentationFor } from "../atoms/categoryPresentation";
 import { accountMonthKey, dateKeyAt } from "../../services/accountTime";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 
-export function WalletDetailPanel({wallet, transactions, categories, onBack, onChanged, embedded = false}: {wallet: Wallet; transactions: Transaction[]; categories: Category[]; onBack: () => void; onChanged: () => void; embedded?: boolean}) {
+export function WalletDetailPanel({wallet, transactions, categories, onBack, onChanged, onQueueChanged, embedded = false}: {wallet: Wallet; transactions: Transaction[]; categories: Category[]; onBack: () => void; onChanged: () => void; onQueueChanged?: () => void; embedded?: boolean}) {
   const timezone=useAccountTimezone();
   const [editor, setEditor] = useState<Transaction | "new" | null>(null);
   const groups = new Map<string, Transaction[]>();
@@ -36,7 +36,7 @@ export function WalletDetailPanel({wallet, transactions, categories, onBack, onC
       return <TransactionItem key={row.id} item={{title: category?.name ?? (row.type === "income" ? "Khoản thu" : "Khoản chi"), metadata: [dateLabel,row.note].filter(Boolean).join(" · "), amount:signedTransactionAmount(row),kind:row.type,icon:presentation.icon,tone:presentation.tone}} onActivate={wallet.type === "credit" ? undefined : () => setEditor(row)} />;
     })}</SurfaceCard>)}
     {wallet.type !== "credit" ? <BaseButton className="w-full" onClick={() => setEditor("new")}>Thêm giao dịch</BaseButton> : <Text size="xs" tone="secondary">Ví tín dụng hiện chỉ hiển thị giao dịch.</Text>}
-    {editor ? <QuickAddSheet initialWalletID={wallet.id} transaction={editor === "new" ? undefined : editor} onClose={() => setEditor(null)} onSaved={onChanged} /> : null}
+    {editor ? <QuickAddSheet initialWalletID={wallet.id} transaction={editor === "new" ? undefined : editor} onClose={() => setEditor(null)} onQueueChanged={onQueueChanged} onSaved={onChanged} /> : null}
   </section>;
 }
 

@@ -19,7 +19,7 @@ const appRoot = fileURLToPath(new URL("..", import.meta.url));
 // ---------------------------------------------------------------------------
 // Part 1: pure service contracts (Vite SSR, no browser required)
 // ---------------------------------------------------------------------------
-const ssr = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });
+const ssr = await createServer({ server: { middlewareMode: true, hmr: false }, optimizeDeps: { noDiscovery: true }, appType: "custom" });
 const api = await ssr.ssrLoadModule("/src/services/transactions.ts");
 
 const travel = (overrides) => ({
@@ -125,8 +125,14 @@ assert.match(sheetSource, /await runtime\.listStatuses\(\)/);
 assert.match(sheetSource, /classifyQuickAddCreateState\(persistedState\)/);
 assert.equal(sheetSource.includes("await createTransaction("), false, "new ordinary creates never POST directly");
 assert.equal(sheetSource.includes("await createTransfer("), false, "new transfer creates never POST directly");
-assert.match(sheetSource, /await updateTransaction\(transaction\.id, input\)/, "edits stay online");
-assert.match(sheetSource, /await deleteTransaction\(transaction\.id\)/, "deletes stay online");
+assert.match(sheetSource, /findReusableIntent\(\{ operation, body, targetId \}\)/, "edits/deletes reuse by target too");
+assert.match(sheetSource, /enqueueMutation\(\{ operation, idempotencyKey, targetId, body \}\)/, "edits/deletes use the durable versioned runtime");
+assert.match(sheetSource, /buildQuickAddTransactionUpdateBody\(input, transaction\.version\)/, "an edit freezes the server version");
+assert.match(sheetSource, /buildQuickAddTransactionDeleteBody\(transaction\.version\)/, "a delete freezes the server version");
+assert.equal(sheetSource.includes("await updateTransaction("), false, "edits never PATCH directly");
+assert.equal(sheetSource.includes("await deleteTransaction("), false, "deletes never DELETE directly");
+assert.match(sheetSource, /COPY\.versionUnavailable/, "a missing version fails closed in the form");
+assert.match(sheetSource, /target_busy/, "a second pending mutation is surfaced to the owner");
 
 // The verified branch is the only place a create may call onSaved.
 const verifiedIndex = sheetSource.indexOf('if (category === "verified")');
@@ -221,10 +227,16 @@ window.__cfg = {
   capabilities: [],
   posts: new Map(),
   mutations: new Map(),
+  mutates: [],
+  mutationReceipts: new Map(),
   gate: null,
   gateStarted: false,
   loseOnce: false,
+  loseMutationOnce: false,
+  confirmDelete: true,
 };
+// Headless dialogs would block the delete flow; the test decides the answer.
+window.confirm = () => window.__cfg.confirmDelete !== false;
 
 window.fetch = async (url, init = {}) => {
   const target = String(url);
@@ -239,10 +251,12 @@ window.fetch = async (url, init = {}) => {
     return json({ data: {
       contract_version: 1,
       enabled: true,
-      operations: ["transaction.create", "transfer.create"],
+      operations: ["transaction.create", "transfer.create", "transaction.update", "transaction.delete"],
       receipt_metadata: "/meta/mutation",
       idempotency_key_required_for_offline: true,
       transaction_create_context: "explicit_travel_v1",
+      client_ids: true,
+      versioned_writes: true,
     } });
   }
   if (method === "GET") {
@@ -258,6 +272,36 @@ window.fetch = async (url, init = {}) => {
   }
   const key = headers.get("Idempotency-Key");
   const body = init.body ? JSON.parse(init.body) : {};
+  if (method === "PATCH" || method === "DELETE") {
+    const targetId = decodeURIComponent(new URL(target).pathname.split("/").pop());
+    cfg.mutates.push({ method, target, key, auth: headers.get("Authorization"), contract: headers.get("Mutation-Contract"), body: init.body });
+    cfg.posts.set(key, (cfg.posts.get(key) || 0) + 1);
+    const replayedMutation = (cfg.mutationReceipts.get(key) || 0) > 0;
+    if (!replayedMutation) cfg.mutationReceipts.set(key, 1);
+    if (cfg.loseMutationOnce) {
+      cfg.loseMutationOnce = false;
+      throw new TypeError("socket hang up after versioned commit");
+    }
+    if (cfg.mode === "conflict") return json({ code: "VERSION_CONFLICT", detail: "stale version" }, 409);
+    if (method === "DELETE") {
+      return json({ data: [{ id: targetId }], meta: { mutation: { operation: "transaction.delete", idempotency_key: key, status: "applied", replayed: replayedMutation, resources: [{ type: "transaction", id: targetId, version: body.expected_version }] } } });
+    }
+    return json({ data: {
+      id: targetId,
+      owner_id: cfg.owner,
+      wallet_id: body.wallet_id,
+      category_id: body.category_id === undefined ? null : body.category_id,
+      jar_id: body.jar_id === undefined ? null : body.jar_id,
+      travel_event_id: null,
+      type: body.type,
+      amount: body.amount,
+      occurred_at: body.occurred_at,
+      note: body.note === undefined ? null : body.note,
+      included_in_reports: body.included_in_reports,
+      transfer_id: null,
+      version: body.expected_version + 1,
+    }, meta: { mutation: { operation: "transaction.update", idempotency_key: key, status: "applied", replayed: replayedMutation, resources: [{ type: "transaction", id: targetId, version: body.expected_version + 1 }] } } });
+  }
   cfg.creates.push({ target, key, auth: headers.get("Authorization"), body: init.body });
   if (cfg.mode === "rejectCreate") return json({ error: "invalid" }, 422);
   cfg.posts.set(key, (cfg.posts.get(key) || 0) + 1);
@@ -318,9 +362,13 @@ window.__h = {
       capabilities: [],
       posts: new Map(),
       mutations: new Map(),
+      mutates: [],
+      mutationReceipts: new Map(),
       gate: null,
       gateStarted: false,
       loseOnce: false,
+      loseMutationOnce: false,
+      confirmDelete: true,
     });
     fixtures.wallets = [
       { id: "wallet-1", name: "Tiền mặt", type: "basic", currency: "VND", opening_balance: 100000, current_balance: 250000, is_in_total: true, description: null },
@@ -352,6 +400,25 @@ window.__h = {
   },
   setTravel(events) { fixtures.travelEvents = events; return true; },
   loseNextResponse() { window.__cfg.loseOnce = true; return true; },
+  transaction(overrides = {}) {
+    return Object.assign({
+      id: "tx-edit-1",
+      owner_id: "owner-a",
+      wallet_id: "wallet-1",
+      category_id: "category-1",
+      jar_id: null,
+      travel_event_id: "trip-1",
+      type: "expense",
+      amount: 20000,
+      occurred_at: "2026-12-08T03:00:00Z",
+      note: "Cà phê cũ",
+      included_in_reports: true,
+      transfer_id: null,
+      created_at: "2026-12-08T03:00:00Z",
+      updated_at: "2026-12-08T03:00:00Z",
+      version: 4,
+    }, overrides);
+  },
   addFutureTrip() {
     fixtures.travelEvents.push({ id: "trip-future", owner_id: "owner-a", name: "Hà Nội", context: null, wallet_id: null, starts_on: null, ends_on: null, completed_at: null, active: true, created_at: "2026-12-08T00:00:00Z", updated_at: "2026-12-08T00:00:00Z" });
     return fixtures.travelEvents.length;
@@ -407,6 +474,14 @@ window.__h = {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     return input.value;
   },
+  setNote(value) {
+    const input = document.querySelector('input[aria-label="Ghi chú"]');
+    if (!input) throw new Error("note input not found");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(input, String(value));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return input.value;
+  },
   openDetails() {
     const button = [...document.querySelectorAll("button")].find((item) => (item.textContent || "").trim() === "Thêm chi tiết");
     if (!button) throw new Error("details toggle not found");
@@ -437,6 +512,12 @@ window.__h = {
   click(label) {
     const button = [...document.querySelectorAll("button")].find((item) => (item.textContent || "").trim() === label);
     if (!button) throw new Error("button not found: " + label);
+    button.click();
+    return true;
+  },
+  clickDelete() {
+    const button = document.querySelector('button[aria-label="Xóa giao dịch"]');
+    if (!button) throw new Error("delete button not found");
     button.click();
     return true;
   },
@@ -484,6 +565,7 @@ window.__h = {
       capabilities: window.__cfg.capabilities,
       posts: [...window.__cfg.posts.entries()],
       mutations: [...window.__cfg.mutations.entries()],
+      mutates: window.__cfg.mutates,
       gateStarted: window.__cfg.gateStarted,
       console: window.__console,
     };
@@ -864,7 +946,158 @@ test("Quick Add offline form paints last-known data, queues, and only reports ve
     assert.equal((await counters()).saved, 0, "the missing Travel snapshot is never reported saved");
     await evaluate("window.__h.unmount()");
 
-    console.log("PASS: real Chromium Quick Add offline form — cached paint, queued vs verified, owner switch and fail-closed storage.");
+    // K. A verified ordinary edit goes through the versioned runtime: one keyed
+    // PATCH carrying Mutation-Contract 2 and the exact frozen expected_version.
+    await evaluate("window.__h.reset()");
+    await evaluate("window.__h.setSession('owner-a')");
+    await evaluate("window.__h.setMode('online')");
+    await evaluate("window.__h.mount({ transaction: window.__h.transaction() })");
+    await waitFor(async () => (await text()).includes("Sửa giao dịch"), "the edit form to load");
+    await waitFor(async () => (await text()).includes("Tiền mặt"), "the edit wallets to load");
+    await evaluate("window.__h.setAmount('26000')");
+    await evaluate("window.__h.setNote('Đã sửa')");
+    await evaluate("window.__h.click('Lưu')");
+    await waitFor(async () => (await counters()).saved === 1, "the verified edit");
+    const editConfig = await config();
+    assert.equal(editConfig.creates.length, 0, "an edit never POSTs a create");
+    assert.equal(editConfig.mutates.length, 1, "an edit sends exactly one versioned write");
+    const editCall = editConfig.mutates[0];
+    assert.equal(editCall.method, "PATCH");
+    assert.ok(editCall.target.endsWith("/api/v1/transactions/tx-edit-1"), "the path names the server row");
+    assert.equal(editCall.contract, "2", "the edit advertises Mutation-Contract 2");
+    assert.match(editCall.key, UUID_PATTERN, "the durable edit carries a UUID");
+    assert.equal(editCall.auth, "Bearer token-owner-a");
+    const editBody = JSON.parse(editCall.body);
+    assert.equal(editBody.expected_version, 4, "the edit freezes the loaded server version");
+    assert.equal(editBody.amount, 26000);
+    assert.equal(editBody.note, "Đã sửa");
+    assert.equal(Object.prototype.hasOwnProperty.call(editBody, "travel_event_id"), false, "ordinary PATCH never smuggles travel");
+    assert.equal((await counters()).closed, 1, "a verified edit closes the sheet");
+    const editRows = await rows();
+    assert.equal(editRows.length, 1);
+    assert.equal(editRows[0].operation, "transaction.update");
+    assert.equal(editRows[0].targetId, "tx-edit-1");
+    assert.equal(editRows[0].body.expected_version, 4);
+    assert.equal(editRows[0].state, "applied");
+    await evaluate("window.__h.unmount()");
+
+    // L. A verified delete freezes only expected_version and names the row in
+    // the path; a row without a server version never sends anything.
+    await evaluate("window.__h.reset()");
+    await evaluate("window.__h.setSession('owner-a')");
+    await evaluate("window.__h.setMode('online')");
+    await evaluate("window.__h.mount({ transaction: window.__h.transaction() })");
+    await waitFor(async () => (await text()).includes("Sửa giao dịch"), "the delete form to load");
+    await waitFor(async () => (await text()).includes("Tiền mặt"), "the delete wallets to load");
+    await evaluate("window.__h.clickDelete()");
+    await waitFor(async () => (await counters()).saved === 1, "the verified delete");
+    const deleteConfig = await config();
+    assert.equal(deleteConfig.mutates.length, 1);
+    const deleteCall = deleteConfig.mutates[0];
+    assert.equal(deleteCall.method, "DELETE");
+    assert.ok(deleteCall.target.endsWith("/api/v1/transactions/tx-edit-1"));
+    assert.equal(deleteCall.contract, "2");
+    assert.deepEqual(JSON.parse(deleteCall.body), { expected_version: 4 }, "the delete body carries only the version");
+    assert.equal((await counters()).closed, 1, "a verified delete closes the sheet");
+    const deleteRows = await rows();
+    assert.equal(deleteRows[0].operation, "transaction.delete");
+    assert.equal(deleteRows[0].targetId, "tx-edit-1");
+    assert.equal(deleteRows[0].state, "applied");
+    await evaluate("window.__h.unmount()");
+
+    await evaluate("window.__h.reset()");
+    await evaluate("window.__h.setSession('owner-a')");
+    await evaluate("window.__h.setMode('online')");
+    await evaluate("window.__h.mount({ transaction: window.__h.transaction({ version: 0 }) })");
+    await waitFor(async () => (await text()).includes("Sửa giao dịch"), "the versionless form to load");
+    await waitFor(async () => (await text()).includes("Tiền mặt"), "the versionless wallets to load");
+    await evaluate("window.__h.clickDelete()");
+    await waitFor(async () => (await text()).includes("Không thể xác định phiên bản hiện tại"), "the missing-version guard");
+    assert.equal((await config()).mutates.length, 0, "a row without a version never reaches the wire");
+    assert.deepEqual(await counters(), { saved: 0, closed: 0 });
+    await evaluate("window.__h.unmount()");
+
+    // M. Offline edit: the change is durable with its target and frozen
+    // version and nothing reaches the wire. Reopening online with the same
+    // content reuses that frozen intent and verifies exactly one PATCH.
+    await evaluate("window.__h.reset()");
+    await evaluate("window.__h.setSession('owner-a')");
+    await evaluate("window.__h.seed('owner-a')");
+    await evaluate("window.__h.setMode('offline')");
+    await evaluate("window.__h.mount({ transaction: window.__h.transaction() })");
+    await waitFor(async () => (await text()).includes("Sửa giao dịch"), "the offline edit form to load");
+    await waitFor(async () => (await text()).includes("Tiền mặt"), "the offline edit wallets to load");
+    await evaluate("window.__h.setAmount('26000')");
+    await evaluate("window.__h.click('Lưu')");
+    await waitFor(async () => (await text()).includes("đang chờ đồng bộ"), "the offline edit queue");
+    assert.deepEqual(await counters(), { saved: 0, closed: 0 }, "a queued edit is never reported saved");
+    const offlineEditRows = await rows();
+    assert.equal(offlineEditRows.length, 1);
+    assert.equal(offlineEditRows[0].operation, "transaction.update");
+    assert.equal(offlineEditRows[0].targetId, "tx-edit-1");
+    assert.equal(offlineEditRows[0].body.expected_version, 4, "the queued edit keeps the frozen version");
+    assert.equal(offlineEditRows[0].body.amount, 26000);
+    assert.equal(Object.prototype.hasOwnProperty.call(offlineEditRows[0].body, "travel_event_id"), false, "no unsupported travel change is queued");
+    assert.equal(offlineEditRows[0].state, "retryWait");
+    assert.equal((await config()).mutates.length, 0, "offline never sends a keyless or unversioned PATCH");
+    await evaluate("window.__h.unmount()");
+
+    await evaluate("window.__h.setMode('online')");
+    await evaluate("window.__h.mount({ transaction: window.__h.transaction() })");
+    await waitFor(async () => (await text()).includes("Sửa giao dịch"), "the reopened edit form to load");
+    await waitFor(async () => (await text()).includes("Tiền mặt"), "the reopened edit wallets to load");
+    await evaluate("window.__h.setAmount('26000')");
+    await evaluate(`window.__h.makeRetryReady(${JSON.stringify(offlineEditRows[0].idempotencyKey)})`);
+    await evaluate("window.__h.click('Lưu')");
+    await waitFor(async () => (await counters()).saved === 1, "the reopened edit to verify");
+    const retriedEditConfig = await config();
+    assert.equal(retriedEditConfig.mutates.length, 1, "the reopened edit sends one PATCH");
+    assert.equal(retriedEditConfig.mutates[0].key, offlineEditRows[0].idempotencyKey, "the reopened edit reuses the frozen key");
+    assert.deepEqual(JSON.parse(retriedEditConfig.mutates[0].body), offlineEditRows[0].body, "the reopened edit sends the exact frozen body");
+    assert.equal((await rows())[0].state, "applied", "only the verified receipt settles the edit");
+    await evaluate("window.__h.unmount()");
+
+    // A second, different edit of the same row while one is waiting fails
+    // closed instead of stacking two version chains on one target.
+    await evaluate("window.__h.reset()");
+    await evaluate("window.__h.setSession('owner-a')");
+    await evaluate("window.__h.seed('owner-a')");
+    await evaluate("window.__h.setMode('offline')");
+    await evaluate("window.__h.mount({ transaction: window.__h.transaction() })");
+    await waitFor(async () => (await text()).includes("Sửa giao dịch"), "the waiting-target form to load");
+    await waitFor(async () => (await text()).includes("Tiền mặt"), "the waiting-target wallets to load");
+    await evaluate("window.__h.setAmount('26000')");
+    await evaluate("window.__h.click('Lưu')");
+    await waitFor(async () => (await text()).includes("đang chờ đồng bộ"), "the waiting edit queue");
+    await evaluate("window.__h.unmount()");
+    await evaluate("window.__h.mount({ transaction: window.__h.transaction() })");
+    await waitFor(async () => (await text()).includes("Sửa giao dịch"), "the busy-target form to load");
+    await waitFor(async () => (await text()).includes("Tiền mặt"), "the busy-target wallets to load");
+    await evaluate("window.__h.setAmount('27000')");
+    await evaluate("window.__h.click('Lưu')");
+    await waitFor(async () => (await text()).includes("đang có một thay đổi khác chờ đồng bộ"), "the target-busy guard");
+    assert.equal((await rows()).length, 1, "the blocked change adds no second row");
+    assert.equal((await config()).mutates.length, 0);
+    await evaluate("window.__h.unmount()");
+
+    // N. A stale version is a visible conflict, never a silent overwrite.
+    await evaluate("window.__h.reset()");
+    await evaluate("window.__h.setSession('owner-a')");
+    await evaluate("window.__h.setMode('conflict')");
+    await evaluate("window.__h.mount({ transaction: window.__h.transaction() })");
+    await waitFor(async () => (await text()).includes("Sửa giao dịch"), "the conflicting edit form to load");
+    await waitFor(async () => (await text()).includes("Tiền mặt"), "the conflicting edit wallets to load");
+    await evaluate("window.__h.setAmount('26000')");
+    await evaluate("window.__h.click('Lưu')");
+    await waitFor(async () => (await text()).includes("đã thay đổi ở nơi khác"), "the conflict message");
+    const conflictRows = await rows();
+    assert.equal(conflictRows[0].state, "conflict", "a 409 is terminal");
+    assert.equal(conflictRows[0].lastErrorCode, "VERSION_CONFLICT");
+    assert.deepEqual(await counters(), { saved: 0, closed: 0 }, "a conflict is never reported saved");
+    assert.equal((await config()).mutates.length, 1, "a conflict is not retried in a loop");
+    await evaluate("window.__h.unmount()");
+
+    console.log("PASS: real Chromium Quick Add offline form — cached paint, queued vs verified, owner switch, fail-closed storage and versioned edit/delete.");
   } finally {
     socket?.close();
     if (chrome && chrome.exitCode === null) {

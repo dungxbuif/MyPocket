@@ -180,6 +180,41 @@ already loaded; it never calls the server, paginates or persists a query.
   the auth gate. `app/scripts/transactions-search-owner-switch-ui.test.mjs`
   passes 4/4 twice; deployed-host UAT remains open.
 
+## Web versioned edit/delete offline — 2026-12-09
+
+The ordinary Quick Add edit and delete now go through the same owner-bound
+durable runtime as creates, not the legacy unkeyed `PATCH`/`DELETE`.
+
+- Opening an existing ordinary row shows the editor. Save freezes
+  `expected_version = transaction.version` and a delete freezes
+  `{ expected_version }`; a row without a positive version fails closed with
+  actionable copy and sends nothing.
+- The queued row stores the operation, `targetId`, UUID key and exact frozen
+  body. A second edit/delete of the same target while one is waiting is refused
+  (`target_busy`) instead of stacking version chains.
+- Before every send the capability check must advertise `transaction.update` /
+  `transaction.delete` plus `client_ids` and `versioned_writes`. The sender uses
+  `PATCH`/`DELETE /api/v1/transactions/{id}` with `Mutation-Contract: 2`,
+  `Idempotency-Key` and exactly the frozen body.
+- A 200 is success only after the receipt validates: for an update the returned
+  row must match the frozen edit fields at `expected_version + 1` and the
+  receipt resource must name the target at that version; for a delete the
+  response must name the deleted id and the resource the pre-delete version.
+  `VERSION_CONFLICT` is a visible terminal conflict and is never auto-retried.
+- The ordinary PATCH slice deliberately excludes travel. The edit form does not
+  expose travel for an existing row, so no travel change is silently dropped or
+  claimed.
+- A queued edit survives closing the sheet: reopening with the same content
+  reuses the frozen UUID/body (after the retry window) and verifies one PATCH.
+  A verified receipt alone calls `onSaved` and closes the sheet.
+- Known gaps: page-level mutation rows after the sheet closes, server-copy /
+  new-intent conflict recovery, offline opening from a cached ledger snapshot,
+  deleting offline-created rows, and disposable real-API edit/delete readback.
+- Proof: `offline-receipts` 18/18, `offline-sender` 20/20, `sync-capabilities`
+  24/24, real-Chromium outbox 72/72, runtime 72/72, and
+  `scripts/quick-add-offline-form.test.mjs` (verified edit/delete, missing
+  version, offline edit reopen/reuse, target-busy, conflict).
+
 ## Web create idempotency — 2026-12-08
 
 Slice B of the [offline parity audit](../../../work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md)
@@ -208,9 +243,10 @@ offline outbox and does not claim offline parity.
   transaction and transfer modes also uses a separate intent.
 - A successful create calls `onSaved()` and closes the sheet. A failed create
   keeps the sheet, fields and draft identity in place for retry.
-- Edit and delete remain online-only and unkeyed; no `Mutation-Contract: 2`
-  header, durable queue, capability gate, receipt parsing or background drain
-  is added by this slice.
+- At that slice (2026-12-08), edit and delete remained online-only and unkeyed;
+  no `Mutation-Contract: 2` header, durable queue, capability gate, receipt
+  parsing or background drain was added by it. This is superseded for ordinary
+  edit/delete by the versioned edit/delete section (2026-12-09).
 - Focused proof: `node --test scripts/quick-add-idempotency.test.mjs` asserts
   method, path, `Idempotency-Key`, JSON body, UUID format, key reuse/rotation,
   fail-closed key generation, and the ambiguous copy contract. Both the
@@ -405,8 +441,9 @@ the transaction's persisted report-inclusion value.
   must be labeled as last-known data; a queued row must be labeled as waiting
   for sync, never as a server-saved transaction. An account switch invalidates
   the editor's owner-bound cache and pending callbacks. The browser form may
-  offer offline create only after a real IndexedDB snapshot is readable; edits
-  and deletes keep their online policy. Public offline copy waits for a
+  offer offline create only after a real IndexedDB snapshot is readable. Edits
+  and deletes now use the same durable queue with a frozen server version (see
+  the versioned edit/delete section below). Public offline copy waits for a
   disposable-browser offline-to-online proof with one ledger write.
   The authenticated page displays pending, auth-held, conflict and rejected
   counts outside the editor, even after the sheet closes. Enqueue and final

@@ -32,6 +32,25 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Web Quick Add now edits and deletes ordinary transactions through the same
+  owner-scoped browser outbox as creates. An open edit freezes the server
+  `version`; the durable row stores the target plus `expected_version`;
+  capabilities must advertise `transaction.update`/`transaction.delete` with
+  `client_ids` and `versioned_writes`; and the sender emits exactly one keyed
+  `PATCH` or `DELETE /api/v1/transactions/{id}` with `Mutation-Contract: 2` and
+  the frozen body. Update/delete receipts are validated against the target,
+  frozen fields and the next/pre-delete version, so a 200 that does not match is
+  retried rather than reported saved. `VERSION_CONFLICT` stays visible with no
+  auto-retry, a second waiting change to the same row is refused, a queued edit
+  keeps its UUID/body across close/reopen, and an ordinary PATCH never claims a
+  travel change. Focused suites pass: receipts 18/18, sender 21/21, capabilities
+  24/24, real-Chromium outbox 72/72, real-Chromium runtime 72/72, real-Chromium
+  form (verified edit/delete, missing-version fail-closed, offline edit
+  reopen/reuse, target-busy, conflict), plus `check:design`, `test:design`,
+  `build` and `git diff --check`. Gaps: page-level mutation rows after the sheet
+  closes, server-copy conflict recovery, offline open from a cached ledger
+  snapshot, and disposable real-API/PostgreSQL edit+delete readback. This is
+  local and unreleased; deployed-host UAT remains open.
 - Web Finance Assistant now refreshes an expired access token once before
   reading a run's SSE body, retries the same replay cursor and loads the final
   persisted history. A client-only login instance keeps refresh within one

@@ -17,9 +17,20 @@
  */
 import { resolveStorageOrigin } from "./ownerScopedStorage";
 
-export const OFFLINE_OUTBOX_OPERATIONS = ["transaction.create", "transfer.create"] as const;
+export const OFFLINE_OUTBOX_OPERATIONS = [
+  "transaction.create",
+  "transfer.create",
+  "transaction.update",
+  "transaction.delete",
+] as const;
 
 export type OfflineOutboxOperation = (typeof OFFLINE_OUTBOX_OPERATIONS)[number];
+
+export const OFFLINE_OUTBOX_CREATE_OPERATIONS = ["transaction.create", "transfer.create"] as const;
+export const OFFLINE_OUTBOX_MUTATION_OPERATIONS = ["transaction.update", "transaction.delete"] as const;
+
+export type OfflineOutboxCreateOperation = (typeof OFFLINE_OUTBOX_CREATE_OPERATIONS)[number];
+export type OfflineOutboxMutationOperation = (typeof OFFLINE_OUTBOX_MUTATION_OPERATIONS)[number];
 
 export type OfflineOutboxState =
   | "pending"
@@ -36,6 +47,7 @@ export type OfflineOutboxFailureCode =
   | "invalid_payload"
   | "invalid_account"
   | "intent_conflict"
+  | "target_busy"
   | "invalid_state"
   | "lease_lost"
   | "corrupt_store";
@@ -59,6 +71,13 @@ export type OfflineOutboxRow = Readonly<{
   origin: string;
   operation: OfflineOutboxOperation;
   idempotencyKey: string;
+  /**
+   * Server row id for a `transaction.update` / `transaction.delete` intent.
+   * Always null for creates. It stays outside the JSON body so the DELETE wire
+   * shape only carries `expected_version` while identity still includes the
+   * exact target.
+   */
+  targetId: string | null;
   body: OfflineOutboxBody;
   createdAt: number;
   sequence: number;
@@ -76,6 +95,8 @@ export type OfflineOutboxIntent = {
   /** UUID. Normalized to lowercase and frozen with the body. */
   idempotencyKey: string;
   body: Record<string, unknown>;
+  /** Required for update/delete, absent/null for create operations. */
+  targetId?: string | null;
 };
 
 export type OfflineOutboxOutcome =
@@ -209,8 +230,8 @@ function freezeDeep<T>(value: T): T {
 }
 
 /** Content identity: sorted keys and `occurred_at` compared as an instant. */
-function contentKey(body: Record<string, unknown>): string {
-  return JSON.stringify(canonical(body));
+function contentKey(body: Record<string, unknown>, targetId: string | null): string {
+  return JSON.stringify({ targetId, body: canonical(body) });
 }
 
 function canonical(value: unknown): unknown {
@@ -229,6 +250,13 @@ function canonical(value: unknown): unknown {
 
 type PreparedIntent = { identity: string[]; contentKey: string; row: OfflineOutboxRow };
 
+function positiveVersion(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
+    invalid("expected_version must be a positive integer");
+  }
+  return value;
+}
+
 function prepareIntent(intent: OfflineOutboxIntent, now: number, ownerId: string, origin: string): PreparedIntent {
   if (!intent || typeof intent !== "object") invalid("intent must be an object");
   if (!(OFFLINE_OUTBOX_OPERATIONS as readonly string[]).includes(intent.operation)) invalid("unsupported operation");
@@ -237,23 +265,52 @@ function prepareIntent(intent: OfflineOutboxIntent, now: number, ownerId: string
   if (!intent.body || typeof intent.body !== "object" || Array.isArray(intent.body)) invalid("body must be an object");
 
   const body = cloneJSON(intent.body) as Record<string, unknown>;
-  const amount = body.amount;
-  if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount <= 0) invalid("amount must be a positive integer");
-  if (instant(body.occurred_at) === null) invalid("occurred_at must be an RFC 3339 instant");
+  const isCreate = (OFFLINE_OUTBOX_CREATE_OPERATIONS as readonly string[]).includes(intent.operation);
+  let targetId: string | null = null;
 
-  if (intent.operation === "transaction.create") {
+  if (isCreate) {
+    if (intent.targetId !== undefined && intent.targetId !== null) invalid("creates must not carry a target id");
+    const amount = body.amount;
+    if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount <= 0) invalid("amount must be a positive integer");
+    if (instant(body.occurred_at) === null) invalid("occurred_at must be an RFC 3339 instant");
+
+    if (intent.operation === "transaction.create") {
+      if (!identifier(body.wallet_id)) invalid("wallet_id");
+      if (!identifier(body.category_id)) invalid("category_id");
+      if (body.type !== "income" && body.type !== "expense") invalid("type");
+      if (body.jar_id !== undefined && body.jar_id !== null && !identifier(body.jar_id)) invalid("jar_id");
+      if (!Object.prototype.hasOwnProperty.call(body, "travel_event_id")) invalid("travel_event_id must be explicit");
+      if (body.travel_event_id !== null && !identifier(body.travel_event_id)) invalid("travel_event_id");
+      if (typeof body.included_in_reports !== "boolean") invalid("included_in_reports");
+      // Ordinary transactions never re-run server travel defaults on replay.
+      body.auto_link_travel = false;
+    } else {
+      if (!identifier(body.source_wallet_id) || !identifier(body.destination_wallet_id)) invalid("wallet ids");
+      if (body.source_wallet_id === body.destination_wallet_id) invalid("transfer wallets must differ");
+    }
+  } else if (intent.operation === "transaction.update") {
+    if (!identifier(intent.targetId)) invalid("target id");
+    targetId = intent.targetId;
+    positiveVersion(body.expected_version);
     if (!identifier(body.wallet_id)) invalid("wallet_id");
     if (!identifier(body.category_id)) invalid("category_id");
     if (body.type !== "income" && body.type !== "expense") invalid("type");
+    const updateAmount = body.amount;
+    if (typeof updateAmount !== "number" || !Number.isSafeInteger(updateAmount) || updateAmount <= 0) invalid("amount must be a positive integer");
+    if (instant(body.occurred_at) === null) invalid("occurred_at must be an RFC 3339 instant");
     if (body.jar_id !== undefined && body.jar_id !== null && !identifier(body.jar_id)) invalid("jar_id");
-    if (!Object.prototype.hasOwnProperty.call(body, "travel_event_id")) invalid("travel_event_id must be explicit");
-    if (body.travel_event_id !== null && !identifier(body.travel_event_id)) invalid("travel_event_id");
     if (typeof body.included_in_reports !== "boolean") invalid("included_in_reports");
-    // Ordinary transactions never re-run server travel defaults on replay.
-    body.auto_link_travel = false;
+    // This PATCH slice never changes travel; a travel edit must use the
+    // versioned travel route instead of being silently ignored.
+    if (Object.prototype.hasOwnProperty.call(body, "travel_event_id")) invalid("travel is not editable through this patch");
+    if (Object.prototype.hasOwnProperty.call(body, "auto_link_travel")) invalid("auto_link_travel is create-only");
   } else {
-    if (!identifier(body.source_wallet_id) || !identifier(body.destination_wallet_id)) invalid("wallet ids");
-    if (body.source_wallet_id === body.destination_wallet_id) invalid("transfer wallets must differ");
+    // transaction.delete: the target lives in the row; only the version is body.
+    if (!identifier(intent.targetId)) invalid("target id");
+    targetId = intent.targetId;
+    const keys = Object.keys(body);
+    if (keys.length !== 1 || keys[0] !== "expected_version") invalid("delete body must only carry expected_version");
+    positiveVersion(body.expected_version);
   }
 
   const key = intent.idempotencyKey.toLowerCase();
@@ -264,6 +321,7 @@ function prepareIntent(intent: OfflineOutboxIntent, now: number, ownerId: string
     origin,
     operation: intent.operation,
     idempotencyKey: key,
+    targetId,
     body: freezeDeep(body),
     createdAt: now,
     sequence: 0,
@@ -275,7 +333,16 @@ function prepareIntent(intent: OfflineOutboxIntent, now: number, ownerId: string
     lastErrorCode: null,
     updatedAt: now,
   };
-  return { identity: [origin, ownerId, intent.operation, key], contentKey: contentKey(body), row };
+  return { identity: [origin, ownerId, intent.operation, key], contentKey: contentKey(body, targetId), row };
+}
+
+/**
+ * Old create rows were written before `targetId` existed. They remain valid and
+ * are normalized to `null` on every read instead of being rewritten or dropped.
+ */
+function normalizeStoredRow(row: OfflineOutboxRow): OfflineOutboxRow {
+  const targetId = row.targetId === undefined ? null : row.targetId;
+  return row.targetId === targetId ? row : { ...row, targetId };
 }
 
 function freezeRow(row: OfflineOutboxRow): OfflineOutboxRow {
@@ -367,11 +434,25 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
         const store = transaction.objectStore(INTENTS);
         const existing = (await requestValue(store.index("identity").get(prepared.identity))) as OfflineOutboxRow | undefined;
         if (existing) {
-          if (contentKey(existing.body as Record<string, unknown>) !== prepared.contentKey) {
+          const normalizedExisting = normalizeStoredRow(existing);
+          if (contentKey(normalizedExisting.body as Record<string, unknown>, normalizedExisting.targetId) !== prepared.contentKey) {
             throw new OfflineOutboxError("intent_conflict", "same identity with a different body");
           }
           await finished;
-          return freezeRow(existing);
+          return freezeRow(normalizedExisting);
+        }
+        // An edit/delete of a target that already has a non-terminal mutation is
+        // refused outright: the initial slice never speculatively chains
+        // versions. Creates carry no target and are unaffected.
+        if (prepared.row.targetId !== null) {
+          const rows = (await requestValue(store.index("scope").getAll(scope))) as OfflineOutboxRow[];
+          const busy = rows.some((row) => {
+            const normalized = normalizeStoredRow(row);
+            return normalized.targetId === prepared.row.targetId && WAITING_STATES.has(normalized.state);
+          });
+          if (busy) {
+            throw new OfflineOutboxError("target_busy", "another mutation for this transaction is still waiting");
+          }
         }
         const meta = transaction.objectStore(META);
         const counter = (await requestValue(meta.get(scopeKey))) as { sequence?: unknown } | undefined;
@@ -394,7 +475,7 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
       finished.catch(() => undefined);
       const rows = (await requestValue(transaction.objectStore(INTENTS).index("scope").getAll(scope))) as OfflineOutboxRow[];
       await finished;
-      return rows.sort(bySequence).map(freezeRow);
+      return rows.map(normalizeStoredRow).sort(bySequence).map(freezeRow);
     });
 
   const claimNext: OfflineOutbox["claimNext"] = (now = Date.now()) =>
@@ -405,7 +486,7 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
       finished.catch(() => undefined);
       try {
         const store = transaction.objectStore(INTENTS);
-        const rows = ((await requestValue(store.index("scope").getAll(scope))) as OfflineOutboxRow[]).sort(bySequence);
+        const rows = (await requestValue(store.index("scope").getAll(scope)) as OfflineOutboxRow[]).map(normalizeStoredRow).sort(bySequence);
         const head = rows.find(row => WAITING_STATES.has(row.state));
         if (!head || head.state === "blockedAuth") {
           await finished;
@@ -454,7 +535,8 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
       finished.catch(() => undefined);
       try {
         const store = transaction.objectStore(INTENTS);
-        const row = (await requestValue(store.get(input.rowId))) as OfflineOutboxRow | undefined;
+        const stored = (await requestValue(store.get(input.rowId))) as OfflineOutboxRow | undefined;
+        const row = stored ? normalizeStoredRow(stored) : undefined;
         if (!row || row.ownerId !== ownerId || row.origin !== origin) {
           throw new OfflineOutboxError("invalid_state", "row is outside this scope");
         }

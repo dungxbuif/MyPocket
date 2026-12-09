@@ -13,7 +13,7 @@ test.after(async () => {
   await server.close();
 });
 
-const { validateCreateReceipt } = await server.ssrLoadModule("/src/services/offlineReceipts.ts");
+const { validateCreateReceipt, validateMutationReceipt } = await server.ssrLoadModule("/src/services/offlineReceipts.ts");
 
 const OWNER = "owner-a";
 const KEY = "2b8c6c98-0000-4000-8000-000000000001";
@@ -348,5 +348,166 @@ test("rejects every transfer pair that does not match the frozen intent", () => 
   ];
   for (const [label, rows] of cases) {
     assertRejected(validateCreateReceipt(transferIntent(), transferResponse(rows)), "invalid_resource", label);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Mutation-Contract 2: versioned edit/delete receipts
+// ---------------------------------------------------------------------------
+
+const UPDATE_BODY = {
+  wallet_id: "wallet-1",
+  category_id: "category-1",
+  jar_id: null,
+  type: "expense",
+  amount: 19000,
+  occurred_at: "2026-12-08T10:00:00+07:00",
+  note: "Đã sửa",
+  included_in_reports: true,
+  expected_version: 4,
+};
+
+const DELETE_BODY = { expected_version: 4 };
+
+const updateIntent = (body = UPDATE_BODY) => ({
+  ownerId: OWNER,
+  operation: "transaction.update",
+  idempotencyKey: KEY,
+  targetId: "tx-1",
+  body,
+});
+
+const deleteIntent = (body = DELETE_BODY) => ({
+  ownerId: OWNER,
+  operation: "transaction.delete",
+  idempotencyKey: KEY,
+  targetId: "tx-1",
+  body,
+});
+
+const updatedRow = (overrides = {}) => ({
+  ...txRow({
+    category_id: "category-1",
+    jar_id: null,
+    amount: 19000,
+    note: "Đã sửa",
+    version: 5,
+  }),
+  ...overrides,
+});
+
+function mutationMeta(operation, overrides = {}) {
+  const defaults = {
+    operation,
+    idempotency_key: KEY,
+    status: "applied",
+    replayed: false,
+    resources: [{ type: "transaction", id: "tx-1", version: operation === "transaction.update" ? 5 : 4 }],
+  };
+  const mutation = { ...defaults, ...overrides };
+  return { mutation };
+}
+
+const updateResponse = (data = updatedRow(), meta = mutationMeta("transaction.update")) => ({ data, meta });
+const deleteResponse = (data = [{ id: "tx-1" }], meta = mutationMeta("transaction.delete")) => ({ data, meta });
+
+function assertMutationRejected(result, reason, label) {
+  assert.equal(result.ok, false, `${label}: expected a rejection`);
+  assert.equal(result.reason, reason, `${label}: unexpected reason`);
+}
+
+test("accepts a matching update receipt at expected_version + 1", () => {
+  assert.deepEqual(validateMutationReceipt(updateIntent(), updateResponse()), { ok: true, resourceIds: ["tx-1"] });
+  assert.deepEqual(
+    validateMutationReceipt(updateIntent(), updateResponse(updatedRow(), mutationMeta("transaction.update", { replayed: true }))),
+    { ok: true, resourceIds: ["tx-1"] },
+  );
+});
+
+test("accepts a matching delete receipt naming the deleted row", () => {
+  assert.deepEqual(validateMutationReceipt(deleteIntent(), deleteResponse()), { ok: true, resourceIds: ["tx-1"] });
+});
+
+test("an update receipt must match the frozen edit fields, target and next version", () => {
+  const cases = [
+    ["wrong row id", updateResponse(updatedRow({ id: "tx-2" }))],
+    ["wrong owner", updateResponse(updatedRow({ owner_id: "owner-b" }))],
+    ["stale version", updateResponse(updatedRow({ version: 4 }))],
+    ["skipped version", updateResponse(updatedRow({ version: 6 }))],
+    ["wrong wallet", updateResponse(updatedRow({ wallet_id: "wallet-2" }))],
+    ["wrong type", updateResponse(updatedRow({ type: "income" }))],
+    ["wrong amount", updateResponse(updatedRow({ amount: 19001 }))],
+    ["wrong category", updateResponse(updatedRow({ category_id: "category-2" }))],
+    ["wrong jar", updateResponse(updatedRow({ jar_id: "jar-1" }))],
+    ["wrong note", updateResponse(updatedRow({ note: "other" }))],
+    ["reporting mismatch", updateResponse(updatedRow({ included_in_reports: false }))],
+    ["row became a transfer", updateResponse(updatedRow({ transfer_id: "transfer-1" }))],
+    ["wrong instant", updateResponse(updatedRow({ occurred_at: "2026-12-08T03:00:01Z" }))],
+    ["resource version is old", updateResponse(updatedRow(), mutationMeta("transaction.update", { resources: [{ type: "transaction", id: "tx-1", version: 4 }] }))],
+    ["resource names another row", updateResponse(updatedRow(), mutationMeta("transaction.update", { resources: [{ type: "transaction", id: "tx-2", version: 5 }] }))],
+    ["extra resource", updateResponse(updatedRow(), mutationMeta("transaction.update", { resources: [{ type: "transaction", id: "tx-1", version: 5 }, { type: "transaction", id: "tx-2", version: 1 }] }))],
+  ];
+  for (const [label, response] of cases) {
+    assertMutationRejected(validateMutationReceipt(updateIntent(), response), "invalid_resource", label);
+  }
+  const malformed = [
+    ["resource type is not transaction", updateResponse(updatedRow(), mutationMeta("transaction.update", { resources: [{ type: "transfer", id: "tx-1", version: 5 }] }))],
+    ["resources missing", updateResponse(updatedRow(), mutationMeta("transaction.update", { resources: undefined }))],
+    ["data is an array", updateResponse([updatedRow()])],
+  ];
+  for (const [label, response] of malformed) {
+    assertMutationRejected(validateMutationReceipt(updateIntent(), response), "invalid_receipt", label);
+  }
+});
+
+test("a delete receipt must name the deleted row and its pre-delete version", () => {
+  const cases = [
+    ["wrong deleted id", deleteResponse([{ id: "tx-2" }])],
+    ["resource version is post-delete", deleteResponse([{ id: "tx-1" }], mutationMeta("transaction.delete", { resources: [{ type: "transaction", id: "tx-1", version: 5 }] }))],
+    ["resource names another row", deleteResponse([{ id: "tx-1" }], mutationMeta("transaction.delete", { resources: [{ type: "transaction", id: "tx-2", version: 4 }] }))],
+    ["extra resource", deleteResponse([{ id: "tx-1" }], mutationMeta("transaction.delete", { resources: [{ type: "transaction", id: "tx-1", version: 4 }, { type: "transaction", id: "tx-2", version: 1 }] }))],
+  ];
+  for (const [label, response] of cases) {
+    assertMutationRejected(validateMutationReceipt(deleteIntent(), response), "invalid_resource", label);
+  }
+  const malformed = [
+    ["two deleted rows", deleteResponse([{ id: "tx-1" }, { id: "tx-2" }])],
+    ["missing data", deleteResponse(null)],
+    ["data is an object", deleteResponse({ id: "tx-1" })],
+  ];
+  for (const [label, response] of malformed) {
+    assertMutationRejected(validateMutationReceipt(deleteIntent(), response), "invalid_receipt", label);
+  }
+});
+
+test("mutation receipts reject mismatched operation, key, status and replay flags", () => {
+  const cases = [
+    ["operation mismatch", updateResponse(updatedRow(), mutationMeta("transaction.delete"))],
+    ["key mismatch", updateResponse(updatedRow(), mutationMeta("transaction.update", { idempotency_key: "another" }))],
+    ["status rejected", updateResponse(updatedRow(), mutationMeta("transaction.update", { status: "rejected" }))],
+    ["status missing", updateResponse(updatedRow(), mutationMeta("transaction.update", { status: undefined }))],
+    ["replayed missing", updateResponse(updatedRow(), mutationMeta("transaction.update", { replayed: undefined }))],
+    ["missing meta", { data: updatedRow() }],
+    ["mutation is not an object", { data: updatedRow(), meta: { mutation: "applied" } }],
+  ];
+  for (const [label, response] of cases) {
+    assertMutationRejected(validateMutationReceipt(updateIntent(), response), "invalid_receipt", label);
+  }
+});
+
+test("mutation intents fail closed without a target, version or safe body", () => {
+  const update = updateIntent();
+  const cases = [
+    ["missing target", { ...update, targetId: "" }],
+    ["missing expected_version", updateIntent(without(UPDATE_BODY, "expected_version"))],
+    ["zero expected_version", updateIntent({ ...UPDATE_BODY, expected_version: 0 })],
+    ["fractional expected_version", updateIntent({ ...UPDATE_BODY, expected_version: 1.5 })],
+    ["travel change smuggled in", updateIntent({ ...UPDATE_BODY, travel_event_id: "trip-1" })],
+    ["delete carries extra fields", deleteIntent({ expected_version: 4, note: "x" })],
+    ["delete missing version", deleteIntent({})],
+    ["wrong operation", { ...update, operation: "transaction.create" }],
+  ];
+  for (const [label, intent] of cases) {
+    assertMutationRejected(validateMutationReceipt(intent, updateResponse()), "invalid_intent", label);
   }
 });

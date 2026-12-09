@@ -18,6 +18,8 @@ import { openQuickAddReadCache, type QuickAddReadCache } from "../../services/qu
 import {
   openQuickAddOfflineRuntime,
   QuickAddOfflineError,
+  type QuickAddCreateOperation,
+  type QuickAddMutationOperation,
   type QuickAddOfflineOperation,
   type QuickAddOfflineRuntime,
   type QuickAddQueueReceipt,
@@ -25,13 +27,14 @@ import {
 import {
   activeApplicableTravelEvents,
   buildQuickAddTransactionBody,
+  buildQuickAddTransactionDeleteBody,
+  buildQuickAddTransactionUpdateBody,
   buildQuickAddTransferBody,
   categoryAppliesToTransaction,
   classifyQuickAddCreateState,
   defaultTravelEventID,
-  deleteTransaction,
+  freshTransactionIdempotencyKey,
   nextTransactionCreateIntent,
-  updateTransaction,
   type QuickAddCreateCategory,
   type Transaction,
   type TransactionInput,
@@ -82,6 +85,16 @@ const COPY = {
   conflictTransfer: "Máy chủ báo xung đột nên chuyển ví chưa được lưu. Hãy đóng biểu mẫu và kiểm tra lại sổ giao dịch.",
   rejected: "Máy chủ từ chối giao dịch nên chưa được lưu. Hãy kiểm tra thông tin rồi tạo lại.",
   rejectedTransfer: "Máy chủ từ chối chuyển ví nên chưa được lưu. Hãy kiểm tra thông tin rồi tạo lại.",
+  versionUnavailable: "Không thể xác định phiên bản hiện tại của giao dịch trên máy chủ. Hãy tải lại sổ giao dịch khi có mạng rồi thử lại.",
+  queuedUpdate: "Đã lưu thay đổi trên thiết bị. Giao dịch đang chờ đồng bộ và chưa được máy chủ xác nhận. Nhấn “Thử đồng bộ lại” để gửi tiếp bằng cùng mã.",
+  queuedDelete: "Đã lưu yêu cầu xóa trên thiết bị. Giao dịch đang chờ đồng bộ và chưa được máy chủ xác nhận. Nhấn “Thử đồng bộ lại” để gửi tiếp bằng cùng mã.",
+  blockedUpdate: "Đã lưu thay đổi trên thiết bị nhưng phiên đăng nhập đã thay đổi. Đăng nhập lại đúng tài khoản để đồng bộ; thay đổi chưa được máy chủ xác nhận.",
+  blockedDelete: "Đã lưu yêu cầu xóa trên thiết bị nhưng phiên đăng nhập đã thay đổi. Đăng nhập lại đúng tài khoản để đồng bộ; giao dịch chưa được xóa trên máy chủ.",
+  conflictUpdate: "Máy chủ báo giao dịch đã thay đổi ở nơi khác nên thay đổi chưa được lưu. Hãy tải lại sổ giao dịch để xem bản mới nhất trước khi sửa lại.",
+  conflictDelete: "Máy chủ báo giao dịch đã thay đổi ở nơi khác nên chưa được xóa. Hãy tải lại sổ giao dịch để xem bản mới nhất trước khi xóa lại.",
+  rejectedUpdate: "Máy chủ từ chối thay đổi nên giao dịch chưa được cập nhật. Hãy kiểm tra thông tin rồi sửa lại.",
+  rejectedDelete: "Máy chủ từ chối yêu cầu xóa nên giao dịch chưa bị xóa. Hãy kiểm tra lại rồi thử lại.",
+  targetBusy: "Giao dịch này đang có một thay đổi khác chờ đồng bộ. Hãy đợi thay đổi đó hoàn tất rồi thử lại.",
 } as const;
 
 function localDateTimeValue(value: Date, timezone: string): string {
@@ -108,6 +121,7 @@ function enqueueErrorMessage(error: unknown): string {
   if (error instanceof QuickAddOfflineError) {
     if (error.code === "auth_unavailable" || error.code === "session_changed") return COPY.authChanged;
     if (error.code === "intent_conflict") return COPY.intentConflict;
+    if (error.code === "target_busy") return COPY.targetBusy;
     if (error.code === "storage_unavailable" || error.code === "closed") return COPY.storageUnavailable;
   }
   return COPY.saveError;
@@ -135,9 +149,25 @@ function initialTransferState(timezone: string): TransferFormState {
 }
 
 function queueMessage(operation: QuickAddOfflineOperation, category: QuickAddCreateCategory): string {
-  if (category === "blocked") return operation === "transfer.create" ? COPY.blockedTransfer : COPY.blocked;
-  if (category === "conflict") return operation === "transfer.create" ? COPY.conflictTransfer : COPY.conflict;
-  if (category === "rejected") return operation === "transfer.create" ? COPY.rejectedTransfer : COPY.rejected;
+  const isDelete = operation === "transaction.delete";
+  const isUpdate = operation === "transaction.update";
+  if (category === "blocked") {
+    if (isDelete) return COPY.blockedDelete;
+    if (isUpdate) return COPY.blockedUpdate;
+    return operation === "transfer.create" ? COPY.blockedTransfer : COPY.blocked;
+  }
+  if (category === "conflict") {
+    if (isDelete) return COPY.conflictDelete;
+    if (isUpdate) return COPY.conflictUpdate;
+    return operation === "transfer.create" ? COPY.conflictTransfer : COPY.conflict;
+  }
+  if (category === "rejected") {
+    if (isDelete) return COPY.rejectedDelete;
+    if (isUpdate) return COPY.rejectedUpdate;
+    return operation === "transfer.create" ? COPY.rejectedTransfer : COPY.rejected;
+  }
+  if (isDelete) return COPY.queuedDelete;
+  if (isUpdate) return COPY.queuedUpdate;
   return operation === "transfer.create" ? COPY.queuedTransfer : COPY.queued;
 }
 
@@ -158,9 +188,13 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
   const [storageReady, setStorageReady] = useState(false);
   const [travelKnown, setTravelKnown] = useState(false);
   const [queueCategory, setQueueCategory] = useState<QuickAddCreateCategory | null>(null);
-  // Edits/deletes stay online-only and unkeyed; creates resolve identity below.
+  const [queueOperation, setQueueOperation] = useState<QuickAddOfflineOperation | null>(null);
+  // Creates, edits and deletes all carry a durable frozen identity below.
   const cacheRef = useRef<QuickAddReadCache | null>(null);
   const runtimeRef = useRef<QuickAddOfflineRuntime | null>(null);
+  // The durable row this sheet queued, so a manual retry can verify exactly
+  // that row instead of guessing from the whole owner queue.
+  const queuedReceiptRef = useRef<QuickAddQueueReceipt | null>(null);
   const travelTouchedRef = useRef(false);
 
   const transactionMonth = state.occurredAt.slice(0, 7);
@@ -360,15 +394,17 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
     setState(current => ({ ...current, travelEventID }));
   };
 
-  const submitThroughRuntime = async (operation: QuickAddOfflineOperation, body: Record<string, unknown>) => {
+  // Opens (or reuses) the owner-bound durable runtime. Returns null when the
+  // current session or storage cannot own a new intent; the error is already set.
+  const openOwnedRuntime = async (): Promise<{ ownerID: string; runtime: QuickAddOfflineRuntime } | null> => {
     const ownerID = currentOwnerID();
     if (!ownerID) {
       setError(COPY.authChanged);
-      return;
+      return null;
     }
     if (!storageReady || !cacheRef.current) {
       setError(COPY.storageUnavailable);
-      return;
+      return null;
     }
     let runtime = runtimeRef.current;
     try {
@@ -381,13 +417,44 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
     } catch (caught) {
       setQueueCategory(null);
       setError(enqueueErrorMessage(caught));
-      return;
+      return null;
     }
     if (currentOwnerID() !== ownerID) {
       setQueueCategory(null);
       setError(COPY.authChanged);
+      return null;
+    }
+    return { ownerID, runtime };
+  };
+
+  // Foreground drain with a fresh capability check and receipt validation. A
+  // failure here cannot erase the durable intent; the persisted state decides
+  // whether the UI may ever report it as server-saved.
+  const reportQueuedReceipt = async (runtime: QuickAddOfflineRuntime, receipt: QuickAddQueueReceipt): Promise<void> => {
+    queuedReceiptRef.current = receipt;
+    onQueueChanged?.();
+    try { await runtime.drain(); } catch { /* keep the queued row for retry */ }
+    let persistedState: string = receipt.state;
+    try {
+      const statuses = await runtime.listStatuses();
+      persistedState = statuses.find((row) => row.rowId === receipt.rowId)?.state ?? persistedState;
+    } catch { /* never assume applied without a readable status */ }
+    const category = classifyQuickAddCreateState(persistedState);
+    onQueueChanged?.();
+    if (category === "verified") {
+      onSaved();
+      onClose();
       return;
     }
+    setQueueOperation(receipt.operation);
+    setError("");
+    setQueueCategory(category);
+  };
+
+  const submitThroughRuntime = async (operation: QuickAddCreateOperation, body: Record<string, unknown>) => {
+    const opened = await openOwnedRuntime();
+    if (!opened) return;
+    const { ownerID, runtime } = opened;
     // Reopening the sheet loses in-memory identity, so ask the owner's durable
     // queue for the same non-terminal operation+body before enqueue. This keeps
     // the original UUID across close/reopen; applied rows are excluded so an
@@ -421,25 +488,46 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
       setError(enqueueErrorMessage(caught));
       return;
     }
-    onQueueChanged?.();
-    // Foreground drain with a fresh capability check and receipt validation.
-    // A failure here cannot erase the durable intent; the persisted state below
-    // decides whether the UI may ever report it as server-saved.
-    try { await runtime.drain(); } catch { /* keep the queued row for retry */ }
-    let persistedState: string = receipt.state;
+    await reportQueuedReceipt(runtime, receipt);
+  };
+
+  const submitMutationThroughRuntime = async (
+    operation: QuickAddMutationOperation,
+    targetId: string,
+    body: Record<string, unknown>,
+  ) => {
+    const opened = await openOwnedRuntime();
+    if (!opened) return;
+    const { ownerID, runtime } = opened;
+    let reusable: Awaited<ReturnType<QuickAddOfflineRuntime["findReusableIntent"]>>;
     try {
-      const statuses = await runtime.listStatuses();
-      persistedState = statuses.find((row) => row.rowId === receipt.rowId)?.state ?? persistedState;
-    } catch { /* never assume applied without a readable status */ }
-    const category = classifyQuickAddCreateState(persistedState);
-    onQueueChanged?.();
-    if (category === "verified") {
-      onSaved();
-      onClose();
+      reusable = await runtime.findReusableIntent({ operation, body, targetId });
+    } catch (caught) {
+      setQueueCategory(null);
+      setError(enqueueErrorMessage(caught));
       return;
     }
-    setError("");
-    setQueueCategory(category);
+    if (currentOwnerID() !== ownerID) {
+      setQueueCategory(null);
+      setError(COPY.authChanged);
+      return;
+    }
+    let idempotencyKey: string;
+    try {
+      idempotencyKey = reusable?.idempotencyKey ?? freshTransactionIdempotencyKey();
+    } catch {
+      setError(COPY.keyUnavailable);
+      return;
+    }
+    let receipt: QuickAddQueueReceipt;
+    try {
+      receipt = await runtime.enqueueMutation({ operation, idempotencyKey, targetId, body });
+    } catch (caught) {
+      setQueueCategory(null);
+      setError(enqueueErrorMessage(caught));
+      return;
+    }
+    await reportQueuedReceipt(runtime, receipt);
   };
 
   const submit = async () => {
@@ -498,15 +586,20 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
       setSaving(true);
       setError("");
       setQueueCategory(null);
-      if (transaction) await updateTransaction(transaction.id, input);
-      else {
-        const payload = buildQuickAddTransactionBody(input, state.travelEventID || null);
-        await submitThroughRuntime("transaction.create", payload);
+      if (transaction) {
+        if (!Number.isSafeInteger(transaction.version) || transaction.version <= 0) {
+          setError(COPY.versionUnavailable);
+          return;
+        }
+        // Ordinary PATCH excludes travel; the form does not expose a travel edit
+        // for an existing row, so no unsupported change is silently dropped.
+        const payload = buildQuickAddTransactionUpdateBody(input, transaction.version);
+        await submitMutationThroughRuntime("transaction.update", transaction.id, payload);
         return;
       }
-      onSaved();
-      onClose();
-    } catch (caught) {
+      const payload = buildQuickAddTransactionBody(input, state.travelEventID || null);
+      await submitThroughRuntime("transaction.create", payload);
+    } catch {
       setError(COPY.saveError);
     } finally {
       setSaving(false);
@@ -515,12 +608,16 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
 
   const remove = async () => {
     if (saving || !transaction || !window.confirm(COPY.confirmDelete)) return;
+    if (!Number.isSafeInteger(transaction.version) || transaction.version <= 0) {
+      setError(COPY.versionUnavailable);
+      return;
+    }
     try {
       setSaving(true);
       setError("");
-      await deleteTransaction(transaction.id);
-      onSaved();
-      onClose();
+      setQueueCategory(null);
+      const payload = buildQuickAddTransactionDeleteBody(transaction.version);
+      await submitMutationThroughRuntime("transaction.delete", transaction.id, payload);
     } catch {
       setError(COPY.deleteError);
     } finally {
@@ -534,7 +631,7 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
   const valid = mode === "transfer" ? transferValid : wallets.some(wallet => wallet.id === state.walletID) && applicableCategories.some(category => category.id === state.categoryID) && Number.isSafeInteger(Number(state.amount)) && Number(state.amount) > 0 && validTime;
   const queueLocked = queueCategory === "queued" || queueCategory === "blocked";
   const fieldsDisabled = saving || loading || queueLocked;
-  const queueText = queueCategory ? queueMessage(mode === "transfer" ? "transfer.create" : "transaction.create", queueCategory) : "";
+  const queueText = queueCategory ? queueMessage(queueOperation ?? (mode === "transfer" ? "transfer.create" : "transaction.create"), queueCategory) : "";
   const queueTone: "muted" | "danger" = queueCategory === "conflict" || queueCategory === "rejected" ? "danger" : "muted";
   const changeState = (next: EditorState) => {
     if (queueCategory === "conflict" || queueCategory === "rejected") setQueueCategory(null);
@@ -544,9 +641,38 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
     if (queueCategory === "conflict" || queueCategory === "rejected") setQueueCategory(null);
     setTransferState(next);
   };
+  // Manual retry for an already-durable intent. It never re-enqueues a new
+  // intent: the same row is drained and its persisted state decides whether the
+  // sheet may finally report server-saved.
+  const resyncQueued = async () => {
+    const runtime = runtimeRef.current;
+    if (!runtime) return;
+    const receipt = queuedReceiptRef.current;
+    onQueueChanged?.();
+    try { await runtime.drain(); } catch { /* keep the row for the next retry */ }
+    let persistedState: string | null = null;
+    if (receipt) {
+      try {
+        const statuses = await runtime.listStatuses();
+        persistedState = statuses.find((row) => row.rowId === receipt.rowId)?.state ?? null;
+      } catch { /* never assume applied without a readable status */ }
+    }
+    onQueueChanged?.();
+    if (!receipt) return;
+    const category = classifyQuickAddCreateState(persistedState ?? receipt.state);
+    if (category === "verified") {
+      onSaved();
+      onClose();
+      return;
+    }
+    setQueueOperation(receipt.operation);
+    setError("");
+    setQueueCategory(category);
+  };
+  const retryingQueued = queueCategory === "queued" || queueCategory === "blocked";
 
   return <BaseBottomSheet presentation="form" closingDisabled={saving} title={transaction ? COPY.editTitle : duplicateFrom ? COPY.duplicateTitle : transferOnly ? "Chuyển tiền đến ví khác" : COPY.addTitle} closeLabel="Hủy" onClose={() => { if (!saving) onClose(); }}
-    footer={<div className="flex gap-3"><BaseButton className="flex-1" size="lg" loading={saving} disabled={loading || !valid} onClick={() => void submit()}>{queueCategory === "queued" || queueCategory === "blocked" ? COPY.resync : "Lưu"}</BaseButton>{transaction && onDuplicate ? <BaseButton variant="ghost" disabled={saving} aria-label={COPY.duplicate} onClick={onDuplicate}><Copy size={20} /></BaseButton> : null}{transaction ? <BaseButton variant="danger" disabled={saving} aria-label={COPY.delete} onClick={() => void remove()}><Trash2 size={20} /></BaseButton> : !duplicateFrom && onAiEntry ? <BaseButton disabled={saving} aria-label="Nhập bằng AI từ ảnh hoặc nội dung" onClick={onAiEntry}><ImagePlus size={22} /></BaseButton> : null}</div>}>
+    footer={<div className="flex gap-3"><BaseButton className="flex-1" size="lg" loading={saving} disabled={loading || (retryingQueued && queueOperation === "transaction.delete") || (!retryingQueued && !valid)} onClick={() => { if (retryingQueued) void resyncQueued(); else void submit(); }}>{retryingQueued ? COPY.resync : "Lưu"}</BaseButton>{transaction && onDuplicate ? <BaseButton variant="ghost" disabled={saving} aria-label={COPY.duplicate} onClick={onDuplicate}><Copy size={20} /></BaseButton> : null}{transaction ? <BaseButton variant="danger" disabled={saving} aria-label={COPY.delete} onClick={() => void remove()}><Trash2 size={20} /></BaseButton> : !duplicateFrom && onAiEntry ? <BaseButton disabled={saving} aria-label="Nhập bằng AI từ ảnh hoặc nội dung" onClick={onAiEntry}><ImagePlus size={22} /></BaseButton> : null}</div>}>
     <div className="space-y-3">
       {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
       {queueCategory ? <StatusMessage tone={queueTone}>{queueText}</StatusMessage> : null}

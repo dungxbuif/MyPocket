@@ -4,8 +4,16 @@ import { readSession } from "./auth";
 export const SYNC_CAPABILITIES_PATH = "/api/v1/sync/capabilities";
 export const MIN_CAPABILITY_COOLDOWN_MS = 30_000;
 
-export const OFFLINE_SYNC_OPERATIONS = ["transaction.create", "transfer.create"] as const;
+export const OFFLINE_SYNC_OPERATIONS = [
+  "transaction.create",
+  "transfer.create",
+  "transaction.update",
+  "transaction.delete",
+] as const;
 export type OfflineSyncOperation = (typeof OFFLINE_SYNC_OPERATIONS)[number];
+
+export const OFFLINE_SYNC_MUTATION_OPERATIONS = ["transaction.update", "transaction.delete"] as const;
+export type OfflineSyncMutationOperation = (typeof OFFLINE_SYNC_MUTATION_OPERATIONS)[number];
 
 export type SyncCapabilitySession = {
   ownerId: string;
@@ -19,6 +27,10 @@ export type SyncCapabilitiesPayload = {
   receiptMetadata: "/meta/mutation";
   idempotencyKeyRequiredForOffline: true;
   transactionCreateContext?: string;
+  /** Server honours client-generated ids; retained for explicit mutation gates. */
+  clientIds: boolean;
+  /** Server implements Mutation-Contract 2 versioned writes. */
+  versionedWrites: boolean;
 };
 
 export type SyncCapabilityFailureReason =
@@ -33,6 +45,7 @@ export type SyncCapabilityFailureReason =
   | "unsupported_contract"
   | "operation_not_advertised"
   | "transaction_context_unsupported"
+  | "versioned_writes_unsupported"
   | "cooldown";
 
 export type SyncCapabilityDecision =
@@ -56,7 +69,7 @@ export type SyncCapabilityParseResult =
 
 export type SyncCapabilityOperationResult =
   | { allowed: true }
-  | { allowed: false; reason: "operation_not_advertised" | "transaction_context_unsupported" };
+  | { allowed: false; reason: "operation_not_advertised" | "transaction_context_unsupported" | "versioned_writes_unsupported" };
 
 export type SyncCapabilitiesClientOptions = {
   getSession?: () => SyncCapabilitySession | null;
@@ -140,6 +153,15 @@ export function parseSyncCapabilities(body: unknown): SyncCapabilityParseResult 
   if (data.transaction_create_context !== undefined && typeof data.transaction_create_context !== "string") {
     return { ok: false, reason: "malformed" };
   }
+  // `client_ids` and `versioned_writes` gate the mutation slice. An older
+  // server may omit them, which means unsupported rather than malformed; a
+  // present but retyped field is malformed.
+  if (data.client_ids !== undefined && typeof data.client_ids !== "boolean") {
+    return { ok: false, reason: "malformed" };
+  }
+  if (data.versioned_writes !== undefined && typeof data.versioned_writes !== "boolean") {
+    return { ok: false, reason: "malformed" };
+  }
 
   return {
     ok: true,
@@ -151,6 +173,8 @@ export function parseSyncCapabilities(body: unknown): SyncCapabilityParseResult 
       idempotencyKeyRequiredForOffline: true,
       transactionCreateContext:
         typeof data.transaction_create_context === "string" ? data.transaction_create_context : undefined,
+      clientIds: data.client_ids === true,
+      versionedWrites: data.versioned_writes === true,
     },
   };
 }
@@ -165,6 +189,12 @@ export function evaluateSyncCapabilityOperation(
   }
   if (operation === "transaction.create" && capabilities.transactionCreateContext !== "explicit_travel_v1") {
     return { allowed: false, reason: "transaction_context_unsupported" };
+  }
+  if (
+    ((OFFLINE_SYNC_MUTATION_OPERATIONS as readonly string[]).includes(operation))
+    && (!capabilities.clientIds || !capabilities.versionedWrites)
+  ) {
+    return { allowed: false, reason: "versioned_writes_unsupported" };
   }
   return { allowed: true };
 }

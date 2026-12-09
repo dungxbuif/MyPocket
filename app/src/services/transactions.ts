@@ -26,6 +26,8 @@ export type Transaction = {
   transfer_id?: string | null;
   created_at: string;
   updated_at: string;
+  /** Monotonic per-row version for Mutation-Contract 2 edits/deletes. */
+  version: number;
 };
 
 export type TransactionInput = {
@@ -97,6 +99,11 @@ export function nextTransactionCreateIntent(current: TransactionCreateIntent | n
   return { key: freshIdempotencyKey(), body };
 }
 
+/** A new secure retry identity for an edit/delete intent. */
+export function freshTransactionIdempotencyKey(): string {
+  return freshIdempotencyKey();
+}
+
 /** A transport failure may have reached the server; retry the same intent. */
 export function isAmbiguousTransactionError(error: unknown): boolean {
   return error instanceof ApiError && (error.code === "NETWORK" || error.status === 0);
@@ -156,7 +163,35 @@ export function buildQuickAddTransactionBody(
   return body;
 }
 
-/** Frozen transfer-create body for the durable outbox. */
+/**
+ * Frozen ordinary-update body for the durable outbox. The target id stays in
+ * the outbox row and the version is the exact server version the edit was based
+ * on. Travel is deliberately excluded: this slice never pretends an ordinary
+ * PATCH changed a travel link.
+ */
+export function buildQuickAddTransactionUpdateBody(
+  input: TransactionInput,
+  expectedVersion: number,
+): Record<string, unknown> {
+  const note = input.note?.trim() ?? "";
+  const body: Record<string, unknown> = {
+    wallet_id: input.wallet_id,
+    category_id: input.category_id ?? "",
+    jar_id: input.jar_id ?? null,
+    type: input.type,
+    amount: input.amount,
+    occurred_at: input.occurred_at,
+    included_in_reports: input.included_in_reports,
+    expected_version: expectedVersion,
+  };
+  if (note) body.note = note;
+  return body;
+}
+
+/** Frozen ordinary-delete body: only the expected version crosses the wire. */
+export function buildQuickAddTransactionDeleteBody(expectedVersion: number): Record<string, unknown> {
+  return { expected_version: expectedVersion };
+}
 export function buildQuickAddTransferBody(input: TransferInput): Record<string, unknown> {
   const note = input.note?.trim() ?? "";
   const body: Record<string, unknown> = {

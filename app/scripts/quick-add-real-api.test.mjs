@@ -530,7 +530,14 @@ test("real-API Quick Add offline create: disposable Postgres/Go API/Vite/Chromiu
     }
     await waitFor(() => hasText("Tổng số dư"), "the authenticated root page", 60_000);
     assert.equal(await evaluate("window.__h.sessionOwner()"), owner.id, "the browser stores the real synthetic owner session");
-    await waitFor(() => hasText(walletName), "the real API wallet to paint on the overview", 30_000);
+    try {
+      await waitFor(() => hasText(walletName), "the real API wallet to paint on the overview", 60_000);
+    } catch (error) {
+      const body = await text().catch(() => "unavailable");
+      const requests = networkRequests.filter((request) => request.method === "GET").map((request) => pathnameOf(request.url)).slice(-20);
+      console.error("OVERVIEW DEBUG", JSON.stringify({ body: body.slice(0, 1500), requests }));
+      throw error;
+    }
 
     // Seed the Quick Add read cache with a real online sheet open. The cache is
     // the only offline source for wallet/category/travel choices.

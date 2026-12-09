@@ -108,6 +108,62 @@ const suite = String.raw`async () => {
   check("unknown operation rejected", (await codes(() => a.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), body: txBody }))) === "invalid_payload");
   check("same-wallet transfer rejected", (await codes(() => a.enqueue({ operation: "transfer.create", idempotencyKey: crypto.randomUUID(), body: { source_wallet_id: "w", destination_wallet_id: "w", amount: 100, occurred_at: "2026-12-08T03:00:00Z" } }))) === "invalid_payload");
 
+  // Versioned update/delete intents: exact target + expected_version, kept in a
+  // separate owner scope so the FIFO checks below stay deterministic.
+  const m = await mod.openOfflineOutbox({ ownerId: "owner-mut", origin: "https://api.example.com/mut" });
+  const updateBody = {
+    wallet_id: "wallet-a",
+    category_id: "category-a",
+    jar_id: null,
+    type: "expense",
+    amount: 5500,
+    occurred_at: "2026-12-08T03:00:00Z",
+    included_in_reports: true,
+    note: "edit",
+    expected_version: 3,
+  };
+  const targetId = "tx-target-1";
+  const updateRow = await m.enqueue({ operation: "transaction.update", idempotencyKey: crypto.randomUUID(), targetId, body: updateBody });
+  check("update enqueue keeps the exact target", updateRow.targetId === targetId && updateRow.operation === "transaction.update", updateRow.targetId);
+  check("update enqueue freezes expected_version", updateRow.body.expected_version === 3 && Object.isFrozen(updateRow.body));
+  check("update without target rejected", (await codes(() => m.enqueue({ operation: "transaction.update", idempotencyKey: crypto.randomUUID(), body: updateBody }))) === "invalid_payload");
+  check("update without expected_version rejected", (await codes(() => m.enqueue({ operation: "transaction.update", idempotencyKey: crypto.randomUUID(), targetId: "tx-x", body: Object.assign({}, updateBody, { expected_version: 0 }) }))) === "invalid_payload");
+  const travelUpdate = Object.assign({}, updateBody, { travel_event_id: "trip-1" });
+  check("update cannot smuggle a travel change", (await codes(() => m.enqueue({ operation: "transaction.update", idempotencyKey: crypto.randomUUID(), targetId: "tx-x", body: travelUpdate }))) === "invalid_payload");
+  check("a second mutation of the same target is blocked", (await codes(() => m.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId, body: { expected_version: 3 } }))) === "target_busy");
+  const deleteRow = await m.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: "tx-target-2", body: { expected_version: 1 } });
+  check("delete keeps the target outside the wire body", deleteRow.targetId === "tx-target-2" && JSON.stringify(deleteRow.body) === '{"expected_version":1}', JSON.stringify(deleteRow.body));
+  check("delete body with extra fields rejected", (await codes(() => m.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: "tx-x", body: { expected_version: 1, auto_link_travel: false } }))) === "invalid_payload");
+  await m.close();
+  check("create intents keep a null target", rowA.targetId === null, rowA.targetId);
+
+  // A legacy create row written before targetId existed must still load and
+  // keep its identity instead of being dropped or rewritten.
+  const stripTargetId = (rowId) => new Promise((resolve, reject) => {
+    const open = indexedDB.open("mypocket.offline.outbox");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const write = db.transaction("intents", "readwrite");
+      const store = write.objectStore("intents");
+      const get = store.get(rowId);
+      get.onerror = () => reject(get.error);
+      get.onsuccess = () => {
+        const row = get.result;
+        if (!row) { resolve("missing"); return; }
+        delete row.targetId;
+        store.put(row);
+      };
+      write.oncomplete = () => { db.close(); resolve("stripped"); };
+      write.onerror = () => reject(write.error);
+    };
+  });
+  check("legacy row can be stripped", (await stripTargetId(rowA.rowId)) === "stripped");
+  const legacyRows = await a.list();
+  check("legacy create row normalizes to null target", legacyRows.find((row) => row.rowId === rowA.rowId).targetId === null);
+  const legacyReplay = await a.enqueue({ operation: "transaction.create", idempotencyKey: keyA, body: txBody });
+  check("legacy create row still dedupes by identity", legacyReplay.rowId === rowA.rowId);
+
   // Durability across closing and reopening the adapter.
   await a.close();
   a = await mod.openOfflineOutbox({ ownerId: "owner-a", origin: "https://api.example.com/other", leaseDurationMs: 60000 });

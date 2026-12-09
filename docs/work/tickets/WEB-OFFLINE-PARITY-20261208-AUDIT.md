@@ -3,7 +3,7 @@ artifact_type: ticket
 id: WEB-OFFLINE-PARITY-20261208-AUDIT
 status: in_review
 owner: ai
-updated: 2026-12-08
+updated: 2026-12-09
 source: WEB-MOBILE-PARITY-20261208
 plan: docs/superpowers/plans/2026-12-08-mypocket-web-port.md (Task 6)
 read_only_audit: true
@@ -114,6 +114,30 @@ uses it, but no browser form or lifecycle action enqueues or drains it yet.
 The foreground sender now composes capability, store and receipt validation in
 local tests. It is not invoked from a form or lifecycle trigger; the browser
 offline→online and owner-isolation release gates remain open.
+
+### Versioned edit/delete checkpoint (2026-12-09)
+
+Row 6 (version checks/conflict recovery) is now partially present for the
+ordinary transaction flow. The Quick Add editor freezes `transaction.version`
+and queues `transaction.update`/`transaction.delete` through the same owner-bound
+outbox, requiring the advertised operation plus `client_ids` and
+`versioned_writes` before a keyed `PATCH`/`DELETE` with `Mutation-Contract: 2`.
+Receipts are validated per operation (update row fields at
+`expected_version + 1`; delete id at the pre-delete version); `VERSION_CONFLICT`
+is a visible terminal conflict with no auto-retry; a second waiting mutation of
+the same target is refused; a queued edit keeps its frozen UUID/body across
+close/reopen. Evidence: receipts 18/18, sender 21/21, capabilities 24/24, outbox
+Chromium 72/72, runtime Chromium 72/72, form Chromium (verified edit/delete,
+missing-version fail-closed, offline edit reopen/reuse, `target_busy`, conflict),
+plus `check:design`, `test:design` and `build`.
+
+Still open for row 6 and its release gates: server-copy/new-intent conflict
+recovery with a new key, page-level mutation rows after the sheet closes,
+offline opening from a cached ledger snapshot, deleting offline-created rows,
+travel changes through the ordinary PATCH, and disposable real-API/PostgreSQL
+edit+delete readback. Transfers, adjustments, credit and dependent travel
+mutations remain separate slices. See
+[WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209](WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209-DETAIL_DESIGN.md).
 
 1. **Backend release verification.** The audit baseline recorded `Mutation-Contract: 2`, keyed creates and credit replay as implemented but not yet released. Before deploying Slice B/D/E web behavior, verify the production API release actually supports the keyed create/transfer and receipt contracts used by the matching app source tag. The local code and disposable fixture alone do not prove the currently deployed API contract; keep the web labeled online-only until the deployment and capability gates pass.
 2. **Capability fail-closed proof.** Browser E2E: with capabilities 404/disabled, queued writes never send; with capabilities enabled, drain sends exactly once per intent (replay returns original rows, `replayed:true`).

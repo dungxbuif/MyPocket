@@ -87,6 +87,220 @@ export function validateCreateReceipt(
   return resourceIds ? { ok: true, resourceIds } : { ok: false, reason: "invalid_resource" };
 }
 
+export const OFFLINE_MUTATION_RECEIPT_OPERATIONS = ["transaction.update", "transaction.delete"] as const;
+export type MutationReceiptOperation = (typeof OFFLINE_MUTATION_RECEIPT_OPERATIONS)[number];
+
+export type MutationReceiptIntent = {
+  ownerId: string;
+  operation: MutationReceiptOperation;
+  idempotencyKey: string;
+  /** Server row id for the exact edit/delete target. */
+  targetId: string;
+  body: unknown;
+};
+
+type FrozenUpdate = {
+  kind: "update";
+  ownerId: string;
+  idempotencyKey: string;
+  targetId: string;
+  expectedVersion: number;
+  walletId: string;
+  type: "income" | "expense";
+  amount: number;
+  occurredAt: number;
+  categoryId: string | null;
+  jarId: string | null;
+  note: string | null;
+  includedInReports: boolean;
+};
+
+type FrozenDelete = {
+  kind: "delete";
+  ownerId: string;
+  idempotencyKey: string;
+  targetId: string;
+  expectedVersion: number;
+};
+
+type FrozenMutation = FrozenUpdate | FrozenDelete;
+
+/** A resource entry in `meta.mutation.resources`. */
+type MutationResource = {
+  type: "transaction";
+  id: string;
+  version: number;
+};
+
+/**
+ * Validates a keyed Mutation-Contract 2 edit/delete response. A verified update
+ * must return the same row at exactly `expected_version + 1`; a verified delete
+ * must name the deleted id and its pre-delete version. Anything else is
+ * retryable, never success.
+ */
+export function validateMutationReceipt(
+  intent: MutationReceiptIntent,
+  response: unknown,
+): CreateReceiptValidation {
+  const frozen = freezeMutation(intent);
+  if (!frozen) return { ok: false, reason: "invalid_intent" };
+  if (!matchesOperationReceipt(response, frozen.kind === "update" ? "transaction.update" : "transaction.delete", frozen.idempotencyKey)) {
+    return { ok: false, reason: "invalid_receipt" };
+  }
+
+  const resources = readMutationResources(response);
+  if (!resources) return { ok: false, reason: "invalid_receipt" };
+
+  return frozen.kind === "update"
+    ? validateUpdateData(response, resources, frozen)
+    : validateDeleteData(response, resources, frozen);
+}
+
+function freezeMutation(intent: unknown): FrozenMutation | null {
+  if (!isRecord(intent)) return null;
+  if (!identifier(intent.ownerId) || !identifier(intent.idempotencyKey) || !identifier(intent.targetId)) return null;
+  if (!isRecord(intent.body)) return null;
+
+  if (intent.operation === "transaction.update") {
+    const body = intent.body;
+    // This slice never changes travel through the ordinary PATCH, so a frozen
+    // travel field must fail closed instead of being silently ignored.
+    if (Object.prototype.hasOwnProperty.call(body, "travel_event_id")) return null;
+    if (Object.prototype.hasOwnProperty.call(body, "auto_link_travel")) return null;
+    const expectedVersion = positiveInteger(body.expected_version);
+    const walletId = requiredIdentifier(body.wallet_id);
+    const type = body.type === "income" || body.type === "expense" ? body.type : null;
+    const amount = positiveInteger(body.amount);
+    const occurredAt = parseInstant(body.occurred_at);
+    const categoryId = nullableIdentifier(body.category_id);
+    const jarId = nullableIdentifier(body.jar_id);
+    const note = nullableText(body.note);
+    if (
+      !expectedVersion ||
+      !walletId ||
+      !type ||
+      amount === null ||
+      occurredAt === null ||
+      categoryId === undefined ||
+      jarId === undefined ||
+      note === undefined ||
+      typeof body.included_in_reports !== "boolean"
+    ) {
+      return null;
+    }
+    return {
+      kind: "update",
+      ownerId: intent.ownerId,
+      idempotencyKey: intent.idempotencyKey,
+      targetId: intent.targetId,
+      expectedVersion,
+      walletId,
+      type,
+      amount,
+      occurredAt,
+      categoryId,
+      jarId,
+      note,
+      includedInReports: body.included_in_reports,
+    };
+  }
+
+  if (intent.operation !== "transaction.delete") return null;
+  const deleteBody = intent.body;
+  const deleteKeys = Object.keys(deleteBody);
+  if (deleteKeys.length !== 1 || deleteKeys[0] !== "expected_version") return null;
+  const expectedVersion = positiveInteger(deleteBody.expected_version);
+  if (!expectedVersion) return null;
+  return {
+    kind: "delete",
+    ownerId: intent.ownerId,
+    idempotencyKey: intent.idempotencyKey,
+    targetId: intent.targetId,
+    expectedVersion,
+  };
+}
+
+function matchesOperationReceipt(response: unknown, operation: MutationReceiptOperation, key: string): boolean {
+  if (!isRecord(response) || !isRecord(response.meta)) return false;
+  const mutation = response.meta.mutation;
+  if (!isRecord(mutation)) return false;
+  return (
+    mutation.operation === operation &&
+    mutation.idempotency_key === key &&
+    mutation.status === "applied" &&
+    typeof mutation.replayed === "boolean"
+  );
+}
+
+function readMutationResources(response: unknown): MutationResource[] | null {
+  if (!isRecord(response) || !isRecord(response.meta) || !isRecord(response.meta.mutation)) return null;
+  const resources = response.meta.mutation.resources;
+  if (!Array.isArray(resources)) return null;
+  const parsed: MutationResource[] = [];
+  for (const raw of resources) {
+    if (!isRecord(raw)) return null;
+    if (raw.type !== "transaction") return null;
+    if (!identifier(raw.id)) return null;
+    const version = positiveInteger(raw.version);
+    if (version === null) return null;
+    parsed.push({ type: "transaction", id: raw.id, version });
+  }
+  return parsed;
+}
+
+function validateUpdateData(
+  response: unknown,
+  resources: MutationResource[],
+  intent: FrozenUpdate,
+): CreateReceiptValidation {
+  if (resources.length !== 1) return { ok: false, reason: "invalid_resource" };
+  if (!isRecord(response) || !isRecord(response.data)) return { ok: false, reason: "invalid_receipt" };
+  const row = response.data;
+  if (row.id !== intent.targetId || row.owner_id !== intent.ownerId) {
+    return { ok: false, reason: "invalid_resource" };
+  }
+  const nextVersion = intent.expectedVersion + 1;
+  if (positiveInteger(row.version) !== nextVersion) return { ok: false, reason: "invalid_resource" };
+  const matches = resources.filter((resource) => resource.id === intent.targetId);
+  if (matches.length !== 1 || matches[0].version !== nextVersion) {
+    return { ok: false, reason: "invalid_resource" };
+  }
+  if (
+    row.wallet_id !== intent.walletId ||
+    row.type !== intent.type ||
+    row.amount !== intent.amount ||
+    nullable(row.category_id) !== intent.categoryId ||
+    nullable(row.jar_id) !== intent.jarId ||
+    nullable(row.note) !== intent.note ||
+    row.included_in_reports !== intent.includedInReports ||
+    nullable(row.transfer_id) !== null ||
+    parseInstant(row.occurred_at) !== intent.occurredAt
+  ) {
+    return { ok: false, reason: "invalid_resource" };
+  }
+  return { ok: true, resourceIds: [intent.targetId] };
+}
+
+function validateDeleteData(
+  response: unknown,
+  resources: MutationResource[],
+  intent: FrozenDelete,
+): CreateReceiptValidation {
+  if (resources.length !== 1) return { ok: false, reason: "invalid_resource" };
+  if (!isRecord(response) || !Array.isArray(response.data) || response.data.length !== 1) {
+    return { ok: false, reason: "invalid_receipt" };
+  }
+  const removed = response.data[0];
+  if (!isRecord(removed) || removed.id !== intent.targetId) {
+    return { ok: false, reason: "invalid_resource" };
+  }
+  const matches = resources.filter((resource) => resource.id === intent.targetId);
+  if (matches.length !== 1 || matches[0].version !== intent.expectedVersion) {
+    return { ok: false, reason: "invalid_resource" };
+  }
+  return { ok: true, resourceIds: [intent.targetId] };
+}
+
 function freezeIntent(intent: unknown): FrozenIntent | null {
   if (!isRecord(intent)) return null;
   if (!identifier(intent.ownerId) || !identifier(intent.idempotencyKey)) return null;
@@ -258,6 +472,12 @@ function requiredIdentifier(value: unknown): string | null {
 function nullableIdentifier(value: unknown): string | null | undefined {
   if (value === undefined || value === null) return null;
   return identifier(value) ? value : undefined;
+}
+
+/** `null`/absent note is empty; a string is kept verbatim; anything else fails. */
+function nullableText(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  return typeof value === "string" ? value : undefined;
 }
 
 function nullable(value: unknown): unknown {

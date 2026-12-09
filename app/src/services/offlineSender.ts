@@ -18,7 +18,7 @@
 import { APP_CONFIG } from "../config/app";
 import { readSession } from "./auth";
 import type { OfflineOutbox, OfflineOutboxClaim, OfflineOutboxOperation, OfflineOutboxRow } from "./offlineOutbox";
-import { validateCreateReceipt } from "./offlineReceipts";
+import { validateCreateReceipt, validateMutationReceipt } from "./offlineReceipts";
 import {
   MIN_CAPABILITY_COOLDOWN_MS,
   type SyncCapabilitiesClient,
@@ -26,10 +26,31 @@ import {
   type SyncCapabilityFailureReason,
 } from "./syncCapabilities";
 
-export const OFFLINE_CREATE_PATHS: Readonly<Record<OfflineOutboxOperation, string>> = {
+/** Create-only path map, kept for existing callers/tests. */
+export const OFFLINE_CREATE_PATHS: Readonly<Record<"transaction.create" | "transfer.create", string>> = {
   "transaction.create": "/api/v1/transactions",
   "transfer.create": "/api/v1/transactions/transfer",
 };
+
+type OfflineWireRequest = {
+  method: "POST" | "PATCH" | "DELETE";
+  path: string;
+  /** Mutation-Contract 2 is required for versioned edits/deletes. */
+  versioned: boolean;
+};
+
+/** Exact method/path/target per operation. Edits/deletes carry the row id. */
+export function offlineWireRequest(operation: OfflineOutboxOperation, targetId: string | null): OfflineWireRequest {
+  if (operation === "transaction.create") {
+    return { method: "POST", path: OFFLINE_CREATE_PATHS[operation], versioned: false };
+  }
+  if (operation === "transfer.create") {
+    return { method: "POST", path: OFFLINE_CREATE_PATHS[operation], versioned: false };
+  }
+  if (!targetId) throw new Error("a versioned mutation requires a frozen target id");
+  const path = `/api/v1/transactions/${encodeURIComponent(targetId)}`;
+  return { method: operation === "transaction.update" ? "PATCH" : "DELETE", path, versioned: true };
+}
 
 /** Native scheduler ceiling: exponential backoff never exceeds 15 minutes. */
 export const OFFLINE_SENDER_MAX_RETRY_MS = 900_000;
@@ -43,7 +64,7 @@ export type OfflineSenderStatus = "drained" | "waiting" | "blockedAuth" | "unsup
 
 export type OfflineSenderResult = {
   status: OfflineSenderStatus;
-  /** Number of network POSTs attempted by this drain. */
+  /** Number of network writes attempted by this drain. */
   sent: number;
   /** Number of receipts positively validated and settled as applied. */
   applied: number;
@@ -172,16 +193,24 @@ export function createOfflineSender(options: OfflineSenderOptions): OfflineSende
         return { status: "blockedAuth", sent, applied };
       }
 
-      sent += 1;
+      let route: OfflineWireRequest;
+      try {
+        route = offlineWireRequest(claim.row.operation, claim.row.targetId);
+      } catch {
+        await settle(claim, { type: "rejected", errorCode: "INVALID_TARGET" });
+        continue;
+      }
       let response: Response;
       try {
-        response = await fetchImpl(`${baseUrl}${OFFLINE_CREATE_PATHS[claim.row.operation]}`, {
-          method: "POST",
+        sent += 1;
+        response = await fetchImpl(`${baseUrl}${route.path}`, {
+          method: route.method,
           headers: {
             Authorization: `Bearer ${token}`,
             Accept: "application/json",
             "Content-Type": "application/json",
             "Idempotency-Key": claim.row.idempotencyKey,
+            ...(route.versioned ? { "Mutation-Contract": "2" } : {}),
           },
           // The exact frozen body and UUID key; never a keyless fallback.
           body: JSON.stringify(claim.row.body),
@@ -207,7 +236,14 @@ export function createOfflineSender(options: OfflineSenderOptions): OfflineSende
         return { status: "blockedAuth", sent, applied };
       }
       if (response.status === 409) {
-        await settle(claim, { type: "conflict", errorCode: "HTTP_409" });
+        // VERSION_CONFLICT and a reused key are both conflicts but must stay
+        // distinguishable to the owner; never silently overwrite.
+        const code = await readProblemCode(response);
+        if (!ownsSession()) {
+          await blockAuth();
+          return { status: "blockedAuth", sent, applied };
+        }
+        await settle(claim, { type: "conflict", errorCode: code ?? "HTTP_409" });
         continue;
       }
       if (response.status === 408 || response.status === 429 || (response.status >= 500 && response.status <= 599)) {
@@ -215,7 +251,12 @@ export function createOfflineSender(options: OfflineSenderOptions): OfflineSende
         return { status: "waiting", sent, applied };
       }
       if (!response.ok) {
-        await settle(claim, { type: "rejected", errorCode: `HTTP_${Math.max(response.status, 0)}` });
+        const code = await readProblemCode(response);
+        if (!ownsSession()) {
+          await blockAuth();
+          return { status: "blockedAuth", sent, applied };
+        }
+        await settle(claim, { type: "rejected", errorCode: code ?? `HTTP_${Math.max(response.status, 0)}` });
         continue;
       }
 
@@ -238,15 +279,26 @@ export function createOfflineSender(options: OfflineSenderOptions): OfflineSende
       const raw = parseJson(text);
       const receipt = raw === undefined
         ? { ok: false as const }
-        : validateCreateReceipt(
-            {
-              ownerId: claim.row.ownerId,
-              operation: claim.row.operation,
-              idempotencyKey: claim.row.idempotencyKey,
-              body: claim.row.body,
-            },
-            raw,
-          );
+        : claim.row.operation === "transaction.update" || claim.row.operation === "transaction.delete"
+          ? validateMutationReceipt(
+              {
+                ownerId: claim.row.ownerId,
+                operation: claim.row.operation,
+                idempotencyKey: claim.row.idempotencyKey,
+                targetId: claim.row.targetId as string,
+                body: claim.row.body,
+              },
+              raw,
+            )
+          : validateCreateReceipt(
+              {
+                ownerId: claim.row.ownerId,
+                operation: claim.row.operation,
+                idempotencyKey: claim.row.idempotencyKey,
+                body: claim.row.body,
+              },
+              raw,
+            );
       if (!receipt.ok) {
         await settleRetry(claim, "ACK_UNVERIFIED", backoffMs(claim.row.attemptCount, randomJitter()));
         return { status: "waiting", sent, applied };
@@ -334,6 +386,21 @@ function parseJson(text: string): unknown | undefined {
   if (!text) return undefined;
   try {
     return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The server problem body is top-level `{code,...}`. A 409/4xx code is kept
+ * only when it is a short safe token; otherwise the numeric HTTP code is used.
+ */
+async function readProblemCode(response: Response): Promise<string | undefined> {
+  try {
+    const raw = parseJson(await response.text());
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+    const code = (raw as { code?: unknown }).code;
+    return typeof code === "string" && /^[A-Za-z0-9_]{1,128}$/.test(code) ? code : undefined;
   } catch {
     return undefined;
   }

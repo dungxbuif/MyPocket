@@ -329,3 +329,45 @@ key with another body or wallet answers 409 `IDEMPOTENCY_KEY_REUSED`. A refused
 write stores no receipt. Without a key the routes behave as before and are not
 safe to retry. Clients must reuse the key and the exact body, including
 `occurred_at`, when retrying. These writes are not queued offline.
+
+## Web queue for ordinary transaction edit/delete (local, 2026-12-09)
+
+The root web Quick Add editor now queues `transaction.update` and
+`transaction.delete` under the same owner-bound IndexedDB outbox used for
+creates. This is local code in the parity worktree, not released on
+`money.dungxbuif.com`; do not treat it as a deployed offline capability.
+
+- Opening an existing ordinary row freezes `expected_version` from the server
+  `version`. An edit keeps the ordinary fields and the target; a delete freezes
+  only `{ "expected_version": n }`. A row without a positive version fails
+  closed and sends nothing.
+- The queued row stores operation, target id, UUID key and the exact body.
+  Content identity includes the target. A second edit/delete of the same target
+  while one is waiting is refused (`target_busy`) instead of chaining versions.
+- Before each drain the client requires `enabled`, `contract_version: 1`, the
+  advertised operation, `client_ids: true` and `versioned_writes: true`; a
+  retyped or missing flag is unsupported, not assumed.
+- The wire request is exactly one `PATCH` or `DELETE
+  /api/v1/transactions/{id}` with `Mutation-Contract: 2`, `Idempotency-Key` and
+  the frozen body. An update receipt must return the row at
+  `expected_version + 1` with the frozen fields and a matching
+  `resources[{type:"transaction", id, version}]`; a delete receipt must return
+  `data:[{id}]` for the target and the pre-delete version.
+- `409 VERSION_CONFLICT` / `IDEMPOTENCY_KEY_REUSED` are terminal conflicts: the
+  intent stays visible, keeps its code and is never auto-retried or silently
+  overwritten. `400/403/404/422` are terminal rejections. A 200 whose receipt
+  does not match is retryable with the same key, never success.
+- A queued edit survives closing the sheet and reuses its UUID/body after the
+  retry window; only a validated receipt reports the change as saved. Travel is
+  not part of this ordinary PATCH slice and the edit form does not expose it.
+- Known gaps: no page-level mutation rows after the sheet closes, no server-copy
+  or new-intent conflict recovery, no offline open from a cached ledger snapshot,
+  no delete of an offline-created row, and no disposable real-API/PostgreSQL
+  edit+delete readback.
+- Local evidence: `offline-receipts` 18/18, `offline-sender` 21/21,
+  `sync-capabilities` 24/24, real-Chromium outbox 72/72, real-Chromium runtime
+  72/72 and `quick-add-offline-form` (verified edit/delete, missing version,
+  offline edit reopen/reuse, target-busy, conflict); `check:design`,
+  `test:design`, `typecheck`, `build` and `git diff --check` pass.
+
+Design and reconciliation: [WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209](../work/tickets/WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209-DETAIL_DESIGN.md).

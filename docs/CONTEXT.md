@@ -35,6 +35,28 @@ deployed-host UAT and remaining parity-matrix rows are open. Browser reminder
 client work is integrated on the local parity branch; Draft MR !17 and this
 client are excluded from the production tag.
 
+Web Quick Add now carries ordinary transaction **edit and delete** through the
+same durable, owner-bound outbox as creates. The open editor freezes the server
+`version`; the queued row stores the target and `expected_version`; capabilities
+must advertise the operation with `client_ids` and `versioned_writes`; the sender
+emits exactly one keyed `PATCH`/`DELETE /api/v1/transactions/{id}` with
+`Mutation-Contract: 2` and the frozen body; and update/delete receipts must match
+the target, frozen fields and next/pre-delete version before the sheet reports a
+server save. `VERSION_CONFLICT` stays visible without auto-retry, and a second
+waiting change to the same row is refused. Transaction and wallet-detail
+editors refresh the root queue counts on enqueue/settlement. A queued edit
+keeps its UUID/body across close/reopen, and an ordinary PATCH never claims a
+travel change.
+Local proof: receipts 18/18, sender 21/21, capabilities 24/24, real-Chromium
+outbox 72/72, runtime 72/72 and form (verified edit/delete, no-version
+fail-closed, offline edit reopen/reuse, target-busy, conflict); `check:design`,
+`test:design`, `typecheck`, `build` and `git diff --check` pass. Gaps: page-level
+mutation rows after the sheet closes, server-copy conflict recovery, offline open
+from a cached ledger snapshot, deleting offline-created rows, and real-API
+edit/delete readback. The worktree is local and uncommitted; deployed-host UAT
+remains open. See
+[edit/delete design](work/tickets/WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209-DETAIL_DESIGN.md).
+
 The local parity branch now lets the web Advisor resume replay-only SSE after
 a bound access-token 401 refresh, while a client-only login instance fences
 owner switch, logout and same-owner re-login. The Hũ handoff survives token

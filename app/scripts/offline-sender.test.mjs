@@ -46,6 +46,21 @@ const TRANSFER_BODY = {
   note: "Nạp ví",
 };
 
+const UPDATE_BODY = {
+  wallet_id: "wallet-1",
+  category_id: "category-1",
+  jar_id: null,
+  type: "expense",
+  amount: 26000,
+  occurred_at: "2026-12-08T03:00:00Z",
+  note: "Đã sửa",
+  included_in_reports: true,
+  expected_version: 3,
+};
+
+const DELETE_BODY = { expected_version: 3 };
+const TARGET_ID = "tx-target-1";
+
 const WAITING = new Set(["pending", "sending", "retryWait", "blockedAuth"]);
 
 function deferred() {
@@ -94,6 +109,7 @@ function createFakeOutbox(ownerId = OWNER_A) {
       origin: "https://api.test",
       operation: intent.operation,
       idempotencyKey: intent.idempotencyKey.toLowerCase(),
+      targetId: intent.targetId ?? null,
       body,
       createdAt: now,
       sequence,
@@ -193,10 +209,12 @@ function allowDecision(operation) {
     capabilities: {
       contractVersion: 1,
       enabled: true,
-      operations: ["transaction.create", "transfer.create"],
+      operations: ["transaction.create", "transfer.create", "transaction.update", "transaction.delete"],
       receiptMetadata: "/meta/mutation",
       idempotencyKeyRequiredForOffline: true,
       transactionCreateContext: "explicit_travel_v1",
+      clientIds: true,
+      versionedWrites: true,
     },
   };
 }
@@ -274,10 +292,57 @@ function transferReceipt(body, key, replayed = false) {
 }
 
 function receiptFor(record, replayed = false) {
+  if (record.method === "PATCH" || record.method === "DELETE") return mutationReceipt(record, replayed);
   const body = JSON.parse(record.body);
   const key = header(record, "Idempotency-Key");
   if (record.url.endsWith("/transactions/transfer")) return transferReceipt(body, key, replayed);
   return transactionReceipt(body, key, replayed);
+}
+
+function mutationReceipt(record, replayed = false) {
+  const body = JSON.parse(record.body);
+  const key = header(record, "Idempotency-Key");
+  const id = decodeURIComponent(new URL(record.url).pathname.split("/").pop());
+  if (record.method === "PATCH") {
+    return {
+      data: {
+        id,
+        owner_id: OWNER_A,
+        wallet_id: body.wallet_id,
+        category_id: body.category_id ?? null,
+        jar_id: body.jar_id ?? null,
+        travel_event_id: null,
+        type: body.type,
+        amount: body.amount,
+        occurred_at: body.occurred_at,
+        note: body.note ?? null,
+        included_in_reports: body.included_in_reports,
+        transfer_id: null,
+        version: body.expected_version + 1,
+      },
+      meta: {
+        mutation: {
+          operation: "transaction.update",
+          idempotency_key: key,
+          status: "applied",
+          replayed,
+          resources: [{ type: "transaction", id, version: body.expected_version + 1 }],
+        },
+      },
+    };
+  }
+  return {
+    data: [{ id }],
+    meta: {
+      mutation: {
+        operation: "transaction.delete",
+        idempotency_key: key,
+        status: "applied",
+        replayed,
+        resources: [{ type: "transaction", id, version: body.expected_version }],
+      },
+    },
+  };
 }
 
 function setup(options = {}) {
@@ -490,6 +555,40 @@ test("an owner switch while the receipt body is still reading blocks auth", asyn
   assert.equal(testbed.store.calls.block, 1);
 });
 
+test("an owner switch while a 409 problem body is reading holds the row", async () => {
+  const testbed = setup({ clock: 6_500_000 });
+  const row = testbed.store.enqueue({ operation: "transaction.update", idempotencyKey: crypto.randomUUID(), targetId: TARGET_ID, body: UPDATE_BODY });
+  const bodyGate = deferred();
+  let textStarted = false;
+  const fetcher = createFetch(() => ({
+    status: 409,
+    ok: false,
+    async text() {
+      textStarted = true;
+      return bodyGate.promise;
+    },
+  }));
+  testbed.sender = createOfflineSender({
+    ownerId: OWNER_A,
+    outbox: testbed.store,
+    capabilities: testbed.capabilities,
+    getSession: () => testbed.session,
+    fetchImpl: fetcher.fetchImpl,
+    now: () => testbed.clock,
+    jitter: () => 0,
+    apiBaseUrl: "https://api.test",
+  });
+
+  const drain = testbed.sender.drain();
+  await waitFor(() => textStarted, "409 body read start");
+  testbed.session = SESSION_B;
+  bodyGate.resolve(JSON.stringify({ code: "VERSION_CONFLICT" }));
+  const result = await drain;
+  assert.equal(result.status, "blockedAuth");
+  assert.equal(row.state, "blockedAuth");
+  assert.equal(testbed.store.calls.settle, 0);
+});
+
 // ---------------------------------------------------------------------------
 // HTTP outcome classification
 // ---------------------------------------------------------------------------
@@ -664,5 +763,168 @@ test("failed auth hold never reports a persisted blocked state", async () => {
   const testbed = setup({ store });
   testbed.session = null;
   await assert.rejects(testbed.sender.drain(), /IndexedDB unavailable/);
+  assert.equal(testbed.fetch.calls.length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// Mutation-Contract 2: keyed PATCH / DELETE
+// ---------------------------------------------------------------------------
+
+test("a versioned update sends one keyed PATCH with Mutation-Contract 2 and the exact frozen body", async () => {
+  const testbed = setup({ clock: 13_000_000 });
+  const row = testbed.store.enqueue({
+    operation: "transaction.update",
+    idempotencyKey: crypto.randomUUID(),
+    targetId: TARGET_ID,
+    body: UPDATE_BODY,
+  });
+
+  const result = await testbed.sender.drain();
+  assert.equal(result.status, "drained");
+  assert.equal(result.applied, 1);
+  assert.equal(row.state, "applied");
+  assert.deepEqual(testbed.capabilities.calls, ["transaction.update"]);
+  assert.equal(testbed.fetch.calls.length, 1);
+  const call = testbed.fetch.calls[0];
+  assert.equal(call.method, "PATCH");
+  assert.ok(call.url.endsWith(`/api/v1/transactions/${TARGET_ID}`));
+  assert.equal(header(call, "Mutation-Contract"), "2");
+  assert.equal(header(call, "Idempotency-Key"), row.idempotencyKey);
+  assert.equal(call.body, JSON.stringify(row.body));
+  assert.equal(JSON.parse(call.body).expected_version, 3);
+  assert.equal(Object.prototype.hasOwnProperty.call(JSON.parse(call.body), "travel_event_id"), false);
+});
+
+test("a versioned delete sends the target id in the path and only expected_version in the body", async () => {
+  const testbed = setup({ clock: 14_000_000 });
+  const row = testbed.store.enqueue({
+    operation: "transaction.delete",
+    idempotencyKey: crypto.randomUUID(),
+    targetId: TARGET_ID,
+    body: DELETE_BODY,
+  });
+
+  const result = await testbed.sender.drain();
+  assert.equal(result.status, "drained");
+  assert.equal(result.applied, 1);
+  assert.equal(row.state, "applied");
+  const call = testbed.fetch.calls[0];
+  assert.equal(call.method, "DELETE");
+  assert.ok(call.url.endsWith(`/api/v1/transactions/${TARGET_ID}`));
+  assert.equal(header(call, "Mutation-Contract"), "2");
+  assert.equal(call.body, JSON.stringify({ expected_version: 3 }));
+});
+
+test("a committed PATCH lost on the wire replays the same key, target and body", async () => {
+  const testbed = setup({ clock: 15_000_000 });
+  const row = testbed.store.enqueue({
+    operation: "transaction.update",
+    idempotencyKey: crypto.randomUUID(),
+    targetId: TARGET_ID,
+    body: UPDATE_BODY,
+  });
+  let first = true;
+  const fetcher = createFetch(async (record) => {
+    if (first) {
+      first = false;
+      throw new Error("connection reset after commit");
+    }
+    return json(mutationReceipt(record, true));
+  });
+  testbed.sender = createOfflineSender({
+    ownerId: OWNER_A,
+    outbox: testbed.store,
+    capabilities: testbed.capabilities,
+    getSession: () => testbed.session,
+    fetchImpl: fetcher.fetchImpl,
+    now: () => testbed.clock,
+    jitter: () => 0,
+    apiBaseUrl: "https://api.test",
+  });
+
+  const wait = await testbed.sender.drain();
+  assert.equal(wait.status, "waiting");
+  assert.equal(row.state, "retryWait");
+  assert.equal(row.lastErrorCode, "NETWORK_UNAVAILABLE");
+
+  testbed.clock = row.nextAttemptAt;
+  const second = await testbed.sender.drain();
+  assert.equal(second.applied, 1);
+  assert.equal(row.state, "applied");
+  assert.equal(fetcher.calls.length, 2);
+  assert.equal(fetcher.calls[0].method, "PATCH");
+  assert.equal(fetcher.calls[1].method, "PATCH");
+  assert.equal(fetcher.calls[0].url, fetcher.calls[1].url);
+  assert.equal(fetcher.calls[0].body, fetcher.calls[1].body);
+  assert.equal(header(fetcher.calls[0], "Idempotency-Key"), header(fetcher.calls[1], "Idempotency-Key"));
+});
+
+test("VERSION_CONFLICT is a terminal conflict that keeps its code and stops auto-send", async () => {
+  const fetcher = createFetch(async () => json({ code: "VERSION_CONFLICT", detail: "stale" }, 409));
+  const testbed = setup({ clock: 16_000_000, fetch: fetcher });
+  const row = testbed.store.enqueue({
+    operation: "transaction.update",
+    idempotencyKey: crypto.randomUUID(),
+    targetId: TARGET_ID,
+    body: UPDATE_BODY,
+  });
+
+  const result = await testbed.sender.drain();
+  assert.equal(result.status, "drained");
+  assert.equal(row.state, "conflict");
+  assert.equal(row.lastErrorCode, "VERSION_CONFLICT");
+  assert.equal(fetcher.calls.length, 1);
+
+  testbed.clock += 60 * 60_000;
+  const again = await testbed.sender.drain();
+  assert.equal(again.sent, 0);
+  assert.equal(fetcher.calls.length, 1, "a conflict is never silently overwritten");
+});
+
+test("an update receipt naming the wrong next version is retried, never applied", async () => {
+  let valid = false;
+  const fetcher = createFetch(async (record) => {
+    const receipt = mutationReceipt(record);
+    if (!valid) {
+      receipt.data.version = 99;
+      receipt.meta.mutation.resources[0].version = 99;
+    }
+    return json(receipt);
+  });
+  const testbed = setup({ clock: 17_000_000, fetch: fetcher });
+  const row = testbed.store.enqueue({
+    operation: "transaction.update",
+    idempotencyKey: crypto.randomUUID(),
+    targetId: TARGET_ID,
+    body: UPDATE_BODY,
+  });
+
+  const first = await testbed.sender.drain();
+  assert.equal(first.status, "waiting");
+  assert.equal(row.state, "retryWait");
+  assert.equal(row.lastErrorCode, "ACK_UNVERIFIED");
+
+  valid = true;
+  testbed.clock = row.nextAttemptAt;
+  const second = await testbed.sender.drain();
+  assert.equal(second.applied, 1);
+  assert.equal(row.state, "applied");
+  assert.equal(fetcher.calls.length, 2);
+});
+
+test("a missing target id is rejected without an HTTP write", async () => {
+  const testbed = setup({ clock: 18_000_000 });
+  const row = testbed.store.enqueue({
+    operation: "transaction.delete",
+    idempotencyKey: crypto.randomUUID(),
+    body: DELETE_BODY,
+  });
+
+  const result = await testbed.sender.drain();
+  assert.equal(result.status, "drained");
+  assert.equal(result.sent, 0);
+  assert.equal(result.applied, 0);
+  assert.equal(row.state, "rejected");
+  assert.equal(row.lastErrorCode, "INVALID_TARGET");
   assert.equal(testbed.fetch.calls.length, 0);
 });

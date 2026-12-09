@@ -70,6 +70,16 @@ giao dịch sau khi kết nối trở lại; đừng coi trạng thái chờ là
 Trình duyệt có thể xóa dữ liệu lưu cục bộ, nên đừng xóa dữ liệu trang khi còn
 khoản đang chờ. Nhập bằng AI và tệp đính kèm cần kết nối mạng.
 
+Bản web đang phát triển cũng đưa **sửa và xóa giao dịch thường** vào cùng hàng
+đợi này. Khi mở một giao dịch đã có trên máy chủ, biểu mẫu giữ phiên bản hiện
+tại; thay đổi hoặc yêu cầu xóa được lưu trên thiết bị kèm phiên bản đó. Khi có
+mạng, ứng dụng gửi đúng một yêu cầu có mã chống trùng và chỉ báo đã lưu sau khi
+máy chủ trả xác nhận khớp giao dịch và phiên bản. Nếu giao dịch đã bị sửa ở nơi
+khác, ứng dụng báo xung đột, không tự ghi đè và yêu cầu tải lại sổ giao dịch.
+Hiện chưa hỗ trợ mở biểu mẫu sửa hoàn toàn từ dữ liệu lưu khi mất mạng, chưa có
+thẻ hàng đợi riêng cho sửa/xóa sau khi đóng biểu mẫu, và chưa nghiệm thu trên
+host có đăng nhập.
+
 Trong bản web đang phát triển, **Tài khoản → Cài đặt → Nhắc ghi chi tiêu hằng
 ngày** cho chọn giờ theo múi giờ tài khoản. Khi máy chủ đã bật dịch vụ nhắc,
 trình duyệt hỗ trợ và bạn bấm bật, trang mới xin quyền thông báo, đăng ký thiết
@@ -93,7 +103,7 @@ và [kiểm toán offline](../work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md)
 | Route chính | `/`, `/transactions`, `/budgets`, `/account`, `/assistant` |
 | Route tài khoản | `/account/wallets`, `/account/groups`, `/account/budgets`, `/account/recurring`, `/account/travel`, `/account/portfolio`, `/account/obligations`, `/account/credit`, `/account/notifications`, `/account/bank-imports`, `/account/api-keys`, `/account/settings` |
 | Xác thực | Các route tài chính cần phiên chủ tài khoản; dùng contract tại [Auth API](../architecture/AUTH_API.md). Không đưa token/API key vào URL hoặc nội dung công khai. |
-| Ghi giao dịch | Trạng thái hàng đợi local không phải receipt máy chủ. Contract idempotency/capability tại [Offline Sync API](offline-sync-api.md); chỉ báo đã lưu khi có phản hồi được kiểm chứng. |
+| Ghi giao dịch | Trạng thái hàng đợi local không phải receipt máy chủ. Tạo mới dùng `POST /api/v1/transactions` hoặc `POST /api/v1/transactions/transfer`; sửa/xóa giao dịch thường dùng `PATCH`/`DELETE /api/v1/transactions/{id}` với `Mutation-Contract: 2`, `Idempotency-Key` và `expected_version` đã đóng băng, chỉ sau khi capability quảng bá thao tác cùng `client_ids`/`versioned_writes`. Contract đầy đủ tại [Offline Sync API](offline-sync-api.md); chỉ báo đã lưu khi có phản hồi được kiểm chứng. |
 | Nhắc hằng ngày trên web | Client đang phát triển dùng `GET/PUT /api/v1/notifications/daily-reminder` và `POST/DELETE /api/v1/notifications/web-push-subscriptions`; chỉ hiện nút bật khi capability từ máy chủ và Push API cho phép. Đăng ký trước, bật preference sau. `/sw.js` hiển thị lời nhắc chung, bỏ qua payload. Production 0.0.12 chưa phát hành client và `WEB_PUSH_ENABLED=false`; xem [thiết kế](../work/tickets/WEB-DAILY-REMINDER-20261208-DETAIL_DESIGN.md). |
 | Thẻ Trợ lý gán hũ | `jar_assignment_confirmation` trong lịch sử; chỉnh đề xuất qua `PATCH /api/v1/ai/advisor/actions/{id}/replace`, sau đó xác nhận `POST /api/v1/ai/advisor/actions/{returned_id}/confirm`. Đây là tính năng chưa phát hành ở web 0.0.12; xem [thiết kế và giới hạn retry](../work/tickets/WEB-ASSISTANT-JAR-ASSIGNMENT-20261209-DETAIL_DESIGN.md). |
 | Ngữ cảnh Hũ → Trợ lý | Từ **Hũ tháng**, nút **Phân loại bằng Trợ lý** mở `/assistant?month=YYYY-MM&jar_id=<id>`; Trợ lý điền sẵn câu hỏi, hiện thẻ **Ngữ cảnh Hũ** có thể bỏ, và chỉ gửi `jar_context: {month, jar_id}` một lần khi bấm **Gửi** (tin thường không kèm). Đây là tính năng chưa phát hành ở web 0.0.12; xem [thiết kế](../work/tickets/WEB-JAR-ASSISTANT-HANDOFF-20261209-DETAIL_DESIGN.md). |

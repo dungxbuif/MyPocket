@@ -28,6 +28,26 @@ shipped; see [release note](../releases/REL-0.0.12-20261209.md). Authenticated
 deployed-host Reports UAT and remaining parity rows are next. Browser reminder
 client Draft MR !17 remains outside main.
 
+Web Quick Add edit/delete is implemented locally on the same durable owner-bound
+outbox as creates. The editor freezes `transaction.version`; the queued row keeps
+the target plus `expected_version`; capabilities must advertise
+`transaction.update`/`transaction.delete` with `client_ids` and
+`versioned_writes`; and the sender emits exactly one keyed `PATCH`/`DELETE` with
+`Mutation-Contract: 2` and the frozen body. Receipts are validated against the
+target, frozen fields and next/pre-delete version before any success is reported;
+`VERSION_CONFLICT` stays visible with no auto-retry, a second waiting change to
+the same row is refused. Transaction and wallet-detail editors refresh the root
+queue counts on enqueue/settlement, and a queued edit keeps its UUID/body across close and
+reopen. Local proof: receipts 18/18, sender 21/21, capabilities 24/24,
+real-Chromium outbox 72/72, runtime 72/72 and form (verified edit/delete,
+no-version fail-closed, offline edit reopen/reuse, target-busy, conflict);
+`check:design`, `test:design`, `typecheck`, `build` and `git diff --check` pass.
+Open: page-level mutation rows after sheet close, server-copy/new-intent conflict
+recovery, offline open from a cached ledger snapshot, deleting offline-created
+rows, and disposable real-API/PostgreSQL edit+delete readback. The worktree is
+uncommitted and deployed-host UAT remains open. See
+[edit/delete design](tickets/WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209-DETAIL_DESIGN.md).
+
 Web daily reminder client is implemented and in review: capability-gated
 Settings switch, permission-on-click, register-before-enable, account-local
 time save, disable/revoke-all with local unsubscribe, bounded explicit logout
@@ -364,8 +384,9 @@ coordinator now feed the form; disposable Chromium verifies queued status,
 lost-response replay, and same-intent UUID reuse after reopening. The
 owner-bound foreground lifecycle, queue status card and two-owner restart
 proof now pass locally. The real root page passes local Chromium UAT and a
-disposable Go API/PostgreSQL readback proves one keyed ledger write. Next: public-host API
-verification. The
+disposable Go API/PostgreSQL readback proves one keyed ledger write. Ordinary
+transaction edit/delete now rides the same outbox under Mutation-Contract 2 with
+a frozen `expected_version`. Next: public-host API verification. The
 [runtime design](tickets/WEB-OFFLINE-RUNTIME-20261208-DETAIL_DESIGN.md) records
 the ordered implementation.
 Online transaction/transfer create drafts now send stable idempotency keys and

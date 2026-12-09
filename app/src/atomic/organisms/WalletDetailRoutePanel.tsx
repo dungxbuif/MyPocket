@@ -37,12 +37,13 @@ export function walletDetailIDFromPath(pathname: string): string {
  * loading frame, not the previous owner's wallet, and late reads/writes from
  * the abandoned scope cannot repaint or refresh the new one.
  */
-export function WalletDetailRoutePanel({ ownerID, walletId, refreshKey = 0, onBack, onChanged }: {
+export function WalletDetailRoutePanel({ ownerID, walletId, refreshKey = 0, onBack, onChanged, onQueueChanged }: {
   ownerID: string;
   walletId: string;
   refreshKey?: number;
   onBack: () => void;
   onChanged: () => void;
+  onQueueChanged?: () => void;
 }) {
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -109,6 +110,6 @@ export function WalletDetailRoutePanel({ ownerID, walletId, refreshKey = 0, onBa
     {currentData && !error && !loading && !wallet ? <StatusMessage>{COPY.unavailable} {COPY.unavailableDetail}</StatusMessage> : null}
     {currentData && !error && wallet ? wallet.type === "credit"
       ? <CreditWalletPanel key={`${ownerID}:${wallet.id}`} wallet={wallet} wallets={wallets} categories={categories} onChanged={changed} />
-      : <WalletDetailPanel embedded wallet={wallet} transactions={transactions} categories={categories} onBack={onBack} onChanged={changed} /> : null}
+      : <WalletDetailPanel embedded wallet={wallet} transactions={transactions} categories={categories} onBack={onBack} onChanged={changed} onQueueChanged={onQueueChanged} /> : null}
   </section>;
 }

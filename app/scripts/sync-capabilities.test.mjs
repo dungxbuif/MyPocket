@@ -155,6 +155,42 @@ test("unknown or unadvertised operations fail closed", () => {
   });
 });
 
+test("versioned mutations need the advertised operation, client_ids and versioned_writes", () => {
+  const operations = ["transaction.create", "transfer.create", "transaction.update", "transaction.delete"];
+  const parsed = parseSyncCapabilities(capabilitiesBody({ operations }));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.capabilities.clientIds, true);
+  assert.equal(parsed.capabilities.versionedWrites, true);
+  assert.deepEqual(evaluateSyncCapabilityOperation(parsed.capabilities, "transaction.update"), { allowed: true });
+  assert.deepEqual(evaluateSyncCapabilityOperation(parsed.capabilities, "transaction.delete"), { allowed: true });
+
+  const unadvertised = parseSyncCapabilities(capabilitiesBody({ operations: ["transaction.create"] }));
+  assert.deepEqual(evaluateSyncCapabilityOperation(unadvertised.capabilities, "transaction.update"), {
+    allowed: false,
+    reason: "operation_not_advertised",
+  });
+
+  const unsupported = [
+    capabilitiesBody({ operations, client_ids: false }),
+    capabilitiesBody({ operations, versioned_writes: false }),
+    capabilitiesBody({ operations, client_ids: undefined }),
+    capabilitiesBody({ operations, versioned_writes: undefined }),
+  ];
+  for (const body of unsupported) {
+    const result = parseSyncCapabilities(body);
+    assert.equal(result.ok, true);
+    assert.deepEqual(evaluateSyncCapabilityOperation(result.capabilities, "transaction.delete"), {
+      allowed: false,
+      reason: "versioned_writes_unsupported",
+    });
+  }
+});
+
+test("a retyped versioned-write flag is malformed, not silently supported", () => {
+  assert.equal(parseSyncCapabilities(capabilitiesBody({ client_ids: "true" })).reason, "malformed");
+  assert.equal(parseSyncCapabilities(capabilitiesBody({ versioned_writes: 1 })).reason, "malformed");
+});
+
 // ---------------------------------------------------------------------------
 // Client request contract: current Bearer, no-store fetch, fresh call per check
 // ---------------------------------------------------------------------------
