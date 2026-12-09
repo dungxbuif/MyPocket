@@ -8,6 +8,7 @@ export type AdvisorMessage = { id: string; conversation_id: string; seq: number;
 export type AdvisorRun = { id: string; conversation_id: string; status: string; generation: number; created_at: string; finished_at?: string };
 export type AdvisorSubmit = { run_id: string; conversation_id: string; text: string; status: string };
 export type AdvisorAsyncSubmit = { run_id: string; conversation_id: string; status: string };
+export type AdvisorJarContext = { month: string; jar_id?: string };
 export type AdvisorRunEvent = { v: number; run_id: string; seq: number; type: string; payload: unknown };
 export type AdvisorCapabilities = { enabled: boolean; write: boolean; parts_version: number; tools: string[]; actions?: string[] };
 export type AdvisorOverview = { view_kind: string; view: unknown; source: unknown; status: string };
@@ -36,8 +37,8 @@ export function submitAdvisorMessage(input: { client_request_id: string; text: s
   return request<AdvisorSubmit>("/messages", { method: "POST", body: JSON.stringify(input) });
 }
 
-export function submitAdvisorMessageAsync(input: { client_request_id: string; text: string }): Promise<AdvisorAsyncSubmit> {
-  return request<AdvisorAsyncSubmit>("/messages/async", { method: "POST", body: JSON.stringify(input) });
+export function submitAdvisorMessageAsync(input: { client_request_id: string; text: string; jar_context?: AdvisorJarContext }, token = getStoredToken()): Promise<AdvisorAsyncSubmit> {
+  return request<AdvisorAsyncSubmit>("/messages/async", { method: "POST", body: JSON.stringify(input) }, token);
 }
 
 async function readAdvisorRunEvents(runID: string, afterSeq: number, signal: AbortSignal): Promise<AdvisorRunEvent[]> {

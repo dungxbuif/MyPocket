@@ -35,6 +35,25 @@ Chế độ che số dư cũng che số tiền trên thẻ này. Tính năng hi�
 trình duyệt cục bộ; bản web production 0.0.12 chưa có và nghiệm thu có đăng
 nhập trên host vẫn còn mở.
 
+## Phân loại hũ bằng Trợ lý
+
+Ở bản web đang chuẩn bị phát hành, từ **Hũ tháng** (mở từ Tổng quan) và chọn
+tháng, mỗi hũ đang dùng có nút **Phân loại bằng Trợ lý**. Bấm nút này để mở Trợ
+lý với ngữ cảnh của hũ đó: một thẻ **Ngữ cảnh Hũ** hiện phía trên, cho biết tên
+hũ và tháng sau khi kiểm tra, cùng câu hỏi được điền sẵn như trên mobile;
+bạn có thể sửa câu hỏi trước khi gửi hoặc bấm **Bỏ** để bỏ ngữ cảnh.
+Trợ lý không tự gửi — chỉ khi bạn bấm **Gửi** thì ngữ cảnh hũ mới được gửi kèm
+một lần. Đường dẫn chỉ chứa tháng và mã hũ, không chứa tên hũ, số tiền hay ghi
+chú.
+
+Nếu hũ không còn dùng trong tháng, không thuộc tài khoản của bạn hoặc phiên đăng
+nhập đã đổi, ngữ cảnh sẽ bị bỏ và có thông báo để bạn chọn lại hũ. Khi bật chế độ
+che số dư, thẻ ngữ cảnh dùng câu mô tả chung và không hiện tên hũ hay số tiền.
+Nếu không kiểm tra được hũ do lỗi kết nối, Trợ lý cũng bỏ ngữ cảnh; bạn vẫn có
+thể gửi một câu hỏi thông thường không kèm hũ.
+Tính năng này mới qua kiểm thử trình duyệt cục bộ; bản web production 0.0.12 chưa
+có và nghiệm thu có đăng nhập trên host vẫn còn mở.
+
 ## Khi mất mạng
 
 Sau khi trang đã được tải và service worker đã hoạt động, trình duyệt có thể
@@ -63,6 +82,7 @@ UAT có đăng nhập trên host production cho mọi chức năng vẫn đang t
 | Xác thực | Các route tài chính cần phiên chủ tài khoản; dùng contract tại [Auth API](../architecture/AUTH_API.md). Không đưa token/API key vào URL hoặc nội dung công khai. |
 | Ghi giao dịch | Trạng thái hàng đợi local không phải receipt máy chủ. Contract idempotency/capability tại [Offline Sync API](offline-sync-api.md); chỉ báo đã lưu khi có phản hồi được kiểm chứng. |
 | Thẻ Trợ lý gán hũ | `jar_assignment_confirmation` trong lịch sử; chỉnh đề xuất qua `PATCH /api/v1/ai/advisor/actions/{id}/replace`, sau đó xác nhận `POST /api/v1/ai/advisor/actions/{returned_id}/confirm`. Đây là tính năng chưa phát hành ở web 0.0.12; xem [thiết kế và giới hạn retry](../work/tickets/WEB-ASSISTANT-JAR-ASSIGNMENT-20261209-DETAIL_DESIGN.md). |
+| Ngữ cảnh Hũ → Trợ lý | Từ **Hũ tháng**, nút **Phân loại bằng Trợ lý** mở `/assistant?month=YYYY-MM&jar_id=<id>`; Trợ lý điền sẵn câu hỏi, hiện thẻ **Ngữ cảnh Hũ** có thể bỏ, và chỉ gửi `jar_context: {month, jar_id}` một lần khi bấm **Gửi** (tin thường không kèm). Đây là tính năng chưa phát hành ở web 0.0.12; xem [thiết kế](../work/tickets/WEB-JAR-ASSISTANT-HANDOFF-20261209-DETAIL_DESIGN.md). |
 | Mức chứng cứ | Release `prod-0.0.12` xác nhận host, shell, API công khai và điều hướng tháng ở Báo cáo; [release note](../releases/REL-0.0.12-20261209.md) ghi rõ UAT có đăng nhập và parity tài chính còn mở. |
 
 Trang này mô tả cách dùng và trạng thái đã kiểm chứng; OpenAPI là nguồn chuẩn

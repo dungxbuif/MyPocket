@@ -288,3 +288,42 @@ always answers 503 lets the availability gate pass; it is not an external AI
 provider. The process fails closed with 503 when no provider is configured at
 all, so the card is always created by the real fallback path, never a fixture
 insert.
+
+## Web Hũ → Trợ lý handoff — 2026-12-09
+
+The web `/jars` action **Phân loại bằng Trợ lý** opens `/assistant` with only
+`month` and `jar_id` in search. `services/assistantHandoff.ts` keeps an
+owner/session binding in `sessionStorage` (owner plus access/refresh token
+lineage); `router.tsx` validates the search shape and a direct Assistant visit or
+forged URL without that binding has no handoff.
+
+When bound, the panel paints a dismissible **Ngữ cảnh Hũ** status card using
+`SurfaceCard`, `Text`, `BaseButton`, `StatusMessage` and the existing
+`AssistantComposer`. The composer is prefilled with the native editable
+`Gợi ý hũ cho các khoản chi chưa phân bổ trong tháng này.` prompt and nothing is
+auto-sent. The panel re-checks the month's active jars through
+`GET /api/v1/jars?month=`; after validation the indicator shows the
+server-returned jar name and month. An inactive/unknown/foreign jar, changed
+session or failed validation read clears the handoff with a recoverable message.
+With privacy masking on, the indicator uses generic copy (`Nội dung chi tiết
+được ẩn.`) and never reveals a jar name, amount or note.
+
+On send, `submitAdvisorMessageAsync` carries `jar_context: {month, jar_id}`
+exactly once under the captured owner/token lineage; a normal message omits it.
+After success the panel replaces the URL with `/assistant` so reload does not
+resend, and hidden `jar_context` / `report_context` message parts are filtered
+before rendering. A pre-submit reload restores the bound handoff (indicator +
+prompt) but never sends. The existing real-API sync `jar_context` fallback path
+remains the server-side confirmation.
+
+Proof: `cd app && npm run test:jar-assistant-handoff` (12/12, real root router,
+only `window.fetch` stubbed) first went RED on the missing jar action. It covers
+375 px and 1440 px, one async POST with the exact context, hidden-part
+exclusion, success/reload with no duplicate POST, normal-message omission,
+privacy copy, malformed/unbound direct URLs, inactive-jar clearing, pre-submit
+reload restore, and owner-switch/same-owner re-login fences before and during
+submit. `npm run test:assistant-jar-real-api` (1/1, real `jar_context` fallback
+card) and `npm run test:jars-real-api` (1/1) still pass, along with
+`test:ai-advisor-jar-assignment` (9/9), `test:ai-advisor`, `check:design`,
+`test:design`, `typecheck`, `build` and `git diff --check`. Authenticated
+deployed-host UAT remains open.

@@ -45,7 +45,14 @@ const transactionsRoute = createRoute({
 });
 const budgetsRoute = createRoute({ getParentRoute: () => rootRoute, path: "budgets" });
 const accountBudgetsRoute = createRoute({ getParentRoute: () => rootRoute, path: "account/budgets" });
-const assistantRoute = createRoute({ getParentRoute: () => rootRoute, path: "assistant" });
+const assistantRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "assistant",
+  validateSearch: (search: Record<string, unknown>): { month?: string; jar_id?: string } => ({
+    month: typeof search.month === "string" ? search.month : undefined,
+    jar_id: typeof search.jar_id === "string" ? search.jar_id : undefined,
+  }),
+});
 const jarsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "jars",

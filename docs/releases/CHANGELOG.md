@@ -32,6 +32,25 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added the web Hũ → Trợ lý handoff. Each active month jar card now shows
+  **Phân loại bằng Trợ lý**, which stores an owner/session binding and opens
+  exactly `/assistant?month=YYYY-MM&jar_id=<stable id>` (no jar name, amount or
+  note in the URL). Assistant paints a visible, dismissible **Ngữ cảnh Hũ**
+  indicator and an editable prefilled prompt, never auto-sends, and sends
+  `jar_context: {month, jar_id}` exactly once in the async advisor JSON request;
+  normal messages omit it. After success the handoff search params are removed so
+  reload does not resend. Hidden `jar_context`/`report_context` parts are filtered
+  before rendering. Inactive/unknown/foreign jars clear with a recoverable
+  message; malformed/unbound direct URLs are ignored; privacy masking uses
+  generic copy; and an owner switch or same-owner re-login before or during
+  submit cannot send or paint the old context under a new token. Added
+  `npm run test:jar-assistant-handoff`, a real-root Chromium acceptance (12/12)
+  that went RED first on the missing action and covers 375 px/1440 px, one-shot
+  context send, reload/no-resend, hidden parts, masking and the session fences.
+  The existing real-API `jar_context` fallback card and jars acceptances still
+  pass. No API, schema, authentication, runtime or dependency change;
+  authenticated deployed-host UAT remains open.
+
 - Added the missing web Assistant `jar_assignment_confirmation` card. The real
   root `/assistant` now renders persisted jar proposals with note, masked
   amount, date/category, suggested jar, reason and rejected-row copy; loads the

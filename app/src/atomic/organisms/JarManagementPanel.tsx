@@ -12,6 +12,7 @@ import { BaseBottomSheet } from "../molecules/BaseBottomSheet";
 import { PageBackHeader } from "../molecules/PageBackHeader";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 import { fetchJarCumulative, fetchJarMonth, createJar, removeJarMonth, updateJarMonth, type JarCumulative, type JarItem, type JarMonthSummary, type JarConfigInput } from "../../services/jars";
+import { rememberAssistantHandoff } from "../../services/assistantHandoff";
 import { isMonthKey, jarUsagePercent, monthLabel, monthOptions, resolveMonthKey } from "../../services/monthJarLogic";
 import { formatVND } from "../utils/format";
 
@@ -73,6 +74,14 @@ export function JarManagementPanel({ masked, refreshKey = 0 }: { masked: boolean
     if (!isMonthKey(next)) return;
     setMonth(next);
     void navigate({ to: "/jars", search: { month: next } });
+  };
+
+  const openAssistant = (item: JarItem) => {
+    // Only the owner-bound identity travels in the URL. The server reloads all
+    // jar facts by owner and month; no name, amount or note is put in search.
+    if (!item.active) return;
+    rememberAssistantHandoff({ month, jarID: item.jar_id });
+    void navigate({ to: "/assistant", search: { month, jar_id: item.jar_id } });
   };
 
   const openCreate = () => {
@@ -163,7 +172,7 @@ export function JarManagementPanel({ masked, refreshKey = 0 }: { masked: boolean
                 <Text numeric weight="bold">{masked ? "••••••" : formatVND(item.spent)}</Text>
               </div>
               {usage !== null ? <div className="mt-3"><Progress value={usage} label={`Mức sử dụng hũ ${item.name}`} danger={usage > 100} /><Text size="xs" tone={usage > 100 ? "danger" : "secondary"}>{Math.round(usage)}% mức phân bổ</Text></div> : null}
-              {item.active ? <div className="mt-3 flex gap-2"><BaseButton variant="outline" size="sm" onClick={() => openEdit(item)}>Sửa tháng này</BaseButton><BaseButton variant="ghost" size="sm" onClick={() => void removeCurrentMonth(item)}>Gỡ khỏi tháng</BaseButton></div> : <Text size="xs" tone="secondary">Cấu hình lịch sử; giao dịch vẫn được giữ.</Text>}
+              {item.active ? <div className="mt-3 flex flex-wrap gap-2"><BaseButton variant="outline" size="sm" onClick={() => openEdit(item)}>Sửa tháng này</BaseButton><BaseButton variant="secondary" size="sm" aria-label={`Phân loại bằng Trợ lý cho ${item.name}`} onClick={() => openAssistant(item)}>Phân loại bằng Trợ lý</BaseButton><BaseButton variant="ghost" size="sm" onClick={() => void removeCurrentMonth(item)}>Gỡ khỏi tháng</BaseButton></div> : <Text size="xs" tone="secondary">Cấu hình lịch sử; giao dịch vẫn được giữ.</Text>}
             </SurfaceCard>;
           })}
 

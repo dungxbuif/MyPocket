@@ -137,6 +137,24 @@ fallback. `test:ai-advisor-jar-assignment` (9/9), `check:design`, `test:design`
 and `build` pass; no product source changed. See
 [WEB-ASSISTANT-JAR-REAL-API-20261209](work/tickets/WEB-ASSISTANT-JAR-REAL-API-20261209-DETAIL_DESIGN.md).
 
+The web Hũ → Trợ lý handoff is implemented locally. Active month jar cards expose
+**Phân loại bằng Trợ lý**, which opens exactly
+`/assistant?month=YYYY-MM&jar_id=<stable id>` after an owner/session binding. The
+Assistant shows a dismissible **Ngữ cảnh Hũ** indicator and an editable
+prefilled prompt, never auto-sends, and sends `jar_context: {month, jar_id}`
+exactly once in the async JSON request; normal messages omit it. Hidden
+`jar_context`/`report_context` history parts are filtered. Success replaces the
+URL with `/assistant` so reload does not resend; a pre-submit reload restores the
+bound handoff without sending. Inactive/unknown/foreign jars clear with a
+recoverable message; malformed/unbound direct URLs are ignored; masking uses
+generic copy; and an owner switch or same-owner re-login before/during submit
+cannot send or paint the old context under the new token.
+`npm run test:jar-assistant-handoff` (12/12) is the real-root Chromium proof
+(RED first on the missing action), and `test:assistant-jar-real-api` (1/1) plus
+`test:jars-real-api` (1/1) still pass. No backend API/schema change; the worktree
+is local and authenticated deployed-host UAT remains open. See
+[WEB-JAR-ASSISTANT-HANDOFF-20261209](work/tickets/WEB-JAR-ASSISTANT-HANDOFF-20261209-DETAIL_DESIGN.md).
+
 The Overview shortcuts now have a real-root Chromium acceptance
 (`npm run test:overview-shortcuts`, 3/3) that clicks `Quản lý`, `Xem chi tiết`
 and `Hũ tháng` at 375 px and 1440 px and asserts the exact `/account/wallets`,

@@ -77,6 +77,7 @@ Route `/jars`; implements [TICKET-04](../../../work/tickets/TICKET-04-hu-chi-tie
 | Header/month choice | `PageBackHeader`, `BaseSelect`, `FormField`, `Text` | Back returns to the prior app route; month value is `YYYY-MM` in the saved account timezone. |
 | Monthly figures | `SurfaceCard`, `Text`, `Progress`, `StatusMessage` | Displays actual income, ordinary expense, allocated total, unassigned spend, over-allocation and overspend advisories from the API. |
 | Jar rows | `SurfaceCard`, `Text`, `Progress`, `BaseButton` | Each saved monthly config has its own name/allocation and API-derived actual spend. Inactive historical configs with transactions remain readable, not editable. |
+| Jar → Assistant handoff | `BaseButton`, `SurfaceCard`, `Text`, `StatusMessage`, `AssistantComposer` | Active month rows expose the secondary **Phân loại bằng Trợ lý** action. It opens `/assistant` with only the account-local `month` and the stable `jar_id`, then the Assistant paints a dismissible context indicator and an editable prefilled prompt. Inactive rows do not show the action. |
 | Add/edit form | `BaseBottomSheet`, `FormField`, `BaseTextInput`, `BaseSelect`, `BaseButton`, `StatusMessage` | User selects name, allocation mode (`Không đặt`, fixed VND, percent of actual included income), and the corresponding amount. |
 | Cumulative view | `SurfaceCard`, `BaseSelect`, `Text`, `Progress`, `StatusMessage` | Select a stable jar from the owner's full jar catalog and view all-history totals/month breakdown; only configured months contribute allocation/difference. No carryover balance is implied. |
 
@@ -91,6 +92,7 @@ All styling, controls, typography, progress and cards are owned by the named bas
 | Add jar | POST one stable jar identity and the selected month's configuration; refresh month and cumulative options. |
 | Edit monthly config | PUT the current month only; prior/future snapshots and the stable identity are not renamed. |
 | Remove from month | Confirm, then deactivate only this month's config; keep stable ID, transaction links, and other snapshots. |
+| Open Assistant for a jar | Store an owner/session handoff binding and navigate to `/assistant?month=YYYY-MM&jar_id=<stable id>`. The Assistant re-checks the month's active jars, prefills an editable prompt and sends `jar_context: {month, jar_id}` exactly once; no jar name/amount/note is placed in the URL. |
 | Select a jar for cumulative | Fetch the stable-identity aggregate through the selected month, with all-history default range. |
 | Save/API failure | Keep the draft, show retryable error, and do not optimistically change totals. |
 
@@ -145,6 +147,31 @@ reachable at 1440 px without horizontal overflow. `check:design`,
 `test:design`, `typecheck`, `build` and `git diff --check` pass. Remove-from-
 month, AI transaction assignment, same-instance owner handoff and
 authenticated deployed-host UAT remain open.
+
+## Web Hũ → Trợ lý handoff — 2026-12-09
+
+Each active month jar row now shows the secondary **Phân loại bằng Trợ lý**
+action. It stores an owner/session handoff binding and opens exactly
+`/assistant?month=<account-local month>&jar_id=<stable jar id>`; the URL carries
+no name, amount or note, and a direct Assistant visit has no handoff. The
+[finance-assistant spec](../finance-assistant/README.md) owns the indicator,
+native prefilled prompt, server-validated jar name/month, one-shot `jar_context`
+send, masked copy and session fence.
+
+Proof: `cd app && npm run test:jar-assistant-handoff` (12/12) mounts the real
+root router/page in disposable Chromium with only `window.fetch` stubbed and
+first went RED on the missing action. It asserts the exact route/search at
+375 px and 1440 px, the editable prefilled prompt and dismissible indicator, one
+async POST carrying `jar_context: {month, jar_id}`, hidden `jar_context`/
+`report_context` parts never painted, success clearing the search params with no
+resend on reload, a normal message omitting `jar_context`, generic masked copy,
+ignored malformed/unbound direct URLs, an inactive jar cleared with a recoverable
+message, a pre-submit reload restoring the bound handoff without sending, and
+owner-switch/same-owner re-login fences before and during submit. Downstream
+real-API proof remains `npm run test:assistant-jar-real-api` (1/1, real
+`jar_context` fallback card) and `npm run test:jars-real-api` (1/1).
+`check:design`, `test:design`, `typecheck`, `build` and `git diff --check` pass.
+No backend API/schema change. Authenticated deployed-host UAT remains open.
 
 ## Organization reference composition — 2026-10-26
 

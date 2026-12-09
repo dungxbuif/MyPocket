@@ -35,6 +35,7 @@ import { APP_CONFIG, APP_ROUTES, API_ROUTES } from "../../config/app";
 import { AccountTimezoneProvider, DEFAULT_ACCOUNT_TIMEZONE } from "../../services/AccountTimezoneContext";
 import { resolveClientTimezone } from "../../services/accountTime";
 import { reportMonthFromSearch } from "../../services/reportPeriod";
+import { parseAssistantHandoff } from "../../services/assistantHandoff";
 import { ApiError } from "../../services/api";
 import {
   clearSession,
@@ -83,6 +84,10 @@ export function FinancePrototypePage() {
   const navigate = useNavigate();
   const tab = tabFromPath(location.pathname);
   const walletDetailID = walletDetailIDFromPath(location.pathname);
+  const assistantSearch = new URLSearchParams(location.searchStr);
+  const assistantHandoff = tab === "assistant"
+    ? parseAssistantHandoff({ month: assistantSearch.get("month") ?? undefined, jar_id: assistantSearch.get("jar_id") ?? undefined })
+    : null;
   const [masked, setMasked] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [aiEntryOpen, setAiEntryOpen] = useState(false);
@@ -362,7 +367,7 @@ export function FinancePrototypePage() {
         {tab === "assistant" ? (
           <>
             <PageBackHeader title="Trợ lý tài chính" backTo="/account" backLabel="Về tài khoản" />
-            <FinanceAssistantPanel ownerID={auth.user?.id ?? ""} masked={masked} />
+            <FinanceAssistantPanel ownerID={auth.user?.id ?? ""} masked={masked} handoff={assistantHandoff} />
           </>
         ) : null}
         {tab === "reports" ? <ReportsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} masked={masked} requestedMonth={reportMonthFromSearch(location.searchStr)} onMonthChange={(month) => { void navigate({ to: "/reports", search: { month } }); }} /> : null}
