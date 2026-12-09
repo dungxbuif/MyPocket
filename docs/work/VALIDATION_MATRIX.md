@@ -13,8 +13,21 @@ ai_fields:
 shared_fields:
   - matrix_rows
   - validation_status
-updated: 2026-12-09
+updated: 2026-12-10
 ---
+
+## Web offline mutation ledger continuation — local, 2026-12-10
+
+| Gate | Result |
+| --- | --- |
+| Pure pending edit/delete projection | PASS: 15/15 unit cases include exact version, owner, newer base, terminal states, delete removal, balance deltas and immutable rows. |
+| Per-intent queue status | PASS: 5/5 focused component cases include owner filter, terminal controls and malformed body display. |
+| Durable terminal discard | PASS: real Chromium/IndexedDB outbox 80/80, including owner and state guards and retained cancelled audit row. |
+| Root browser lifecycle | PASS: real Chromium 1/1; cached owner-A ledger after offline document reload projects pending edit, retains terminal conflict after sheet close, confirms discard without a financial HTTP write, removes its active card, purges cache at logout and isolates owner B. |
+| Regressions and project gates | PASS: Quick Add offline form 1/1; transaction search owner switch 4/4; `check:design`, `test:design`, TypeScript, production `build`, and `git diff --check`. No deployment was attempted. |
+
+Open: dependent mutation of offline-created rows, full-network PWA document
+bootstrap, broader native UI/function parity and deployed-host owner UAT.
 
 ## Root web restoration — live release and local parity evidence, 2026-12-09
 

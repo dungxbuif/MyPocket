@@ -19,8 +19,18 @@ shared_fields:
   - active_phase
   - active_ticket
   - active_bug
-updated: 2026-12-09
+updated: 2026-12-10
 ---
+
+## MyPocket web offline ledger parity — local continuation, 2026-12-10
+
+The web now projects owner-bound pending ordinary transaction edits/deletes
+over the last server ledger at an exact version match and keeps individual
+mutation status visible after the sheet closes. Terminal conflict/rejection
+can be discarded with confirmation or followed by an explicit server reload;
+there is no automatic rebase. The work remains on the local parity branch,
+not in production. See the [transaction design](design/pages/transactions/README.md)
+and [validation matrix](work/VALIDATION_MATRIX.md) for evidence and gaps.
 
 ## Root web restoration — live, parity UAT in progress, 2026-12-09
 
@@ -59,9 +69,9 @@ IndexedDB scope and paints it after an API-offline document reload with a
 last-known timestamp. Ordinary rows reopen in Quick Add; bulk delete and
 special-row editing stay unavailable on stale data. Read-cache Chromium passes
 121/121 and the root-page test passes 1/1 with logout purge and owner B
-isolation. Gaps: page-level mutation rows after sheet close, server-copy
-conflict recovery, offline-created-row delete, full-network-offline PWA reload,
-and deployed-host UAT. The production slice and its real-API proof are
+isolation. The follow-up local slice adds page-level mutation rows and
+explicit reload/discard recovery. Gaps: offline-created-row delete,
+full-network-offline PWA reload, and deployed-host UAT. The production slice and its real-API proof are
 committed locally as `1e3ed9d4` and `394efb82`; the ledger-cache follow-up is
 verified locally. See
 [edit/delete design](work/tickets/WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209-DETAIL_DESIGN.md).

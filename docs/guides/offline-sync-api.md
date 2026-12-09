@@ -1,5 +1,26 @@
 # Gửi giao dịch có khóa chống trùng
 
+## Web ordinary mutation projection (local, 2026-12-10)
+
+- Scope: one authenticated owner and API origin; `transaction.update` and
+  `transaction.delete` outbox rows only. This UI behavior is local and not yet
+  a production deployment claim.
+- Base: latest authenticated `GET /transactions` ledger, or its owner-bound
+  IndexedDB snapshot with a visible `cachedAt` timestamp.
+- Projection: apply a frozen update/delete only if the ordinary target row's
+  positive `version` equals `body.expected_version`. Skip foreign owners,
+  missing targets, newer server versions, and `conflict`/`rejected`/`cancelled`
+  states. Waiting updates show pending content; waiting deletes hide the row
+  while retaining an individual queue entry. `applied` overlays only an old
+  pre-write base. Projected totals are provisional; API reports and persisted
+  server rows do not change.
+- Recovery: terminal conflict/rejection has explicit ledger reload and
+  confirmed `cancelTerminal(rowId)` actions. The latter changes only that
+  owner's terminal outbox row to `cancelled`, retaining the audit record. It
+  makes no HTTP request or automatic rebase. A new edit requires a fresh
+  server row/version and new idempotency key.
+- API: no new endpoint, payload, migration, or capability flag in this slice.
+
 Trạng thái: server contract đã deploy trong API/worker image
 `release-1.1.0-20261015-2212`; ứng dụng iPhone có outbox/sync nhưng vẫn fail-closed
 cho tới khi owner-authenticated capability payload được kiểm chứng.

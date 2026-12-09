@@ -126,6 +126,8 @@ export type OfflineOutbox = {
   claimNext: (now?: number) => Promise<OfflineOutboxClaim | null>;
   /** Compare-and-swap on the lease token. A stale token throws `lease_lost`. */
   settle: (input: { rowId: string; leaseId: string; outcome: OfflineOutboxOutcome }) => Promise<OfflineOutboxRow>;
+  /** Explicitly abandon a terminal update/delete failure; retains the audit row. */
+  cancelTerminal: (rowId: string, now?: number) => Promise<OfflineOutboxRow>;
   /** Logout: hold pending/sending/retry rows for this owner. */
   blockForAuth: (now?: number) => Promise<void>;
   /** Same-owner login: release this owner's held rows. */
@@ -559,6 +561,38 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
       }
     });
 
+  const cancelTerminal: OfflineOutbox["cancelTerminal"] = (rowId, now = Date.now()) =>
+    run(async () => {
+      if (!identifier(rowId) || !Number.isSafeInteger(now) || now < 0) invalid("cancel input");
+      const transaction = database.transaction(INTENTS, "readwrite");
+      const finished = transactionDone(transaction);
+      finished.catch(() => undefined);
+      try {
+        const store = transaction.objectStore(INTENTS);
+        const stored = (await requestValue(store.get(rowId))) as OfflineOutboxRow | undefined;
+        const row = stored ? normalizeStoredRow(stored) : undefined;
+        if (!row || row.ownerId !== ownerId || row.origin !== origin
+          || (row.operation !== "transaction.update" && row.operation !== "transaction.delete")
+          || (row.state !== "conflict" && row.state !== "rejected")) {
+          throw new OfflineOutboxError("invalid_state", "only this owner's terminal mutation may be abandoned");
+        }
+        const cancelled: OfflineOutboxRow = {
+          ...row,
+          state: "cancelled",
+          nextAttemptAt: null,
+          leaseId: null,
+          leaseExpiresAt: null,
+          updatedAt: now,
+        };
+        store.put(cancelled);
+        await finished;
+        return freezeRow(cancelled);
+      } catch (error) {
+        try { transaction.abort(); } catch { /* already finished */ }
+        throw error;
+      }
+    });
+
   const blockForAuth: OfflineOutbox["blockForAuth"] = (now = Date.now()) =>
     run(async () => {
       if (!Number.isSafeInteger(now) || now < 0) invalid("invalid clock");
@@ -603,7 +637,7 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
     database.close();
   };
 
-  return { enqueue, list, claimNext, settle, blockForAuth, resumeAuth, close };
+  return { enqueue, list, claimNext, settle, cancelTerminal, blockForAuth, resumeAuth, close };
 }
 
 function outcomeFields(outcome: OfflineOutboxOutcome): Pick<OfflineOutboxRow, "state" | "nextAttemptAt" | "lastErrorCode"> {

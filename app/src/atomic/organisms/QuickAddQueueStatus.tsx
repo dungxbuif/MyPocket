@@ -1,7 +1,9 @@
 import { BaseButton } from "../atoms/BaseButton";
 import { SurfaceCard } from "../atoms/SurfaceCard";
 import { Text } from "../atoms/Text";
+import type { OfflineOutboxRow } from "../../services/offlineOutbox";
 import type { QuickAddQueueSnapshot } from "../../services/quickAddQueueLifecycle";
+import { formatVND } from "../utils/format";
 
 export const QUICK_ADD_QUEUE_COPY = {
   title: "Hàng đợi Quick Add",
@@ -17,9 +19,81 @@ export const QUICK_ADD_QUEUE_COPY = {
   retry: "Thử đồng bộ",
 } as const;
 
-export function QuickAddQueueStatus({ snapshot, onRetry }: { snapshot: QuickAddQueueSnapshot; onRetry: () => void }) {
+export const QUICK_ADD_MUTATION_COPY = {
+  update: "Sửa giao dịch",
+  delete: "Xóa giao dịch",
+  reloadServer: "Tải sổ mới",
+  discard: "Bỏ yêu cầu",
+  conflictNote: "Giao dịch trên máy chủ đã thay đổi. Tải sổ mới để xem bản mới nhất rồi tạo yêu cầu mới nếu cần.",
+  rejectedNote: "Yêu cầu này không được máy chủ chấp nhận. Tải sổ mới để kiểm tra rồi thử lại nếu cần.",
+  unknownTarget: "Mã giao dịch: không xác định",
+  genericTarget: "Giao dịch trên máy chủ",
+} as const;
+
+const MUTATION_STATE_COPY: Record<string, string> = {
+  pending: "Đang chờ gửi",
+  sending: "Đang gửi",
+  retryWait: "Sẽ thử lại",
+  blockedAuth: "Tạm giữ do phiên đăng nhập thay đổi",
+  conflict: "Xung đột phiên bản",
+  rejected: "Máy chủ từ chối",
+};
+
+const VISIBLE_MUTATION_STATES: ReadonlySet<OfflineOutboxRow["state"]> = new Set([
+  "pending",
+  "sending",
+  "retryWait",
+  "blockedAuth",
+  "conflict",
+  "rejected",
+]);
+
+export type QuickAddQueueStatusProps = {
+  snapshot: QuickAddQueueSnapshot;
+  onRetry: () => void;
+  /** Owner-bound outbox rows; defaults to none so the aggregate-only card is unchanged. */
+  rows?: readonly OfflineOutboxRow[];
+  onReloadServer?: () => void;
+  onDiscard?: (rowId: string) => void;
+};
+
+function shortTargetId(targetId: string): string {
+  return targetId.length > 12 ? `${targetId.slice(0, 12)}…` : targetId;
+}
+
+function safeNote(body: Readonly<Record<string, unknown>>): string | null {
+  return typeof body.note === "string" && body.note.trim() !== "" ? body.note.trim() : null;
+}
+
+/** Note, then amount for an update; a short target id for a delete. Never the wire body. */
+function targetHint(row: OfflineOutboxRow): string {
+  if (row.operation === "transaction.delete") {
+    const targetId = typeof row.targetId === "string" ? row.targetId.trim() : "";
+    return targetId === "" ? QUICK_ADD_MUTATION_COPY.unknownTarget : `Mã giao dịch: ${shortTargetId(targetId)}`;
+  }
+  const body = row.body ?? {};
+  const note = safeNote(body);
+  if (note) return `Ghi chú: ${note}`;
+  const amount = body.amount;
+  if (typeof amount === "number" && Number.isSafeInteger(amount) && amount > 0) return `Số tiền: ${formatVND(amount)}`;
+  return QUICK_ADD_MUTATION_COPY.genericTarget;
+}
+
+function visibleMutationRows(snapshot: QuickAddQueueSnapshot, rows: readonly OfflineOutboxRow[]): OfflineOutboxRow[] {
+  const ownerId = typeof snapshot.ownerId === "string" ? snapshot.ownerId.trim() : "";
+  if (ownerId === "") return [];
+  return rows.filter(
+    (row) =>
+      row.ownerId === ownerId &&
+      (row.operation === "transaction.update" || row.operation === "transaction.delete") &&
+      VISIBLE_MUTATION_STATES.has(row.state),
+  );
+}
+
+export function QuickAddQueueStatus({ snapshot, onRetry, rows, onReloadServer, onDiscard }: QuickAddQueueStatusProps) {
+  const mutationRows = visibleMutationRows(snapshot, rows ?? []);
   const hasProblem = snapshot.conflict > 0 || snapshot.rejected > 0 || snapshot.storageFailed;
-  const visible = snapshot.storageFailed || snapshot.pending > 0 || snapshot.blockedAuth > 0 || snapshot.conflict > 0 || snapshot.rejected > 0;
+  const visible = snapshot.storageFailed || snapshot.pending > 0 || snapshot.blockedAuth > 0 || snapshot.conflict > 0 || snapshot.rejected > 0 || mutationRows.length > 0;
   if (!visible) return null;
 
   const parts = [
@@ -57,6 +131,43 @@ export function QuickAddQueueStatus({ snapshot, onRetry }: { snapshot: QuickAddQ
           </BaseButton>
         ) : null}
       </div>
+      {mutationRows.length > 0 ? (
+        <div className="mt-3 space-y-3">
+          {mutationRows.map((row) => {
+            const terminal = row.state === "conflict" || row.state === "rejected";
+            return (
+              <div key={row.rowId} className="space-y-1">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <Text size="sm" weight="semibold">
+                      {row.operation === "transaction.update" ? QUICK_ADD_MUTATION_COPY.update : QUICK_ADD_MUTATION_COPY.delete}
+                    </Text>
+                    <Text size="xs" tone="secondary" className="truncate">{targetHint(row)}</Text>
+                  </div>
+                  <Text size="xs" tone={terminal ? "danger" : "secondary"} className="shrink-0">
+                    {MUTATION_STATE_COPY[row.state]}
+                  </Text>
+                </div>
+                {terminal ? (
+                  <>
+                    <Text size="xs" tone="secondary">
+                      {row.state === "conflict" ? QUICK_ADD_MUTATION_COPY.conflictNote : QUICK_ADD_MUTATION_COPY.rejectedNote}
+                    </Text>
+                    <div className="flex flex-wrap gap-2">
+                      <BaseButton size="sm" variant="secondary" disabled={!onReloadServer} onClick={() => onReloadServer?.()}>
+                        {QUICK_ADD_MUTATION_COPY.reloadServer}
+                      </BaseButton>
+                      <BaseButton size="sm" variant="ghost" disabled={!onDiscard} onClick={() => onDiscard?.(row.rowId)}>
+                        {QUICK_ADD_MUTATION_COPY.discard}
+                      </BaseButton>
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
     </SurfaceCard>
   );
 }

@@ -20,6 +20,8 @@ import { deleteTransactions, fetchTransactions, signedTransactionAmount, type Tr
 import { fetchWallets, type Wallet } from "../../services/wallets";
 import { readSession } from "../../services/auth";
 import { openQuickAddReadCache, purgeQuickAddReadCacheForOwner } from "../../services/quickAddReadCache";
+import type { OfflineOutboxRow } from "../../services/offlineOutbox";
+import { projectTransactionLedger } from "../../services/transactionLedgerProjection";
 import { dateKeyAt, todayDateKey, weekDateRange } from "../../services/accountTime";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 import { ScreenHeader } from "../molecules/ScreenHeader";
@@ -63,7 +65,7 @@ function groupLabel(key: string, timezone:string): string {
   return new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, day, 12)));
 }
 
-export function TransactionsPanel({ refreshKey = 0, ownerID = "", onChanged, onQueueChanged }: { refreshKey?: number; ownerID?: string; onChanged: () => void; onQueueChanged?: () => void }) {
+export function TransactionsPanel({ refreshKey = 0, ownerID = "", queueRows = [], onChanged, onQueueChanged }: { refreshKey?: number; ownerID?: string; queueRows?: readonly OfflineOutboxRow[]; onChanged: () => void; onQueueChanged?: () => void }) {
   const navigate = useNavigate();
   const location = useLocation();
   const timezone=useAccountTimezone();
@@ -165,13 +167,14 @@ export function TransactionsPanel({ refreshKey = 0, ownerID = "", onChanged, onQ
   }, [location.searchStr]);
 
   const walletNames = useMemo(() => new Map(wallets.map((wallet) => [wallet.id, wallet.name])), [wallets]);
+  const projection = useMemo(() => projectTransactionLedger(transactions, queueRows, ownerID), [transactions, queueRows, ownerID]);
   const categoryByID = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories]);
   const selectedWallet = wallets.find(wallet => wallet.id === walletFilter);
   const isGoalWallet = selectedWallet?.type === "goal";
   const isCreditWallet = selectedWallet?.type === "credit";
   const periodRange = periodMode === "week" ? weekDateRange(todayDateKey(timezone), weekOffset) : { start: from, end: to };
   const effectiveRange = ledgerRangeForWallet(selectedWallet?.type, periodRange);
-  const visible = useMemo(() => filterLedgerTransactions(transactions, walletFilter, effectiveRange, timezone), [transactions, walletFilter, effectiveRange?.start, effectiveRange?.end, timezone]);
+  const visible = useMemo(() => filterLedgerTransactions([...projection.rows], walletFilter, effectiveRange, timezone), [projection.rows, walletFilter, effectiveRange?.start, effectiveRange?.end, timezone]);
   // Search mode is URL-driven (`search=1`) so a deep link or refresh reopens it.
   const searchOpen = transactionsSearchOpen(location.searchStr);
   const searchAvailable = searchOpen && !selectionMode && !isGoalWallet && !isCreditWallet;
@@ -239,6 +242,7 @@ export function TransactionsPanel({ refreshKey = 0, ownerID = "", onChanged, onQ
       {bulkResult ? <StatusMessage tone={bulkResult.failed.length > 0 ? "danger" : "muted"}>{bulkResult.succeeded.length > 0 ? `Đã xử lý ${bulkResult.succeeded.length} giao dịch: ${bulkResult.succeeded.map(transactionLabel).join(" · ")}.` : `Chưa xóa được ${bulkResult.failed.length} giao dịch: ${bulkResult.failed.map(transactionLabel).join(" · ")}.`}</StatusMessage> : null}
       {loading ? <StatusMessage>{COPY.loading}</StatusMessage> : null}
       {snapshotAt !== null && !loading ? <StatusMessage>{`Đang hiển thị dữ liệu lưu gần nhất lúc ${new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: timezone }).format(new Date(snapshotAt))}. Hãy kết nối mạng và tải lại để xem bản mới nhất.`}</StatusMessage> : null}
+      {projection.hasPending && !loading ? <StatusMessage>Thay đổi giao dịch đang chờ đồng bộ. Sổ và tổng tiền hiển thị tạm tính; máy chủ chưa xác nhận.</StatusMessage> : null}
       {error ? <StatusMessage tone="danger">{COPY.error}</StatusMessage> : null}
       {isGoalWallet && !loading && !error && selectedWallet ? <WalletDetailPanel embedded wallet={selectedWallet} transactions={transactions} categories={categories} onBack={() => selectWallet("")} onChanged={() => { setLocalRefresh(value => value + 1); onChanged(); }} onQueueChanged={onQueueChanged} /> : null}
       {isCreditWallet && !loading && !error && selectedWallet ? <CreditWalletPanel wallet={selectedWallet} wallets={wallets} categories={categories} onChanged={() => { setLocalRefresh(value => value + 1); onChanged(); }} /> : null}
@@ -252,7 +256,8 @@ export function TransactionsPanel({ refreshKey = 0, ownerID = "", onChanged, onQ
           const presentation = category ? categoryPresentationFor(category.system_key ?? category.icon_key) : { icon: Tags, tone: "categorySlate" as const };
           const title = category?.name ?? (transaction.type === "income" ? "Khoản thu" : transaction.type === "adjustment" ? "Điều chỉnh số dư" : "Khoản chi");
           const immutable = transaction.transfer_id != null || transaction.type === "adjustment";
-          const row = <TransactionItem item={{ title, metadata: [walletNames.get(transaction.wallet_id) ?? "Ví đã xóa", transaction.note].filter(Boolean).join(" · "), amount: signedTransactionAmount(transaction), kind: transaction.type, icon: presentation.icon, tone: presentation.tone }} onActivate={selectionMode || selectedWallet?.type === "credit" || (snapshotAt !== null && (immutable || !!transaction.credit_kind)) ? undefined : () => setEditing(transaction)} />;
+          const pending = projection.pendingIds.has(transaction.id);
+          const row = <TransactionItem item={{ title, metadata: [walletNames.get(transaction.wallet_id) ?? "Ví đã xóa", transaction.note, pending ? "Đang chờ đồng bộ" : ""].filter(Boolean).join(" · "), amount: signedTransactionAmount(transaction), kind: transaction.type, icon: presentation.icon, tone: presentation.tone }} onActivate={pending || selectionMode || selectedWallet?.type === "credit" || (snapshotAt !== null && (immutable || !!transaction.credit_kind)) ? undefined : () => setEditing(transaction)} />;
           return selectionMode ? <div key={transaction.id} className="flex items-center gap-2"><BaseCheckbox label={`Chọn ${title}`} checked={selectedIDs.includes(transaction.id)} disabled={immutable || bulkDeleting} onChange={() => toggleSelected(transaction.id)}><span className="sr-only">{title}</span></BaseCheckbox><div className="min-w-0 flex-1">{row}</div></div> : <div key={transaction.id}>{row}</div>;
         })}</div></SurfaceCard>;
       }) : null}

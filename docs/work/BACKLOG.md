@@ -15,8 +15,17 @@ ai_fields:
 shared_fields:
   - queue_items
   - status
-updated: 2026-12-09
+updated: 2026-12-10
 ---
+
+## Offline transaction continuation — 2026-12-10
+
+Local web slice: owner-bound per-intent queue UI, exact-version pending
+edit/delete projection over the cached ledger, and confirmed discard of only
+terminal conflicts/rejections are implemented. Still open: dependent writes
+against offline-created rows, broader native UI/function parity, full-network
+PWA document load, and authenticated deployed-host/device UAT. Do not label
+the broader mobile parity goal complete from this slice.
 
 ## Root web restoration — active, 2026-12-09
 
@@ -45,8 +54,9 @@ no-version fail-closed, offline edit reopen/reuse, target-busy, conflict);
 The next local slice caches the full owner-bound ledger and opens ordinary rows
 after an API-offline document reload; Chromium read-cache 121/121 and root-page
 1/1 prove timestamp, editor, bulk-delete guard, logout purge and B isolation.
-Open: page-level mutation rows after sheet close, server-copy/new-intent conflict
-recovery, deleting offline-created rows and a full-network-offline PWA reload.
+The subsequent local slice adds page-level mutation rows after the sheet
+closes and explicit reload/discard recovery for terminal failures. Open:
+deleting offline-created rows and a full-network-offline PWA reload.
 Disposable real-API/PostgreSQL edit+delete readback passes 1/1 locally,
 including version, balance, replay, conflict and owner isolation. The production slice is
 committed locally as `1e3ed9d4`, and deployed-host UAT remains open. See

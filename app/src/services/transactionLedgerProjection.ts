@@ -1,0 +1,163 @@
+/**
+ * Pure owner-scoped ledger projection for the cold offline ledger slice.
+ *
+ * The Transactions screen paints the last authenticated server ledger with the
+ * durable outbox's `transaction.update` / `transaction.delete` intents applied
+ * on top, so a queued edit is still recognizable after the sheet closes and a
+ * queued delete does not masquerade as a live server row. This module performs
+ * no IO and owns no state: the root passes one owner-bound read of outbox rows
+ * and a server base snapshot, and the same inputs always produce the same
+ * output.
+ *
+ * Overlay rules (WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209, cold-ledger
+ * follow-up; native reference: `LedgerProjection` in OutboxModels.swift):
+ *
+ * - Only same-owner `transaction.update` / `transaction.delete` rows apply.
+ * - Conflict, rejected and cancelled intents are skipped; every other
+ *   non-applied state counts as waiting.
+ * - An intent overlays only the exact base version (`expected_version`); a
+ *   base that is already newer (or unchanged after the server read landed)
+ *   skips the stale intent. An applied intent therefore changes nothing once
+ *   the refreshed server row is in the base.
+ * - A waiting update overlays the frozen ordinary fields, keeps the server
+ *   version and marks the row pending; a waiting delete removes the row and
+ *   names it in `pendingDeleteIds`. An applied intent overlays the pre-write
+ *   base without pending marks.
+ * - Only ordinary rows are editable: transfer legs, adjustments and credit
+ *   rows pass through unchanged and can never be projected as edited.
+ * - No projected row or balance delta is server-confirmed; the caller labels
+ *   provisional state.
+ */
+import type { Transaction } from "./transactions";
+import type { OfflineOutboxRow } from "./offlineOutbox";
+
+export type TransactionLedgerProjection = Readonly<{
+  /** Base rows with same-owner update/delete intents applied in sequence. */
+  rows: readonly Transaction[];
+  /** Row ids whose waiting update is visible but not server-confirmed. */
+  pendingIds: ReadonlySet<string>;
+  /** Row ids removed by a waiting delete and still named in the queue card. */
+  pendingDeleteIds: ReadonlySet<string>;
+  /** Wallet id -> provisional balance delta implied by the applied intents. */
+  balanceDeltas: ReadonlyMap<string, number>;
+  /** True while any waiting update or delete is visible in this projection. */
+  hasPending: boolean;
+}>;
+
+const SKIPPED_INTENT_STATES = new Set(["conflict", "rejected", "cancelled"]);
+
+/** Income adds, expense subtracts; every other ledger row has no effect here. */
+function balanceEffect(row: Transaction): number {
+  if (row.type === "income") return row.amount;
+  if (row.type === "expense") return -row.amount;
+  return 0;
+}
+
+/** Only ordinary rows are eligible for the versioned Quick Add editor. */
+function isOrdinaryRow(row: Transaction): boolean {
+  return (
+    (row.type === "income" || row.type === "expense") &&
+    !row.transfer_id &&
+    !row.credit_kind &&
+    !row.credit_payment_id
+  );
+}
+
+/** The projected rows must carry an exact safe positive version to overlay. */
+function safeVersion(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+function nonEmptyText(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+/**
+ * Froze-body overlay fields for `transaction.update`. A body the outbox could
+ * never have accepted fails closed as null: no intent is partially overlaid.
+ */
+function frozenUpdateOverlay(body: Readonly<Record<string, unknown>>): Partial<Transaction> | null {
+  const overlay: Partial<Transaction> = {};
+  if (!nonEmptyText(body.wallet_id)) return null;
+  overlay.wallet_id = body.wallet_id as string;
+  if (body.type !== "income" && body.type !== "expense") return null;
+  overlay.type = body.type;
+  if (!safeVersion(body.amount)) return null;
+  overlay.amount = body.amount as number;
+  if (typeof body.occurred_at !== "string" || body.occurred_at === "") return null;
+  overlay.occurred_at = body.occurred_at;
+  if (typeof body.included_in_reports !== "boolean") return null;
+  overlay.included_in_reports = body.included_in_reports;
+  const categoryId = nonEmptyText(body.category_id);
+  if (categoryId === null && body.category_id !== null) return null;
+  overlay.category_id = categoryId;
+  if (body.jar_id !== undefined && body.jar_id !== null && !nonEmptyText(body.jar_id)) return null;
+  overlay.jar_id = body.jar_id === undefined ? null : (body.jar_id as string | null);
+  // An update body without a note clears the note, exactly like the frozen wire body.
+  overlay.note = nonEmptyText(body.note);
+  return overlay;
+}
+
+function addDelta(deltas: Map<string, number>, walletId: string, delta: number): void {
+  const next = (deltas.get(walletId) ?? 0) + delta;
+  if (next === 0) deltas.delete(walletId);
+  else deltas.set(walletId, next);
+}
+
+/**
+ * Projects same-owner waiting/applied update and delete intents over a server
+ * ledger base. Pure: inputs are never mutated and repeated calls with the
+ * same inputs return equal results.
+ */
+export function projectTransactionLedger(
+  base: readonly Transaction[],
+  intents: readonly OfflineOutboxRow[],
+  ownerId: string,
+): TransactionLedgerProjection {
+  const rows: Transaction[] = base.slice();
+  const pendingIds = new Set<string>();
+  const pendingDeleteIds = new Set<string>();
+  const balanceDeltas = new Map<string, number>();
+  const ownerBound = typeof ownerId === "string" && ownerId.trim() !== "";
+
+  for (const intent of intents) {
+    if (SKIPPED_INTENT_STATES.has(intent.state)) continue;
+    if (!ownerBound || intent.ownerId !== ownerId) continue;
+    if (intent.operation !== "transaction.update" && intent.operation !== "transaction.delete") continue;
+    if (typeof intent.targetId !== "string" || intent.targetId === "") continue;
+
+    const index = rows.findIndex(row => row.id === intent.targetId);
+    if (index < 0) continue;
+    const row = rows[index];
+    const expectedVersion = safeVersion((intent.body as Readonly<Record<string, unknown>>)?.expected_version);
+    if (expectedVersion === null || safeVersion(row.version) !== expectedVersion) continue;
+
+    if (intent.operation === "transaction.update") {
+      if (!isOrdinaryRow(row)) continue;
+      const overlay = frozenUpdateOverlay(intent.body);
+      if (!overlay) continue;
+      const overlaid: Transaction = { ...row, ...overlay, version: row.version };
+      rows[index] = overlaid;
+      addDelta(balanceDeltas, row.wallet_id, -balanceEffect(row));
+      addDelta(balanceDeltas, overlaid.wallet_id, balanceEffect(overlaid));
+      if (intent.state !== "applied") pendingIds.add(intent.targetId);
+      continue;
+    }
+
+    // transaction.delete: the row leaves the list while waiting stays visible
+    // in the queue card. Transfer/adjustment/credit rows are never removable
+    // through this slice, so a stray intent cannot hide specialized activity.
+    if (!isOrdinaryRow(row)) continue;
+    if (intent.state !== "applied") pendingDeleteIds.add(intent.targetId);
+    addDelta(balanceDeltas, row.wallet_id, -balanceEffect(row));
+    rows.splice(index, 1);
+  }
+
+  return {
+    rows,
+    pendingIds,
+    pendingDeleteIds,
+    balanceDeltas,
+    hasPending: pendingIds.size > 0 || pendingDeleteIds.size > 0,
+  };
+}

@@ -33,6 +33,7 @@ import { MobileAppShell } from "../templates/MobileAppShell";
 import { PageBackHeader } from "../molecules/PageBackHeader";
 import { APP_CONFIG, APP_ROUTES, API_ROUTES } from "../../config/app";
 import { AccountTimezoneProvider, DEFAULT_ACCOUNT_TIMEZONE } from "../../services/AccountTimezoneContext";
+import { openOfflineOutbox, type OfflineOutboxRow } from "../../services/offlineOutbox";
 import { resolveClientTimezone } from "../../services/accountTime";
 import { reportMonthFromSearch } from "../../services/reportPeriod";
 import { parseAssistantHandoff } from "../../services/assistantHandoff";
@@ -99,6 +100,7 @@ export function FinancePrototypePage() {
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [queueSnapshot, setQueueSnapshot] = useState(() => emptyQuickAddQueueSnapshot());
+  const [queueRows, setQueueRows] = useState<{ ownerId: string; rows: OfflineOutboxRow[] }>({ ownerId: "", rows: [] });
   const queueLifecycleRef = useRef<QuickAddQueueLifecycle | null>(null);
 
   useEffect(() => {
@@ -340,6 +342,51 @@ export function FinancePrototypePage() {
     };
   }, [auth.phase, auth.user?.id]);
 
+  useEffect(() => {
+    const ownerId = auth.phase === "authenticated" ? auth.user?.id ?? "" : "";
+    const sessionInstanceID = readSession()?.sessionInstanceID;
+    let cancelled = false;
+    setQueueRows({ ownerId: "", rows: [] });
+    if (!ownerId || queueSnapshot.ownerId !== ownerId) return () => { cancelled = true; };
+    void (async () => {
+      let outbox: Awaited<ReturnType<typeof openOfflineOutbox>> | null = null;
+      try {
+        outbox = await openOfflineOutbox({ ownerId });
+        const rows = await outbox.list();
+        const current = readSession();
+        if (!cancelled && current?.user.id === ownerId && current.sessionInstanceID === sessionInstanceID) {
+          setQueueRows({ ownerId, rows });
+        }
+      } catch {
+        // The queue card's aggregate snapshot reports storage errors.
+      } finally {
+        await outbox?.close().catch(() => undefined);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [auth.phase, auth.user?.id, queueSnapshot]);
+
+  const discardTerminalMutation = async (rowId: string): Promise<void> => {
+    const ownerId = auth.phase === "authenticated" ? auth.user?.id ?? "" : "";
+    const sessionInstanceID = readSession()?.sessionInstanceID;
+    if (!ownerId || !window.confirm("Bỏ yêu cầu này khỏi hàng đợi? Giao dịch trên máy chủ sẽ không thay đổi.")) return;
+    const current = readSession();
+    if (current?.user.id !== ownerId || current.sessionInstanceID !== sessionInstanceID) return;
+    let outbox: Awaited<ReturnType<typeof openOfflineOutbox>> | null = null;
+    try {
+      outbox = await openOfflineOutbox({ ownerId });
+      const latest = readSession();
+      if (latest?.user.id !== ownerId || latest.sessionInstanceID !== sessionInstanceID) return;
+      await outbox.cancelTerminal(rowId);
+      if (readSession()?.sessionInstanceID === sessionInstanceID) void queueLifecycleRef.current?.refresh();
+    } catch {
+      // A stale or already handled row remains untouched; refresh its status.
+      if (readSession()?.sessionInstanceID === sessionInstanceID) void queueLifecycleRef.current?.refresh();
+    } finally {
+      await outbox?.close().catch(() => undefined);
+    }
+  };
+
   if (isLoggingOut || auth.phase === "checking") {
     return <AuthLoadingScreen />;
   }
@@ -358,6 +405,7 @@ export function FinancePrototypePage() {
   }
 
   const userName = auth.user?.name || "Người dùng";
+  const ownerQueueRows = queueRows.ownerId === auth.user?.id ? queueRows.rows : [];
 
   return (
     <AccountTimezoneProvider value={resolveClientTimezone(auth.user?.timezone || DEFAULT_ACCOUNT_TIMEZONE)}>
@@ -374,11 +422,11 @@ export function FinancePrototypePage() {
         immersive={tab === "assistant"}
         showHeader={tab !== "assistant" && location.pathname !== "/jars" && !location.pathname.startsWith("/months/") && !location.pathname.startsWith("/account/groups") && !location.pathname.startsWith("/account/wallets")}
       >
-        {tab === "assistant" ? null : <QuickAddQueueStatus snapshot={queueSnapshot} onRetry={() => { void queueLifecycleRef.current?.retryNow(); }} />}
+        {tab === "assistant" ? null : <QuickAddQueueStatus snapshot={queueSnapshot} rows={ownerQueueRows} onRetry={() => { void queueLifecycleRef.current?.retryNow(); }} onReloadServer={() => { void navigate({ to: "/transactions" }); setTransactionRefresh(value => value + 1); }} onDiscard={rowId => { void discardTerminalMutation(rowId); }} />}
         {location.pathname === "/" ? <OverviewPanel masked={masked} refreshKey={transactionRefresh} /> : null}
         {location.pathname === "/jars" ? <JarManagementPanel masked={masked} refreshKey={transactionRefresh} /> : null}
         {/\/months\/[^/]+$/.test(location.pathname) ? <MonthDetailPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} month={decodeURIComponent(location.pathname.split("/").at(-1) ?? "")} masked={masked} refreshKey={transactionRefresh} /> : null}
-        {tab === "transactions" ? <TransactionsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh((value) => value + 1)} onQueueChanged={() => { void queueLifecycleRef.current?.refresh(); }} /> : null}
+        {tab === "transactions" ? <TransactionsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} queueRows={ownerQueueRows} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh((value) => value + 1)} onQueueChanged={() => { void queueLifecycleRef.current?.refresh(); }} /> : null}
         {tab === "budgets" ? <BudgetsPanel masked={masked} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value=>value+1)} /> : null}
         {tab === "assistant" ? (
           <>

@@ -69,6 +69,11 @@ adjustment and dependent offline-created-row mutations require later slices.
 
 ## Follow-up design: cold offline ledger and recovery
 
+Status 2026-12-10: the exact-version projection, owner-bound queue rows and
+terminal discard described below are implemented locally. Real Chromium root
+acceptance passes 1/1; projection 15/15, queue card 5/5 and outbox 80/80 pass.
+No deployment or broad mobile parity claim follows from this proof.
+
 The next UI slice opens an ordinary transaction from the last authenticated
 ledger after a full document reload without network. Add a `transactions`
 resource to the existing owner-and-origin-scoped IndexedDB read cache; no DB
@@ -88,6 +93,26 @@ delete does not masquerade as a live server row. Conflict and rejected intents
 stay visible as individual queue items with the server error and a clear
 reload/retry or discard action. A new edit is never silently rebased; the user
 must fetch the latest server row and create a new intent with its version.
+The pure projection reads the base server row and frozen outbox body in sequence.
+It overlays an update/delete only when `base.version === expected_version`;
+it skips a stale intent when the base is already newer, and skips conflict,
+rejected and cancelled intents. A waiting update retains the server version and
+is marked pending; a waiting delete is removed from the list but remains named
+in the queue card. An applied intent may be overlaid only while the base still
+has the pre-write version. No projected row is represented as server-confirmed.
+The transaction list and totals label their provisional state when an overlay
+affects them; reporting APIs and persisted server data are not changed.
+
+The root owns one owner-bound read of durable outbox rows after each queue
+snapshot update and passes those rows to the list and queue card. A session
+instance check and component cleanup prevent a late read from painting another
+owner's data. Each mutation queue row shows action, target summary and state.
+Conflict/rejection offers **Tải sổ mới** to fetch a server copy, and **Bỏ yêu
+cầu** after confirmation. The latter marks only a terminal conflict/rejection
+as `cancelled` in the owner-bound outbox; it never removes a waiting or applied
+financial write, never calls the API, and then refreshes queue counts. A new
+intent is a separate explicit edit from the freshly loaded server row, with a
+new UUID and current version. No automatic rebase or silent replay occurs.
 Projection and queue controls reuse the existing transaction list, queue card,
 shared buttons, typography and status bases from the Transactions screen spec.
 No new public API, backend schema, or release configuration is required.

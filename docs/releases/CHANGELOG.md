@@ -10,6 +10,21 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: web offline mutation ledger visibility — 2026-12-10
+
+- The browser now shows individual pending and failed ordinary transaction
+  edits/deletes after the editor closes. A version-matched pending edit appears
+  in the last-known ledger with a waiting label; a pending delete disappears
+  from that list but remains visible in the queue. The list totals are marked
+  provisional. A stale or failed intent cannot overwrite a newer server row.
+- A terminal conflict/rejection offers an explicit server reload and a
+  confirmed discard, which retains a cancelled owner-bound audit record and
+  sends no request. No backend API, schema, migration or deployment changed.
+- Local verification: projection 15/15, queue card 5/5, real IndexedDB
+  outbox 80/80, root Chromium 1/1, Quick Add form 1/1 and search owner switch
+  4/4. Design gates, TypeScript and production build pass. This entry is not
+  a production release.
+
 ## 0.0.12: Reports month navigation — 2026-12-09
 
 - Added native-parity month navigation to web Reports. `ReportPeriodPicker`

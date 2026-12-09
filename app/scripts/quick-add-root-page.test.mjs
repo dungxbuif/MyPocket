@@ -97,6 +97,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "@tanstack/react-router";
 import { openQuickAddReadCache } from "/src/services/quickAddReadCache.ts";
+import { openOfflineOutbox } from "/src/services/offlineOutbox.ts";
 
 const SESSION_KEY = "mypocket.auth.session.v1";
 const OUTBOX_DB = "mypocket.offline.outbox";
@@ -346,9 +347,38 @@ window.__h = {
         included_in_reports: true, transfer_id: null,
         created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
         version: 4,
+      }, {
+        id: "tx-cached-conflict", owner_id: "owner-a", wallet_id: "wallet-a",
+        category_id: "category-a", type: "expense", amount: 11000,
+        occurred_at: new Date().toISOString(), note: "Bản server xung đột",
+        included_in_reports: true, transfer_id: null,
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+        version: 4,
+      }, {
+        id: "tx-cached-pending", owner_id: "owner-a", wallet_id: "wallet-a",
+        category_id: "category-a", type: "expense", amount: 12000,
+        occurred_at: new Date().toISOString(), note: "Bản gốc chờ",
+        included_in_reports: true, transfer_id: null,
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+        version: 4,
       }]);
     } finally { await cache.close(); }
     return true;
+  },
+  async seedQueueMutations() {
+    const outbox = await openOfflineOutbox({ ownerId: "owner-a" });
+    const body = (note, amount) => ({
+      wallet_id: "wallet-a", category_id: "category-a", jar_id: null,
+      type: "expense", amount, occurred_at: new Date().toISOString(),
+      included_in_reports: true, note, expected_version: 4,
+    });
+    try {
+      const conflict = await outbox.enqueue({ operation: "transaction.update", idempotencyKey: crypto.randomUUID(), targetId: "tx-cached-conflict", body: body("Sửa bị xung đột", 13000) });
+      const claim = await outbox.claimNext();
+      await outbox.settle({ rowId: conflict.rowId, leaseId: claim.leaseId, outcome: { type: "conflict", errorCode: "VERSION_CONFLICT" } });
+      const pending = await outbox.enqueue({ operation: "transaction.update", idempotencyKey: crypto.randomUUID(), targetId: "tx-cached-pending", body: body("Sửa đang chờ", 29000) });
+      return { conflict: conflict.idempotencyKey, pending: pending.idempotencyKey };
+    } finally { await outbox.close(); }
   },
   async makeRetryReady(key) {
     const db = await openDb(OUTBOX_DB);
@@ -437,6 +467,7 @@ test("root page quick add offline lifecycle: stored bootstrap, queue card, wake 
     // Phase 1 — valid stored-auth bootstrap (document 1, online).
     // ------------------------------------------------------------------
     await waitFor(() => hasText("Tổng số dư"), "the authenticated shell");
+    await waitFor(() => hasText("Tiền mặt A"), "the stored owner's server data");
     const bootText = await text();
     assert.ok(!bootText.includes("Đăng nhập bằng email"), "a stored session must skip the login gate");
     assert.ok(bootText.includes("Tiền mặt A"), "the stored owner's server data paints");
@@ -699,9 +730,14 @@ test("root page quick add offline lifecycle: stored bootstrap, queue card, wake 
     await waitFor(async () => (await evaluate("typeof window.__h")) === "object", "the online transactions document");
     await waitFor(async () => (await evaluate("window.__h.cacheRecord('owner-a','transactions')"))?.data?.length === 0, "authenticated ledger GET to seed the transaction cache");
     await evaluate("window.__h.seedLedgerCache()");
+    const seededMutations = await evaluate("window.__h.seedQueueMutations()");
     await call("Page.navigate", { url: `http://127.0.0.1:${port}/transactions?net=offline` });
     await waitFor(async () => (await evaluate("typeof window.__h")) === "object", "the offline transactions document");
     await waitFor(() => hasText("Sửa từ sổ lưu ngoại tuyến"), "the cached transaction after offline document reload", 30_000);
+    await waitFor(() => hasText("Sửa đang chờ"), "the pending update projected over the cached ledger", 30_000);
+    assert.ok(!(await hasText("Bản gốc chờ")), "the old server row is not presented as the current pending draft");
+    await waitFor(() => hasText("Bỏ yêu cầu"), "the terminal conflict action after the editor has closed", 30_000);
+    assert.ok(await hasText("Tải sổ mới"), "the conflict offers an explicit server refresh");
     assert.ok(await hasText("dữ liệu lưu gần nhất"), "the ledger labels its cached snapshot as last-known");
     await evaluate("window.__h.clickAria('Tùy chọn giao dịch')");
     assert.equal(await evaluate(`Array.from(document.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Xóa nhiều giao dịch')?.disabled`), true, "bulk delete stays unavailable for a last-known ledger");
@@ -709,11 +745,15 @@ test("root page quick add offline lifecycle: stored bootstrap, queue card, wake 
     await evaluate("window.__h.clickContaining('Sửa từ sổ lưu ngoại tuyến')");
     await waitFor(() => hasText("Sửa giao dịch"), "the cached row to open the real editor");
     await evaluate("window.__h.clickText('Hủy')");
+    await evaluate("window.confirm = () => true");
+    await evaluate("window.__h.clickText('Bỏ yêu cầu')");
+    await waitFor(async () => (await evaluate(`window.__h.rowState(${JSON.stringify(seededMutations.conflict)})`)) === "cancelled", "the conflicting mutation to be cancelled without an API write");
+    await waitFor(async () => !(await hasText("Sửa bị xung đột")), "the discarded conflict to disappear from the active queue card");
     await evaluate("window.__h.clickText('Tài khoản')");
     await waitFor(() => hasText("Đăng xuất"), "the account panel after cached-ledger use");
     await evaluate("window.__h.clickText('Đăng xuất')");
     await waitFor(() => hasText("Đăng nhập bằng email và mật khẩu"), "logout after cached-ledger use");
-    assert.equal(await evaluate("window.__h.cacheRecord('owner-a','transactions')"), undefined, "logout removes the cached transaction ledger");
+    await waitFor(async () => (await evaluate("window.__h.cacheRecord('owner-a','transactions')")) === undefined, "logout to remove the cached transaction ledger");
     await evaluate("window.__h.setMode('online')");
     await evaluate("window.__h.setInput('Email', 'owner-b@example.test')");
     await evaluate("window.__h.setInput('Mật khẩu', 'khong-phai-mat-khau-that')");

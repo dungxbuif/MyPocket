@@ -134,6 +134,22 @@ const suite = String.raw`async () => {
   const deleteRow = await m.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: "tx-target-2", body: { expected_version: 1 } });
   check("delete keeps the target outside the wire body", deleteRow.targetId === "tx-target-2" && JSON.stringify(deleteRow.body) === '{"expected_version":1}', JSON.stringify(deleteRow.body));
   check("delete body with extra fields rejected", (await codes(() => m.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: "tx-x", body: { expected_version: 1, auto_link_travel: false } }))) === "invalid_payload");
+  check("terminal mutation discard API exists", typeof m.cancelTerminal === "function");
+  if (typeof m.cancelTerminal === "function") {
+    check("waiting mutation cannot be discarded", (await codes(() => m.cancelTerminal(updateRow.rowId))) === "invalid_state");
+    check("another owner cannot discard the mutation", (await codes(() => a.cancelTerminal(updateRow.rowId))) === "invalid_state");
+    const updateClaim = await m.claimNext();
+    await m.settle({ rowId: updateRow.rowId, leaseId: updateClaim.leaseId, outcome: { type: "conflict", errorCode: "VERSION_CONFLICT" } });
+    const cancelledUpdate = await m.cancelTerminal(updateRow.rowId);
+    check("conflicted update becomes cancelled without losing its frozen identity", cancelledUpdate.state === "cancelled" && cancelledUpdate.idempotencyKey === updateRow.idempotencyKey && cancelledUpdate.body.expected_version === 3);
+    check("cancelled update keeps its diagnostic code", cancelledUpdate.lastErrorCode === "VERSION_CONFLICT");
+    check("cancelled mutation cannot be discarded twice", (await codes(() => m.cancelTerminal(updateRow.rowId))) === "invalid_state");
+    const deleteClaim = await m.claimNext();
+    await m.settle({ rowId: deleteRow.rowId, leaseId: deleteClaim.leaseId, outcome: { type: "rejected", errorCode: "VALIDATION_ERROR" } });
+    const cancelledDelete = await m.cancelTerminal(deleteRow.rowId);
+    check("rejected delete becomes cancelled", cancelledDelete.state === "cancelled" && cancelledDelete.lastErrorCode === "VALIDATION_ERROR");
+    check("discard never removes the audit rows", (await m.list()).length === 2);
+  }
   await m.close();
   check("create intents keep a null target", rowA.targetId === null, rowA.targetId);
 

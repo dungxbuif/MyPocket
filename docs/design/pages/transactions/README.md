@@ -216,9 +216,21 @@ durable runtime as creates, not the legacy unkeyed `PATCH`/`DELETE`.
   Logout removes the snapshot; another owner cannot see it. Composition reuses
   `ScreenHeader`, `WalletScopeSelector`, `LedgerPeriodSelector`,
   `TransactionItem`, `StatusMessage`, `SurfaceCard`, `Text` and `BaseButton`.
-- Known gaps: page-level mutation rows after the sheet closes, server-copy /
-  new-intent conflict recovery, deleting offline-created rows, and proof that
-  the PWA document itself loads with the entire network disabled.
+- The root now reads owner-bound outbox rows after each queue snapshot update.
+  Waiting ordinary edit/delete intents project over a cached or fresh ledger
+  only at the exact expected base version. Pending edits show their frozen
+  fields and a waiting label; pending deletes leave the list but remain named
+  in the queue card. Affected list totals are explicitly provisional.
+  Conflict, rejected and cancelled intents never project. A newer server row
+  always wins over a stale intent.
+- The queue card lists each waiting or terminal ordinary mutation after the
+  sheet closes. A conflict/rejection offers a server ledger reload or an
+  explicitly confirmed discard. Discard marks only that terminal owner-bound
+  intent `cancelled` and retains its audit row. It sends no HTTP request and
+  never rebases automatically; a later edit uses the fresh row/version and a
+  new key.
+- Known gaps: deleting offline-created rows, dependent intent chains, and
+  proof that the PWA document itself loads with the entire network disabled.
 - Proof: `offline-receipts` 18/18, `offline-sender` 21/21, `sync-capabilities`
   24/24, real-Chromium outbox 72/72, runtime 72/72, and
   `scripts/quick-add-offline-form.test.mjs` (verified edit/delete, missing
@@ -228,7 +240,10 @@ durable runtime as creates, not the legacy unkeyed `PATCH`/`DELETE`.
   version readback, safe replay, 409 conflict, and owner B isolation. Real
   Chromium read cache passes 121/121; root-page acceptance 1/1 proves an
   authenticated cache seed, API-offline document reload, cached row editor,
-  timestamp, bulk-delete guard, logout purge and owner B isolation.
+  timestamp, bulk-delete guard, logout purge and owner B isolation. The
+  continuation root acceptance 1/1 additionally proves pending update paint,
+  terminal status after editor close and confirmed discard. Pure projection
+  15/15, queue UI 5/5 and real IndexedDB outbox 80/80 also pass.
 
 ## Web create idempotency — 2026-12-08
 

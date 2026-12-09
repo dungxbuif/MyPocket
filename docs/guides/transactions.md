@@ -1,5 +1,24 @@
 # Xem giao dịch theo ví và theo tuần
 
+## Sửa hoặc xóa giao dịch khi web mất kết nối
+
+Nếu bạn đã mở sổ giao dịch khi đăng nhập và trình duyệt vẫn giữ phiên hợp lệ,
+trang web có thể hiện bản sổ đã lưu gần nhất cùng thời điểm tải. Mở một giao
+dịch thu/chi thông thường để sửa hoặc xóa. Khi yêu cầu đang chờ gửi, sổ hiển
+thị nội dung sửa tạm thời hoặc ẩn dòng chờ xóa; nhãn **Đang chờ đồng bộ** và
+thông báo tạm tính cho biết máy chủ chưa xác nhận. Hàng đợi vẫn hiện yêu cầu
+riêng sau khi bạn đóng màn sửa hoặc tải lại trang.
+
+Nếu máy chủ báo **Xung đột phiên bản** hoặc **Máy chủ từ chối**, dùng **Tải sổ
+mới** để xem giao dịch hiện tại rồi sửa lại nếu cần. **Bỏ yêu cầu** cần xác
+nhận và chỉ loại yêu cầu lỗi khỏi hàng đợi; thao tác này không sửa giao dịch
+trên máy chủ. Trang web không tự ghép thay đổi cũ vào bản mới. Chỉ giao dịch
+thu/chi thông thường có phiên bản hợp lệ dùng luồng này; xóa nhiều giao dịch
+không khả dụng khi bạn đang xem bản sổ lưu gần nhất.
+
+Đây là hành vi của bản web đang kiểm chứng cục bộ, chưa phải thông báo đã
+triển khai trên máy chủ production.
+
 ## Web: xem lại sổ đã tải khi API mất kết nối (bản local)
 
 1. Khi còn mạng, đăng nhập và mở **Giao dịch** ít nhất một lần để tải sổ, ví và
