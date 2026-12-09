@@ -28,6 +28,12 @@ and fences state changes by revision and lease. A bounded retry may run only
 within 15 minutes of the stored absolute instant. No historical reminder
 backfill occurs on rollout.
 
+The send interval is half-open: `[remind_at, remind_at + 15 minutes)`.
+Three total provider attempts per browser target are allowed, including the
+first send. A lease that reached its expiry cannot authorize a new send even
+before another worker reclaims it; inactive browser targets are retired so
+they cannot keep a job retrying without an eligible destination.
+
 Web reminder editing requires a fresh capability and an operational browser
 destination. Native local alerts remain native-only; no per-transaction APNs
 send is added. The push payload contains only a versioned kind and opaque

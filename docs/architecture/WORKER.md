@@ -95,8 +95,10 @@ are materialized per currently active owner subscription with dedupe and
 sent suppression, the current transaction owner and stored instant are
 rechecked before any send, and finish/cancel are fenced by the exact job ID
 and lease, with owner, transaction, revision and instant bound to the claimed
-job. Target retries are bounded to three attempts and the window end,
-and 404/410 revocation is owner-scoped so a transferred browser is never
+job. Target retries are bounded to three attempts and the half-open window end.
+An expired lease cannot authorize a send before reclaim, and inactive
+transferred/revoked targets are retired at finish rather than keeping the job
+in a retry loop. 404/410 revocation is owner-scoped so a transferred browser is never
 revoked by the previous owner; revoking the owner's last browser also disables
 the shared daily-reminder preference. The worker loop, VAPID transport wiring, the
 capability API and the service-worker payload parser come in separate

@@ -60,6 +60,34 @@ API capability or UI change is included.
 | `cd backend && go vet ./...`, `gofmt` on touched files, `git diff --check` | PASS. |
 | Remaining | Worker sender transport wiring (per-reminder TTL, opaque Topic), capability API, web editor control, service-worker payload parser, real-device OS delivery and deployed-host UAT. |
 
+### Repository send-gate regression — local, 2026-12-10
+
+DeepSeek read-only review of the next sender slice exposed three repository
+boundary defects. On a disposable PostgreSQL 16 fixture at schema 64,
+`TEST_DATABASE_URL=... go test ./internal/infrastructure/repository -run
+'TestTransactionReminderDelivery(RefusesExpiredLeaseAndWindowBoundary|TransferredTargetDoesNotHotRetry)'
+-count=1` was RED: a lease-expired recheck still returned sendable and a
+transferred target kept its job retrying. The fix rejects the exact lease and
+15-minute window end, expires jobs at that boundary, and retires inactive
+pending targets inside lease-fenced finish. The same focused command is GREEN.
+The prior retry-budget test had assumed an inclusive end; it now uses three
+attempts inside the window, with a new test proving a retry capped at the end
+cannot be claimed. `... go test ./internal/infrastructure/repository -run
+'^TestTransactionReminder' -count=1` passes on the same fixture. No API,
+schema or public behavior changed; worker runtime remains unwired.
+
+### Transaction reminder sender draft — blocked for design review
+
+OpenCode FPT GLM-5.3 drafted additive Web Push options and an unwired sender.
+On a disposable schema-64 fixture, `... go test ./cmd/worker -run
+'TestTransactionReminder' -count=1 -v` passed 12/12, push tests passed 6/6,
+`go test -p 1 ./... -count=1` passed all backend packages and `go vet ./...`
+was clean. These checks do not cover a versioned payload, target
+`available_at`, or a recheck after endpoint validation. Six fix/test cycles
+were spent on this work item, so Rule 10 requires design review before more
+sender code changes. The sender files are uncommitted and not activated in
+`cmd/worker/main.go`; see the [attempt log](tickets/WEB-TRANSACTION-REMINDER-20261210-DETAIL_DESIGN.md).
+
 ## Web ordinary transaction details — local, 2026-12-10
 
 Per-transaction browser reminder audit: **DESIGN ONLY at audit time**. Native scheduler, Go

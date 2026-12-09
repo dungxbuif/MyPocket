@@ -10,6 +10,17 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: transaction reminder repository send-gate correction — 2026-12-10
+
+- An expired lease can no longer authorize a pre-send recheck, and the
+  15-minute delivery window closes exactly at its end. A retry capped at that
+  instant cannot be claimed or sent.
+- Pending targets whose browser subscription was revoked or transferred are
+  retired during the lease-fenced finish. They no longer keep an invisible
+  job in a hot retry loop. PostgreSQL RED/GREEN regression tests cover both
+  defects. The transaction sender is still unwired; no notification behavior
+  or public API changed in this correction.
+
 ## Unreleased: per-transaction reminder worker repository — 2026-12-10
 
 - New `TransactionReminderDeliveryRepository`

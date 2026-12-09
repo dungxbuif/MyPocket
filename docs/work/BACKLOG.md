@@ -35,6 +35,11 @@ current transaction owner/instant before send and fences finish/cancel by
 exact job ID and lease (real-PostgreSQL RED/GREEN in the matrix). The
 worker sender transport wiring, capability/client slice,
 service-worker payload and device acceptance remain implementation slices.
+DeepSeek review led to a separate repository RED/GREEN correction for expired
+leases, the half-open send window and inactive targets. The OpenCode GLM
+sender/transport draft is unwired and uncommitted pending Rule 10 design
+review after six fix/test cycles and three uncovered send gates; details and
+the concrete review decision are in the [design record](tickets/WEB-TRANSACTION-REMINDER-20261210-DETAIL_DESIGN.md).
 This work is
 independent of the blocked real-API detail repeat-edit gate, except the final
 browser editor acceptance must resolve that gate first.

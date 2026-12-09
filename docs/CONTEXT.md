@@ -52,6 +52,13 @@ first then 10/10 after two review-driven RED/GREEN cases, the combined reminder 
 schema 64. The worker sender transport wiring (per-reminder TTL, opaque
 Topic), the capability/client slice and the blocked PWA service-worker work
 remain next; nothing sends yet.
+DeepSeek review led to PostgreSQL RED/GREEN corrections: expired leases fail
+recheck, the 15-minute window is half-open, and inactive targets no longer
+keep a job retrying. An OpenCode GLM sender/transport draft exists locally but
+is unwired and uncommitted. Its suites pass, yet independent review found a
+missing payload version, missing target availability guard and no final
+recheck after endpoint validation. GLM reported six fix/test cycles for that
+work item, above `AGENTS.md` Rule 10; sender changes await design review.
 The blocked PWA bootstrap work still owns `app/public/sw.js`, so those edits
 must wait for its design review.
 

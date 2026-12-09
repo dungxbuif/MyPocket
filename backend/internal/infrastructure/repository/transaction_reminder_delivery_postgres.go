@@ -104,7 +104,7 @@ func (r *TransactionReminderDeliveryPostgresRepository) ExpireLateTransactionRem
 			SET state = 'expired', lease_until = NULL, last_error = 'late', updated_at = ?
 			WHERE id IN (
 				SELECT id FROM transaction_reminder_jobs
-				WHERE remind_at < ?
+			WHERE remind_at <= ?
 				  AND (lease_until IS NULL OR lease_until <= ?)
 				  AND (state IN ('pending', 'retry')
 				       OR (state = 'processing' AND lease_until IS NOT NULL AND lease_until <= ?))
@@ -159,7 +159,7 @@ func (r *TransactionReminderDeliveryPostgresRepository) ClaimDueTransactionRemin
 			)
 			  AND available_at <= ?
 			  AND remind_at <= ?
-			  AND remind_at >= ?
+			  AND remind_at > ?
 			ORDER BY available_at ASC, id ASC
 			LIMIT ?
 			FOR UPDATE SKIP LOCKED`, now, now, now, now, cutoff, limit).Scan(&jobs).Error; err != nil {
@@ -278,10 +278,11 @@ func (r *TransactionReminderDeliveryPostgresRepository) RecheckTransactionRemind
 	if now.Before(row.TxRemindAt.Time.UTC()) {
 		return domain.TransactionReminderRecheck{Sendable: false, Reason: "not_due"}, nil
 	}
-	if now.After(windowEnd) {
+	if !now.Before(windowEnd) {
 		return domain.TransactionReminderRecheck{Sendable: false, Reason: "late"}, nil
 	}
-	if row.JobState.String != entity.TransactionReminderJobProcessing || !row.JobLeaseUntil.Valid || !row.JobLeaseUntil.Time.Equal(job.LeaseUntil.UTC()) {
+	if row.JobState.String != entity.TransactionReminderJobProcessing || !row.JobLeaseUntil.Valid ||
+		!row.JobLeaseUntil.Time.Equal(job.LeaseUntil.UTC()) || !row.JobLeaseUntil.Time.After(now) {
 		return domain.TransactionReminderRecheck{Sendable: false, Reason: "lease_lost"}, nil
 	}
 	return domain.TransactionReminderRecheck{Sendable: true}, nil
@@ -436,6 +437,20 @@ func (r *TransactionReminderDeliveryPostgresRepository) FinishTransactionReminde
 			if err := applyTransactionReminderSubscriptionOutcome(tx, job.OwnerID, outcome, now); err != nil {
 				return err
 			}
+		}
+
+		// A browser can be revoked or transferred between materialization and
+		// finish. Retire its old target so it cannot keep the job in a hot retry
+		// loop while remaining invisible to the owner-scoped materializer.
+		if err := tx.Exec(`
+			UPDATE transaction_reminder_targets t
+			SET state = 'cancelled', last_error = 'subscription_inactive', updated_at = ?
+			WHERE t.job_id = ? AND t.state IN ('pending', 'retry')
+			  AND NOT EXISTS (
+				SELECT 1 FROM web_push_subscriptions s
+				WHERE s.id = t.subscription_id AND s.owner_id = ? AND s.revoked_at IS NULL
+			  )`, now, job.ID, job.OwnerID).Error; err != nil {
+			return err
 		}
 
 		var targets []entity.TransactionReminderTarget

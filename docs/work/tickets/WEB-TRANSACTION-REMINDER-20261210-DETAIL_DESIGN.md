@@ -299,3 +299,107 @@ constants) and
   the web editor and the service-worker parser remain separate slices; a
   provider-accepted push before cancellation still cannot be retracted
   (ADR-033 limit documented there).
+
+## Sender and transport slice — implementation plan
+
+The queue repository now exists, but `cmd/worker/main.go` must not activate
+transaction sends while `app/public/sw.js` still interprets every push as the
+daily reminder. The sender and Web Push option path can be implemented and
+tested independently; activation waits for the versioned service-worker parser
+and capability gate. Otherwise a native-set transaction reminder could produce
+the wrong daily notification on an already registered browser.
+
+Implement `runTransactionReminderPass` in `backend/cmd/worker/transaction_reminder.go`
+against `TransactionReminderDeliveryRepository`, a clock and a transport that
+supports per-send TTL/Topic. Expire late rows first. Claim one job immediately
+before processing it, up to four jobs per pass, rather than leasing a batch
+before sequential provider calls. Each job processes at most four targets under
+the two-minute lease and 20-second request timeout. Read the clock at each
+recheck and send; a fixed pass-start timestamp must not authorize a send after
+the 15-minute window. Recheck the current transaction before each target,
+then load its active owner-scoped subscription and validate the endpoint before
+the transport call. A missing/changed transaction cancels the claimed job;
+transient database or endpoint failures do not send. Persist provider outcomes
+with the lease fence. A provider acceptance before a concurrent edit cannot be
+retracted; the final pre-send recheck limits this race.
+
+Extend the concrete VAPID transport with a per-send options method while
+keeping the existing `Send` method and daily behavior unchanged. Require a
+1..900 second TTL for transaction sends, bounded by the remaining reminder
+window, and a Web Push Topic made from a SHA-256 digest of the random job ID
+(URL-safe, at most 32 characters). The versioned payload carries only
+`kind=transaction_reminder` and the same opaque digest as `tag`; the service
+worker will supply fixed copy and `/transactions`. No transaction ID, owner,
+financial content, endpoint or push key enters Topic, payload or logs. A
+provider 2xx marks the target sent; 404/410 revokes it; 3xx and permanent 4xx
+fail; 408/425/429/5xx and transport failures retry at most three times within
+the window. Reuse the daily endpoint allowlist and pinned public-address
+transport. Test all of these with a fake queue/transport, then a disposable
+PostgreSQL worker integration. `main.go` runtime activation and public docs
+remain for the service-worker/capability slice.
+
+DeepSeek read-only review found two repository boundaries for a follow-up
+regression before runtime activation. `RecheckTransactionReminder` currently
+compares the lease value but not whether the lease has expired; a worker must
+not begin a provider send after expiry even if no other worker has reclaimed
+it. It also returns pending/retry targets only while their subscription is
+currently active, but `FinishTransactionReminderDelivery` counts inactive
+targets as remaining; transferred/revoked subscriptions can keep a job in a
+hot retry loop. Add a new focused defect regression for both boundaries and
+repair the repository if they reproduce. Treat the delivery interval as
+half-open, `[remind_at, remind_at+15m)`, so a boundary claim cannot send with
+zero TTL. Target `available_at` must be checked by the sender; repository
+materialization alone does not filter it. The existing constant means three
+total provider attempts per target, including the first send.
+
+The repository regressions reproduced on a disposable PostgreSQL 16 fixture
+at schema 64: a recheck at the exact lease expiry returned `Sendable=true`,
+and a transferred subscription left a target invisible to materialization yet
+kept its job in `retry` after an empty finish. Root cause: recheck matched
+lease equality without checking the current time; finish counted all pending
+targets even when they no longer had an active subscription for the job owner.
+The existing retry-budget test also assumed an inclusive window end. The
+repair makes claim/expiry/recheck use the half-open 15-minute window, rejects
+an expired lease before send, and retires inactive pending/retry targets during
+the lease-fenced finish. The retry-budget test now exercises three attempts
+inside the window; a separate test proves a retry capped at the window end
+cannot be claimed. Focused repository tests pass after these changes. This is
+a separate regression correction to the completed repository slice, prompted
+by sender integration review; worker runtime remains unwired.
+
+Independent sender review gate: the initial worker draft must carry an explicit
+payload version, skip targets whose `available_at` is in the future, and
+recheck the transaction/lease after endpoint validation immediately before
+the provider call. A DNS lookup can consume time or race a reschedule after
+the earlier recheck; TTL alone only closes the time window, not the owner or
+revision race. Add RED tests for these exact cases before accepting the
+sender. The worker should also stop retrying once the next retry is at or
+beyond the window end, and should avoid reporting a send as durable when the
+lease-fenced finish fails.
+
+### Sender draft checkpoint — design review required
+
+OpenCode FPT GLM-5.3 produced a sender/transport draft in
+`backend/cmd/worker/transaction_reminder*.go` and
+`backend/internal/infrastructure/push/webpush*.go`. It remains **unwired** and
+uncommitted. Its 12/12 focused worker tests, 6/6 push tests and full backend
+suite pass on schema 64, but the tests do not cover the independent review
+findings above: the payload lacks an explicit version, a target with future
+`available_at` is sent early, and the final transaction/lease recheck occurs
+before endpoint validation rather than immediately before `SendWithOptions`.
+The latter allows a reschedule or lease expiry during DNS validation. Retry
+classification also leaves a target retryable at the exact closed window end,
+and result counters can count a send whose fenced finish failed.
+
+Attempt log for this sender work item: three RED→GREEN suites (push transport,
+worker fake, PostgreSQL integration), six fix/test cycles in total as reported
+by GLM: transport implementation plus a P-256 test-harness correction; worker
+implementation plus a dropped-reason correction; integration plus wrong
+import and unused-variable test-harness corrections. This exceeds
+`AGENTS.md` Rule 10's five-cycle limit for one work item. Stop code changes to
+the sender pending a human/design review of the concrete draft and these
+findings. Recommended review decision: retain the additive transport method
+and just-in-time one-job claims, require the three missing send gates and
+version field in RED tests, then resume in a fresh approved correction pass.
+The backend repository regression correction below is a separate defect
+triggered by DeepSeek read-only review and has its own proof.

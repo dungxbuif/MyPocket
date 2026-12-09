@@ -266,6 +266,60 @@ func TestTransactionReminderDeliveryClaimOnlyInsideLatenessWindow(t *testing.T) 
 	}
 }
 
+func TestTransactionReminderDeliveryRefusesExpiredLeaseAndWindowBoundary(t *testing.T) {
+	f := openTransactionReminderDeliveryFixture(t)
+	_, jobID := f.dueTransaction(f.a, trrDue)
+	claimed := f.claim(trrNow, 1, time.Minute)
+	if len(claimed) != 1 || claimed[0].ID != jobID {
+		t.Fatalf("claim=%+v", claimed)
+	}
+	job := claimed[0]
+	check, err := f.repo.RecheckTransactionReminder(context.Background(), job, trrNow.Add(time.Minute))
+	if err != nil || check.Sendable || check.Reason != "lease_lost" {
+		t.Fatalf("expired lease without reclaim must not send: %+v err=%v", check, err)
+	}
+	boundary := trrDue.Add(domain.TransactionReminderDeliveryLateness)
+	check, err = f.repo.RecheckTransactionReminder(context.Background(), job, boundary)
+	if err != nil || check.Sendable || check.Reason != "late" {
+		t.Fatalf("window end must not allow a zero-TTL send: %+v err=%v", check, err)
+	}
+	_, boundaryJob := f.dueTransaction(f.a, boundary.Add(-domain.TransactionReminderDeliveryLateness))
+	jobs := f.claim(boundary, 10, time.Minute)
+	for _, candidate := range jobs {
+		if candidate.ID == boundaryJob {
+			t.Fatalf("window-end job must not be claimed: %+v", candidate)
+		}
+	}
+}
+
+func TestTransactionReminderDeliveryTransferredTargetDoesNotHotRetry(t *testing.T) {
+	f := openTransactionReminderDeliveryFixture(t)
+	ctx := context.Background()
+	endpoint := "https://fcm.googleapis.com/fcm/send/" + f.a + "-hot-loop"
+	subscription := f.subscribe(f.a, endpoint, trrNow)
+	_, jobID := f.dueTransaction(f.a, trrDue)
+	claimed := f.claim(trrNow, 1, 2*time.Minute)
+	if len(claimed) != 1 || claimed[0].ID != jobID {
+		t.Fatalf("claim=%+v", claimed)
+	}
+	if targets, err := f.repo.MaterializeTransactionReminderTargets(ctx, claimed[0], trrNow); err != nil || len(targets) != 1 {
+		t.Fatalf("materialize=%+v err=%v", targets, err)
+	}
+	f.subscribe(f.b, endpoint, trrNow.Add(time.Second))
+	if targets, err := f.repo.MaterializeTransactionReminderTargets(ctx, claimed[0], trrNow.Add(time.Second)); err != nil || len(targets) != 0 {
+		t.Fatalf("transferred target must not be sendable: %+v err=%v", targets, err)
+	}
+	if err := f.repo.FinishTransactionReminderDelivery(ctx, claimed[0], nil, trrNow.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if row := f.jobRow(jobID); row.State != entity.TransactionReminderJobFailed {
+		t.Fatalf("only transferred target must not keep retrying: %+v", row)
+	}
+	if rows := f.targetRows(jobID); len(rows) != 1 || rows[0].SubscriptionID != subscription.ID || rows[0].State != entity.TransactionReminderTargetCancelled {
+		t.Fatalf("transferred target must be terminal: %+v", rows)
+	}
+}
+
 func TestTransactionReminderDeliveryConcurrentClaimsAreDisjoint(t *testing.T) {
 	f := openTransactionReminderDeliveryFixture(t)
 	seeded := make([]string, 0, 8)
@@ -768,32 +822,32 @@ func TestTransactionReminderDeliveryRetryBudgetBoundedAvailabilityAndTerminalOut
 		t.Fatalf("materialize=%+v err=%v", targets, err)
 	}
 
-	// A transient failure with an unbounded reason and an availability past
-	// the lateness window is sanitized and capped inside the window.
+	// A transient failure with an unbounded reason stays retryable while the
+	// availability is strictly inside the lateness window.
 	if err := f.repo.FinishTransactionReminderDelivery(ctx, job, []domain.TransactionReminderTargetOutcome{
-		{SubscriptionID: subscription.ID, State: entity.TransactionReminderTargetRetry, Reason: "transient network failure", AvailableAt: trrNow.Add(time.Hour)},
+		{SubscriptionID: subscription.ID, State: entity.TransactionReminderTargetRetry, Reason: "transient network failure", AvailableAt: trrNow.Add(time.Minute)},
 	}, trrNow); err != nil {
 		t.Fatal(err)
 	}
 	rows := f.targetRows(jobID)
 	if len(rows) != 1 || rows[0].State != entity.TransactionReminderTargetRetry || rows[0].Attempts != 1 ||
-		rows[0].LastError != "provider_error" || !rows[0].AvailableAt.UTC().Equal(trrWindowEnd) {
+		rows[0].LastError != "provider_error" || !rows[0].AvailableAt.UTC().Equal(trrNow.Add(time.Minute)) {
 		t.Fatalf("first retry must be sanitized and bounded: %+v", rows[0])
 	}
 	jobRow := f.jobRow(jobID)
 	if jobRow.State != entity.TransactionReminderJobRetry || jobRow.LeaseUntil != nil ||
-		!jobRow.AvailableAt.UTC().Equal(trrWindowEnd) || jobRow.LastError != "provider_error" {
+		!jobRow.AvailableAt.UTC().Equal(trrNow.Add(time.Minute)) || jobRow.LastError != "provider_error" {
 		t.Fatalf("job must retry inside the window: %+v", jobRow)
 	}
 
-	// Second transient failure stays retryable at the window end.
-	reclaimed := f.claim(trrWindowEnd, 10, 2*time.Minute)
+	// Second transient failure stays retryable inside the window.
+	reclaimed := f.claim(trrNow.Add(time.Minute), 10, 2*time.Minute)
 	if len(reclaimed) != 1 || reclaimed[0].ID != jobID || reclaimed[0].Attempts != 2 {
 		t.Fatalf("window-end reclaim=%+v", reclaimed)
 	}
 	if err := f.repo.FinishTransactionReminderDelivery(ctx, reclaimed[0], []domain.TransactionReminderTargetOutcome{
 		{SubscriptionID: subscription.ID, State: entity.TransactionReminderTargetRetry, Reason: "server_busy"},
-	}, trrWindowEnd); err != nil {
+	}, trrNow.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	rows = f.targetRows(jobID)
@@ -803,13 +857,13 @@ func TestTransactionReminderDeliveryRetryBudgetBoundedAvailabilityAndTerminalOut
 
 	// The target attempt budget is terminal: a third retryable failure can
 	// never re-alert the same browser, and the job fails without any send.
-	last := f.claim(trrWindowEnd, 10, 2*time.Minute)
+	last := f.claim(trrNow.Add(2*time.Minute), 10, 2*time.Minute)
 	if len(last) != 1 || last[0].ID != jobID || last[0].Attempts != 3 {
 		t.Fatalf("budget reclaim=%+v", last)
 	}
 	if err := f.repo.FinishTransactionReminderDelivery(ctx, last[0], []domain.TransactionReminderTargetOutcome{
 		{SubscriptionID: subscription.ID, State: entity.TransactionReminderTargetRetry, Reason: "server_busy"},
-	}, trrWindowEnd); err != nil {
+	}, trrNow.Add(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	rows = f.targetRows(jobID)
@@ -820,7 +874,33 @@ func TestTransactionReminderDeliveryRetryBudgetBoundedAvailabilityAndTerminalOut
 	if jobRow.State != entity.TransactionReminderJobFailed || jobRow.SentAt != nil || jobRow.LeaseUntil != nil || jobRow.LastError != "server_busy" {
 		t.Fatalf("exhausted job must fail: %+v", jobRow)
 	}
-	if jobs := f.claim(trrWindowEnd, 10, 2*time.Minute); len(jobs) != 0 {
+	if jobs := f.claim(trrNow.Add(2*time.Minute), 10, 2*time.Minute); len(jobs) != 0 {
 		t.Fatalf("terminal job must never be claimed again=%+v", jobs)
+	}
+}
+
+func TestTransactionReminderDeliveryRetryAtWindowEndCannotBeSent(t *testing.T) {
+	f := openTransactionReminderDeliveryFixture(t)
+	ctx := context.Background()
+	subscription := f.subscribe(f.a, "https://fcm.googleapis.com/fcm/send/"+f.a+"-window-retry", trrNow)
+	_, jobID := f.dueTransaction(f.a, trrDue)
+	claimed := f.claim(trrNow, 1, 2*time.Minute)
+	if len(claimed) != 1 || claimed[0].ID != jobID {
+		t.Fatalf("claim=%+v", claimed)
+	}
+	if _, err := f.repo.MaterializeTransactionReminderTargets(ctx, claimed[0], trrNow); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.repo.FinishTransactionReminderDelivery(ctx, claimed[0], []domain.TransactionReminderTargetOutcome{{
+		SubscriptionID: subscription.ID, State: entity.TransactionReminderTargetRetry,
+		Reason: "provider_transient", AvailableAt: trrNow.Add(time.Hour),
+	}}, trrNow); err != nil {
+		t.Fatal(err)
+	}
+	if row := f.jobRow(jobID); row.State != entity.TransactionReminderJobRetry || !row.AvailableAt.UTC().Equal(trrWindowEnd) {
+		t.Fatalf("retry must be bounded to the window end: %+v", row)
+	}
+	if jobs := f.claim(trrWindowEnd, 1, 2*time.Minute); len(jobs) != 0 {
+		t.Fatalf("window-end retry cannot be sent: %+v", jobs)
 	}
 }
