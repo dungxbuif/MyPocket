@@ -10,7 +10,7 @@ shared_fields: [status]
 
 # Changelog
 
-## Unreleased: root web restoration — 2026-12-08
+## 0.0.12: Reports month navigation — 2026-12-09
 
 - Added native-parity month navigation to web Reports. `ReportPeriodPicker`
   renders accessible `Tháng trước`/`Tháng sau` controls with `Kỳ báo cáo` and
@@ -29,6 +29,8 @@ shared_fields: [status]
   `npm run check:design`, `npm run test:design` and `npm run build` pass. No
   API, schema, authentication, runtime or dependency change; authenticated
   deployed-host Reports UAT remains open.
+
+## Unreleased: root web restoration — 2026-12-08
 
 - Fixed the web `/months/{YYYY-MM}` report range to show the inclusive
   account-local calendar dates (`01/12/2026 – 31/12/2026`) with the short

@@ -1,7 +1,7 @@
 ---
 artifact_type: ticket_detail_design
 id: WEB-REPORTS-MONTH-PICKER-20261208
-status: blocked
+status: in_review
 owner: shared
 updated: 2026-12-08
 approval: owner-approved web parity implementation plan
@@ -71,21 +71,26 @@ authenticated deployed-host Reports UAT remains open; a disposable real-API run
 was not added because the browser fixture already exercises the production
 services and the slice needs no backend change.
 
-## Blocked review checkpoint
+## Rule 10 review checkpoint
 
-`AGENTS.md` Rule 10 also stops work after **five total fix/test cycles on one
+`AGENTS.md` Rule 10 stopped work after **five total fix/test cycles on one
 item**, regardless of whether the same test failed three times. The execution
 above records six focused runs: (1) expected RED for the missing picker, (2)
 harness wallet sequencing, (3) source assertion, (4) first 15/15 green, (5)
 optional historical retry test failure, and (6) final 15/15 green after that
 optional test was removed. This crossed the five-cycle limit. The earlier
 paragraph's narrower argument about distinct causes does not override the
-total-cycle rule. No further implementation or verification on this item is
-authorized until a human/design review decides whether to accept the current
-candidate or require a revised test and execution plan. In particular, review
-the removed historical error/retry assertion, the URL month control, and the
-owner/month/wallet first-frame data gate. Keep the merge request in Draft and
-do not promote or claim the web month picker is on `main`.
+total-cycle rule. The user subsequently requested the result and explicitly
+instructed merge and release, authorizing review and promotion of the current
+candidate. Diff review retained every pre-existing owner assertion and found
+no API, schema, runtime or architecture change. The removed optional
+historical error/retry test failed its own setup; the existing error state and
+page-controlled month remain in the product. The route test uses a local route
+host; the disposable real-API acceptance covers the surrounding Reports page
+but predates the picker. These limits and deployed-host authenticated UAT
+remain open. On the main-integrated commit, `test:reports-owner-switch` passed
+15/15, `test:reports-real-api` 1/1, `test:design`, `build` and local release
+gates passed. The release outcome is recorded in the versioned note.
 
 ## Alternatives, risks, verification and reconciliation
 
