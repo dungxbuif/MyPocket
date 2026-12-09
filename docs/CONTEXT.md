@@ -121,8 +121,11 @@ dispatch only with a matching transaction/category resource, matching transfer
 pair, or the observed delete HTTP 204. Applied replay is accepted; rejected or
 unknown status is not. The card masks amounts and fences owner/session changes.
 Real Chromium 17/17, adjacent Jar 9/9 and Budget 12/12, TypeScript, design and
-build pass. Provider-backed generation, real-API acceptance and authenticated
-deployed-host UAT remain open. See the [design and evidence](work/tickets/WEB-ASSISTANT-GENERIC-CONFIRMATION-20261210-DETAIL_DESIGN.md).
+build pass. A disposable real Go API/browser check now passes 1/1 for the
+persisted `create_transaction` card, one confirm and one ledger row, replay,
+reload and owner isolation. Configured-provider generation, the other six
+real-API actions and authenticated deployed-host UAT remain open. See the
+[design and evidence](work/tickets/WEB-ASSISTANT-GENERIC-CONFIRMATION-20261210-DETAIL_DESIGN.md).
 
 Follow-up category contract correction: the canonical transaction handler
 requires a category even when the earlier advisor create/update tool schema
@@ -131,8 +134,9 @@ explains older missing-category proposals without allowing confirm. Shared
 replacement validation prevents null/empty/non-UUID category patches for
 transaction create/update/recategorize, while Budget category remains
 nullable. Go tool and repository RED/GREEN checks, web Chromium 17/17,
-adjacent Jar/Budget and design/build pass locally. Real-API browser and host
-acceptance are still open.
+adjacent Jar/Budget and design/build pass locally. The first disposable
+real-API/browser check passes for create; sibling actions and host acceptance
+are still open.
 
 ## MyPocket web offline ledger parity — local continuation, 2026-12-10
 

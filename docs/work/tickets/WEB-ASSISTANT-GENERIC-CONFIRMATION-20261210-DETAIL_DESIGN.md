@@ -184,3 +184,21 @@ its amount/owner, applied action and replay without a second write. A reload
 must show the applied card at 375 and 1440 px. A fresh owner-B document must
 not paint A's card or confirm A's action. Capture no credential in test output
 or URLs; always clean up the disposable database and processes.
+
+### First real-API checkpoint — passed locally, 2026-12-10
+
+`cd app && node --test scripts/assistant-generic-real-api.test.mjs` passed
+1/1 using a unique disposable PostgreSQL database, loopback Redis and model
+fixture, real Go migrations/API, Vite root router and Chromium. The real
+advisor loop read the new wallet and category, persisted a pending
+`transaction_confirmation` with a required category and omitted instant,
+and performed no financial write before the browser click. One click sent one
+bound confirm; the first dispatch returned HTTP 201 and API/read-only SQL
+agreed on exactly one owner-A expense row whose instant was defaulted by the
+server. Confirm replay wrote no second row. Reloads at 375 and 1440 px showed
+the applied read-only card without horizontal overflow. A fresh owner-B
+document showed no A data, and cross-owner history/confirm requests returned
+404. The test checked browser URLs, console, API logs and provider traffic for
+synthetic credentials. Only `create_transaction` has this real-API/browser
+checkpoint; the six sibling actions, configured FPT provider and authenticated
+deployed-host UAT remain open.
