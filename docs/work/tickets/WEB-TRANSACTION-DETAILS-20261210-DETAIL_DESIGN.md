@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: WEB-TRANSACTION-DETAILS-20261210
-status: in_review
+status: blocked
 owner: shared
 updated: 2026-12-10
 source: WEB-MOBILE-PARITY-20261208
@@ -128,3 +128,63 @@ current edit/delete behavior. It passes 8/8.
 `npm run test:settings-export` is 16/17 on its storage-write assertion and is
 recorded separately for root-cause work; this detail-field slice does not
 change the export path.
+
+## Disposable real API UI acceptance — next gate
+
+Use a standalone test that starts a uniquely named PostgreSQL database,
+ephemeral Redis, Go migration/API, Vite proxy and disposable Chromium profile.
+Drive the real `/transactions` router and `QuickAddSheet` with two synthetic
+owners. Create a transaction with people/place, edit one detail while
+preserving the other by omission, clear both, and duplicate a row with detail
+values. Confirm each queued mutation becomes `applied` and read the stored
+values back through the real API. A separate native-like seeded row proves a
+`remind_at` survives an ordinary web edit while the editor exposes no reminder
+write. Owner B must not see or mutate owner A's row. Assert a fresh authenticated
+capability read before writes, and verify the database, processes, profile and
+temporary files are cleaned up even on failure. Do not print credentials or
+private transaction fields in test output. The existing fixture Chromium suite
+continues to own absent-capability and held-response owner-switch cases,
+because the current server always advertises `transaction_details_v1`.
+
+This adds test code and a package test command only; no product API, schema,
+runtime, or user-facing behavior changes. Reuse existing `SurfaceCard`,
+`FormField`, `BaseTextInput`, `BaseButton` and `StatusMessage` through the real
+editor. After proof, reconcile this ticket, validation matrix, context and
+backlog. The human/agent web guide and API/architecture docs remain accurate
+unless the test reveals a product defect.
+
+## Rule 10 stop — real API UI acceptance
+
+`cd app && npm run test:transaction-details-real-api` remains **FAIL** after
+five test/fix cycles on this gate. The new test and npm command are uncommitted
+WIP. Cycles 1–3 corrected harness routing and session waits; cycle 4 reached a
+real HTTP version conflict when clearing details; cycle 5 waited for the
+edited people to appear before reopening the row, yet the second update still
+returned a version conflict. No more fix/test cycles are authorized on this
+work item without human/design review.
+
+Expected: after owner A creates a row and edits its people, opening it again
+and clearing people/place sends the current `expected_version`, receives an
+`applied` receipt, closes the sheet, and reads back empty details. Actual:
+the sheet remains open with **Xung đột phiên bản**, and the outbox records one
+`transaction.update` in `conflict` after one attempt. The server readback after
+the first edit confirmed version 2. This is evidence of a real UI/outbox
+integration gap, not proof that clearing detail fields is invalid.
+
+Current root-cause hypothesis: `projectTransactionLedger` overlays an
+`applied` update's new detail values onto an older cached base row while
+retaining `version: row.version`; it does not mark that row pending. The editor
+can therefore show the new people but freeze the older version for its next
+PATCH. This matches the cycle-5 observation; the exact browser row version and
+wire `expected_version` at that point still need direct evidence before a
+product fix. Design review must choose whether a row with an applied overlay
+remains non-editable until a fresh server base catches up, or whether the
+projection can safely advance the version using the validated mutation
+receipt. The choice affects all ordinary repeat edits, not only details.
+
+The WIP test's timeout diagnostic currently prints synthetic transaction text;
+remove or redact it before accepting the test into a committed gate. The
+fixture Chromium suite 11/11 and Go detail handler PASS remain valid but do
+not prove this real API sequence. No product or public contract changed in
+this failed gate; the existing human/agent web guide remains accurate for the
+local feature, with real API acceptance explicitly open.

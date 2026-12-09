@@ -20,6 +20,15 @@ updated: 2026-12-10
 
 ## Offline transaction continuation — 2026-12-10
 
+The disposable real API UI gate for **Với**/**Địa điểm** is blocked under
+`AGENTS.md` Rule 10 after five test/fix cycles. Create and one edit reached the
+real Go/PostgreSQL server, but a second edit to clear details returned a
+version conflict. The editor appears able to reopen an applied overlay on a
+stale ledger base while retaining its old version. The
+[detail design](tickets/WEB-TRANSACTION-DETAILS-20261210-DETAIL_DESIGN.md)
+records the evidence and the projection/editor decision required. The test
+and npm script are WIP, not an accepted release gate.
+
 The [web transaction detail design](tickets/WEB-TRANSACTION-DETAILS-20261210-DETAIL_DESIGN.md)
 now has a local **Với**/**Địa điểm** implementation through form, offline
 outbox, receipt and pending ledger projection. Chromium/pure contracts pass

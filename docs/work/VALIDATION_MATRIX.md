@@ -18,6 +18,15 @@ updated: 2026-12-10
 
 ## Web ordinary transaction details — local, 2026-12-10
 
+Disposable real API UI acceptance: **FAIL/BLOCKED**, `cd app && npm run
+test:transaction-details-real-api`, five test/fix cycles under Rule 10. The
+new uncommitted Chromium/Go/PostgreSQL/Redis gate created a row and applied
+its first detail edit, then a second edit to clear both fields returned a
+version conflict after one attempt and kept the sheet open. Server readback
+had version 2; projection of an applied update on a stale base is the current
+hypothesis, not a verified root cause. See the
+[detail design](tickets/WEB-TRANSACTION-DETAILS-20261210-DETAIL_DESIGN.md).
+
 | Gate | Result |
 | --- | --- |
 | `cd app && npm run test:transaction-details` | RED on missing contract/UI, then PASS 11/11 (10 pure + one real Chromium Quick Add/IndexedDB suite). Covers normalization 10/80/200, capability gate, create/edit/clear/duplicate, outbox receipt echo, pending projection and owner/session fences. Browser HTTP is a fixture. |

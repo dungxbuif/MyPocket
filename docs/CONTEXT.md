@@ -24,6 +24,15 @@ updated: 2026-12-10
 
 ## Ordinary transaction detail fields — local web, 2026-12-10
 
+Disposable real API UI acceptance is blocked under Rule 10 after five
+test/fix cycles. The test drove create and one edit through real Chromium,
+Go and PostgreSQL, then the next clear edit hit a version conflict. A likely
+cause is an applied outbox overlay carrying new people/place on a stale cached
+ledger row while keeping that row's old version; the exact browser/wire
+version still needs proof before a fix. The WIP test and npm command remain
+uncommitted. See the [detail design](work/tickets/WEB-TRANSACTION-DETAILS-20261210-DETAIL_DESIGN.md)
+for the design-review choice and attempt log.
+
 Web Quick Add/editor now reads `with`, `location_label` and `remind_at` from
 ordinary transactions. A fresh owner/session-bound `transaction_details_v1`
 capability unlocks edits to **Với** and **Địa điểm**; absent/offline capability
