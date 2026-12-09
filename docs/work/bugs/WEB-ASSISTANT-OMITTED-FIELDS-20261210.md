@@ -34,6 +34,9 @@ missing icon to `tag`, writes a missing parent as null and replaces wallet
 links from the missing list. The browser card hides these absent fields.
 `recategorize_transaction` rebuilds a payload from the existing row and
 preserves its other fields; it is a working comparison path.
+The current iOS `AssistantActionProposal.rows` also omits absent date/note and
+does not list category wallet scope, parent or icon. The shared backend
+behavior is a native review risk as well as a web parity risk.
 
 Hypothesis: model argument omission becomes an unreviewed data mutation
 because proposal validation and the confirm dispatcher do not distinguish
@@ -53,7 +56,7 @@ changing it. No product fix has been made in this work item.
 ## Scope and trace
 
 Affected: advisor tool schemas/validators, `ConfirmAction`, transaction and
-category update dispatch, web review card, provider evaluations, human web
+category update dispatch, web and native review cards, provider evaluations, human web
 guide and agent-readable tool/API reference. No migration is expected. See
 [design](../tickets/WEB-ASSISTANT-GENERIC-CONFIRMATION-20261210-DETAIL_DESIGN.md),
 [backlog](../BACKLOG.md), [validation matrix](../VALIDATION_MATRIX.md),
