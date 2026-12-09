@@ -2,14 +2,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, ImagePlus, Trash2 } from "lucide-react";
 
 import { BaseButton } from "../atoms/BaseButton";
+import { BaseSelect, FormField } from "../atoms/FormField";
+import { StatusMessage } from "../atoms/StatusMessage";
+import { SurfaceCard } from "../atoms/SurfaceCard";
+import { Text } from "../atoms/Text";
 import { TransactionFields, type TransactionFormState } from "../molecules/TransactionFields";
 import { TransferFields, type TransferFormState } from "../molecules/TransferFields";
-import { StatusMessage } from "../atoms/StatusMessage";
 import { BaseBottomSheet } from "../molecules/BaseBottomSheet";
 import { readSession } from "../../services/auth";
 import { fetchCategories, type Category } from "../../services/categories";
 import { fetchWallets, type Wallet } from "../../services/wallets";
-import { fetchTravelEvents, type TravelEvent } from "../../services/travel";
+import { applyTransactionTravelLink, buildTransactionTravelLinkIntent, fetchTravelEvents, ownedTravelEvents, TransactionTravelLinkError, walletApplicableTravelEvents, type TransactionTravelLinkIntent, type TravelEvent } from "../../services/travel";
 import { instantFromLocalDateTime, localDateTimeAt } from "../../services/accountTime";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 import { fetchJarMonth, type JarMonthSummary } from "../../services/jars";
@@ -97,6 +100,17 @@ const COPY = {
   rejectedUpdate: "Máy chủ từ chối thay đổi nên giao dịch chưa được cập nhật. Hãy kiểm tra thông tin rồi sửa lại.",
   rejectedDelete: "Máy chủ từ chối yêu cầu xóa nên giao dịch chưa bị xóa. Hãy kiểm tra lại rồi thử lại.",
   targetBusy: "Giao dịch này đang có một thay đổi khác chờ đồng bộ. Hãy đợi thay đổi đó hoàn tất rồi thử lại.",
+  travelLinkSection: "Chuyến đi",
+  travelLinkSelect: "Chọn chuyến đi",
+  travelLinkNone: "Không gắn chuyến",
+  travelLinkApply: "Lưu liên kết chuyến",
+  travelLinkRetry: "Thử gắn lại",
+  travelLinkHint: "Gắn hoặc bỏ gắn chuyến là một thay đổi riêng: nó lưu ngay trên máy chủ, không xếp vào hàng chờ ngoại tuyến.",
+  travelLinkDirty: "Biểu mẫu có thay đổi chưa lưu. Hãy Lưu giao dịch, hoặc đóng rồi mở lại trình sửa, trước khi gắn chuyến.",
+  travelLinkAmbiguous: "Không rõ máy chủ đã nhận gắn chuyến chưa. Nhấn “Thử gắn lại” để gửi lại đúng mã đã dùng; sẽ không tạo bản trùng.",
+  travelLinkConflict: "Không thể cập nhật liên kết chuyến vì giao dịch đã thay đổi ở nơi khác. Hãy đóng trình sửa, tải lại sổ giao dịch rồi mở lại trước khi thử.",
+  travelLinkAuth: "Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại rồi mở lại trình sửa.",
+  travelLinkRejected: "Không thể cập nhật liên kết chuyến. Hãy kiểm tra lại rồi thử lại.",
 } as const;
 
 function localDateTimeValue(value: Date, timezone: string): string {
@@ -173,7 +187,7 @@ function queueMessage(operation: QuickAddOfflineOperation, category: QuickAddCre
   return operation === "transfer.create" ? COPY.queuedTransfer : COPY.queued;
 }
 
-export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onDuplicate, transaction, offlineCreateRowID, duplicateFrom, initialWalletID, transferOnly = false }: { onClose: () => void; onSaved: () => void; onQueueChanged?: () => void; onAiEntry?: () => void; onDuplicate?: () => void; transaction?: Transaction; offlineCreateRowID?: string; duplicateFrom?: Transaction; initialWalletID?: string; transferOnly?: boolean }) {
+export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onDuplicate, transaction, travelLinkEligible = false, offlineCreateRowID, duplicateFrom, initialWalletID, transferOnly = false }: { onClose: () => void; onSaved: () => void; onQueueChanged?: () => void; onAiEntry?: () => void; onDuplicate?: () => void; transaction?: Transaction; travelLinkEligible?: boolean; offlineCreateRowID?: string; duplicateFrom?: Transaction; initialWalletID?: string; transferOnly?: boolean }) {
   const timezone = useAccountTimezone();
   const [mode, setMode] = useState<"transaction" | "transfer">(transferOnly ? "transfer" : "transaction");
   const [state, setState] = useState(() => ({ ...initialState(transaction ?? duplicateFrom, timezone), walletID: transaction?.wallet_id ?? duplicateFrom?.wallet_id ?? initialWalletID ?? "" }));
@@ -198,6 +212,20 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
   // that row instead of guessing from the whole owner queue.
   const queuedReceiptRef = useRef<QuickAddQueueReceipt | null>(null);
   const travelTouchedRef = useRef(false);
+  // WEB-TRAVEL-MANUAL-LINK-20261210: the separate online-only link action for
+  // an existing ordinary row. One attempt freezes its key and exact body until
+  // the outcome resolves; the choice cannot change while an attempt is
+  // unresolved, and only the parent panel may declare the row eligible.
+  const [travelLinkChoice, setTravelLinkChoice] = useState<string>(() => transaction?.travel_event_id ?? "");
+  const [travelLinkBusy, setTravelLinkBusy] = useState(false);
+  const [travelLinkError, setTravelLinkError] = useState("");
+  const [travelLinkAwaitingResolution, setTravelLinkAwaitingResolution] = useState(false);
+  const travelLinkAttemptRef = useRef<TransactionTravelLinkIntent | null>(null);
+  const travelLinkSessionRef = useRef(0);
+  // Unmount invalidates any in-flight travel apply: a completion that lands
+  // after the sheet closed (or after its session/owner changed) is dropped
+  // before it can touch state, refresh the ledger or close anything.
+  useEffect(() => () => { travelLinkSessionRef.current += 1; }, []);
 
   const transactionMonth = state.occurredAt.slice(0, 7);
   useEffect(() => {
@@ -372,6 +400,95 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
     if (state.jarID && !configured.some(item => item.jar_id === state.jarID)) configured.push({ jar_id: state.jarID, name: transaction?.jar_name ?? stableJarName ?? "Hũ không có cấu hình tháng", active: false });
     return configured;
   }, [jarSummary, state.jarID, transaction?.jar_name]);
+
+  // WEB-TRAVEL-MANUAL-LINK-20261210: option list for the existing-row picker.
+  // It is scoped to the server row's wallet (not the editable draft) and to
+  // the row owner's trips only, so a foreign-owner row that leaked through the
+  // API can never become an option. Ended and completed trips are offered,
+  // like the native detail selector.
+  const travelLinkOptions = useMemo(() => {
+    if (!transaction || !travelLinkEligible) return [];
+    const applicable = walletApplicableTravelEvents(ownedTravelEvents(travelEvents, transaction.owner_id), transaction.wallet_id);
+    const linked = travelEvents.find(event => event.id === (transaction.travel_event_id ?? "") && event.owner_id === transaction.owner_id);
+    if (linked && !applicable.some(event => event.id === linked.id)) return [linked, ...applicable];
+    return applicable;
+  }, [transaction, travelLinkEligible, travelEvents]);
+
+  // Dirty ordinary fields block the travel apply: the keyed link write must
+  // never ride a row whose form holds unsaved edits. Travel itself is not an
+  // ordinary field, so its own picker choice never marks the form dirty.
+  const ordinaryDirty = useMemo(() => {
+    if (!transaction) return false;
+    const baseline = initialState(transaction, timezone);
+    return state.type !== baseline.type
+      || state.amount !== baseline.amount
+      || state.walletID !== baseline.walletID
+      || (state.categoryID || "") !== (baseline.categoryID || "")
+      || (state.jarID ?? "") !== (baseline.jarID ?? "")
+      || state.occurredAt !== baseline.occurredAt
+      || state.note !== baseline.note
+      || state.includedInReports !== baseline.includedInReports;
+  }, [transaction, timezone, state]);
+
+  // The keyed, online-only travel apply. One attempt keeps its frozen
+  // key/body until the outcome resolves: an ambiguous transport failure (or
+  // an unverifiable 200) retains the exact intent for the retry, while a 409,
+  // auth loss or a terminal rejection releases the lock and never silently
+  // re-keys. A verified success reloads the ledger and closes the editor so a
+  // reopen can never carry a stale expected_version.
+  const applyTravelLink = async () => {
+    if (!transaction || !travelLinkEligible || travelLinkBusy || loading) return;
+    if (ordinaryDirty) { setTravelLinkError(COPY.travelLinkDirty); return; }
+    const session = readSession();
+    if (!session || session.user.id !== transaction.owner_id) { setTravelLinkError(COPY.travelLinkAuth); return; }
+    const attemptSessionInstanceID = session.sessionInstanceID;
+    const attemptGeneration = travelLinkSessionRef.current;
+    const fenceIsCurrent = () =>
+      travelLinkSessionRef.current === attemptGeneration
+      && readSession()?.sessionInstanceID === attemptSessionInstanceID
+      && readSession()?.user.id === transaction.owner_id;
+    let intent = travelLinkAttemptRef.current;
+    if (!intent) {
+      try {
+        intent = buildTransactionTravelLinkIntent({
+          transactionID: transaction.id,
+          eventID: travelLinkChoice || null,
+          expectedVersion: transaction.version,
+          idempotencyKey: freshTransactionIdempotencyKey(),
+        });
+      } catch {
+        setTravelLinkError(COPY.keyUnavailable);
+        return;
+      }
+      travelLinkAttemptRef.current = intent;
+    }
+    setTravelLinkError("");
+    setTravelLinkBusy(true);
+    try {
+      await applyTransactionTravelLink(intent, { ownerID: transaction.owner_id }, session.token);
+      // An owner switch or same-owner re-login between apply and completion
+      // can never claim success, refresh a ledger or close anything under the
+      // new session: the fence drops the completion entirely.
+      if (!fenceIsCurrent()) return;
+      travelLinkAttemptRef.current = null;
+      setTravelLinkAwaitingResolution(false);
+      onSaved();
+      onClose();
+    } catch (error) {
+      if (!fenceIsCurrent()) return;
+      const kind = error instanceof TransactionTravelLinkError ? error.kind : "ambiguous";
+      if (kind === "ambiguous") {
+        setTravelLinkAwaitingResolution(true);
+        setTravelLinkError(COPY.travelLinkAmbiguous);
+        return;
+      }
+      travelLinkAttemptRef.current = null;
+      setTravelLinkAwaitingResolution(false);
+      setTravelLinkError(kind === "conflict" ? COPY.travelLinkConflict : kind === "auth" ? COPY.travelLinkAuth : COPY.travelLinkRejected);
+    } finally {
+      if (fenceIsCurrent()) setTravelLinkBusy(false);
+    }
+  };
 
   const changeScope = (updates: Partial<Pick<EditorState, "type" | "walletID">>) => {
     setState((current) => {
@@ -580,7 +697,7 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
   };
 
   const submit = async () => {
-    if (saving || loading) return;
+    if (saving || loading || travelLinkBusy) return;
     if (mode === "transfer") {
       const amount = Number(transferState.amount);
       if (!wallets.some(wallet => wallet.id === transferState.sourceWalletID) || !wallets.some(wallet => wallet.id === transferState.destinationWalletID) || transferState.sourceWalletID === transferState.destinationWalletID || !Number.isSafeInteger(amount) || amount <= 0 || !Number.isFinite(Date.parse(transferState.occurredAt))) {
@@ -660,7 +777,7 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
   };
 
   const remove = async () => {
-    if (saving || !transaction || !window.confirm(COPY.confirmDelete)) return;
+    if (saving || travelLinkBusy || !transaction || !window.confirm(COPY.confirmDelete)) return;
     if (!Number.isSafeInteger(transaction.version) || transaction.version <= 0) {
       setError(COPY.versionUnavailable);
       return;
@@ -704,7 +821,7 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
   const transferValid = wallets.some(wallet => wallet.id === transferState.sourceWalletID) && wallets.some(wallet => wallet.id === transferState.destinationWalletID) && transferState.sourceWalletID !== transferState.destinationWalletID && Number.isSafeInteger(Number(transferState.amount)) && Number(transferState.amount) > 0 && (() => { try { instantFromLocalDateTime(transferState.occurredAt, timezone); return true; } catch { return false; } })();
   const valid = mode === "transfer" ? transferValid : wallets.some(wallet => wallet.id === state.walletID) && applicableCategories.some(category => category.id === state.categoryID) && Number.isSafeInteger(Number(state.amount)) && Number(state.amount) > 0 && validTime;
   const queueLocked = queueCategory === "queued" || queueCategory === "blocked";
-  const fieldsDisabled = saving || loading || queueLocked;
+  const fieldsDisabled = saving || loading || queueLocked || travelLinkBusy;
   const queueText = queueCategory ? queueMessage(queueOperation ?? (mode === "transfer" ? "transfer.create" : "transaction.create"), queueCategory) : "";
   const queueTone: "muted" | "danger" = queueCategory === "conflict" || queueCategory === "rejected" ? "danger" : "muted";
   const changeState = (next: EditorState) => {
@@ -754,6 +871,23 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
       {loading ? <StatusMessage>{COPY.loading}</StatusMessage> : null}
       {!loading && wallets.length === 0 ? <StatusMessage variant="plain">{COPY.noWallet}</StatusMessage> : null}
       {mode === "transfer" && !transaction ? <TransferFields state={transferState} onChange={changeTransferState} wallets={wallets} disabled={fieldsDisabled} /> : <TransactionFields state={state} onChange={changeState} wallets={wallets} categories={categories} jars={jarOptions} travel={!transaction ? { events: travelOptions, value: state.travelEventID ?? "", onChange: changeTravel, hint: travelHint } : undefined} disabled={fieldsDisabled} />}
+      {transaction && travelLinkEligible && mode === "transaction" ? (
+        <SurfaceCard tone="form" padding="md">
+          <div className="space-y-3">
+            <FormField label={COPY.travelLinkSection}>
+              <BaseSelect aria-label={COPY.travelLinkSelect} disabled={fieldsDisabled || travelLinkAwaitingResolution} value={travelLinkChoice} onChange={(event) => { setTravelLinkChoice(event.target.value); setTravelLinkError(""); }}>
+                <option value="">{COPY.travelLinkNone}</option>
+                {travelLinkOptions.map((event) => <option key={event.id} value={event.id}>{event.name}</option>)}
+              </BaseSelect>
+              <Text as="p" size="xs" tone="secondary">{COPY.travelLinkHint}</Text>
+            </FormField>
+            {travelLinkError ? <StatusMessage tone="danger">{travelLinkError}</StatusMessage> : null}
+            <BaseButton className="w-full" loading={travelLinkBusy} disabled={loading} onClick={() => { void applyTravelLink(); }}>
+              {travelLinkAwaitingResolution ? COPY.travelLinkRetry : COPY.travelLinkApply}
+            </BaseButton>
+          </div>
+        </SurfaceCard>
+      ) : null}
       {!transaction && onAiEntry && mode === "transaction" ? <BaseButton variant="ghost" className="w-full" disabled={fieldsDisabled} onClick={onAiEntry}>Nhập bằng AI</BaseButton> : null}
     </div>
   </BaseBottomSheet>;

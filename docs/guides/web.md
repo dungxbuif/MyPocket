@@ -32,8 +32,13 @@ chuyến, nhưng giao dịch mới chỉ tự gắn khi đúng một chuyến đ
 ví. **Đánh dấu hoàn tất** dừng tự gắn. **Mở lại** không tự bật chuyến; hãy bấm
 **Bật** nếu muốn áp dụng tiếp. Xóa chuyến chỉ gỡ liên kết, giữ giao dịch và số
 dư. Chỉnh sửa chuyến cần mạng; nếu lưu lỗi, nội dung nhập vẫn ở biểu mẫu để thử
-lại. Web chưa hỗ trợ gắn/gỡ chuyến thủ công cho giao dịch cũ hay lưu thay đổi
-Travel khi offline. Luồng này mới qua kiểm thử trình duyệt cục bộ; nghiệm thu
+lại. Với giao dịch thu/chi thường đã được máy chủ xác nhận, mở trình sửa và
+dùng mục **Chuyến đi** riêng để gắn hoặc bỏ gắn. Chọn chuyến phù hợp với ví;
+chuyến đã tắt hoặc hoàn tất vẫn chọn được. Hãy lưu các chỉnh sửa giao dịch
+khác trước khi gắn chuyến. Nếu mạng mất sau khi bấm, dùng **Thử gắn lại** để
+kiểm tra cùng yêu cầu; đừng chọn chuyến khác khi chưa rõ kết quả. Hàng giao
+dịch đang chờ đồng bộ không có thao tác này. Web chưa lưu thay đổi Travel khi
+offline. Luồng này mới qua kiểm thử trình duyệt cục bộ; nghiệm thu
 có đăng nhập trên host còn mở.
 
 Tham chiếu cho AI agent (web Travel): `GET/POST/PATCH/DELETE
@@ -45,7 +50,12 @@ giữ nguyên. Muốn xóa `context`, `starts_on` hoặc `ends_on` trên PATCH, 
 rỗng `""` (null hoặc bỏ qua sẽ giữ nguyên). Create có thể mang `id` UUID để
 retry cùng ID; nếu sửa payload sau một phản hồi mất, server có thể trả 409 và
 cần đọc lại danh sách trước khi tạo tiếp. Web hiện gửi Travel trực tuyến, không
-có outbox cho các route này.
+có outbox cho các route này. Gắn/gỡ chuyến cho giao dịch cũ dùng `PATCH
+/api/v1/transactions/{id}/travel`, `Mutation-Contract: 2`, một
+`Idempotency-Key` và body `{event_id: string|null, expected_version: number}`.
+Lần thử lại giữ nguyên key và body. Chỉ `meta.mutation` hợp lệ cùng
+`data.travel_event_id`/version khớp mới xác nhận thành công; sau đó tải lại
+ledger trước lần sửa tiếp.
 
 ## Đề xuất ngân sách trong Trợ lý
 

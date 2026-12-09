@@ -34,6 +34,14 @@ writes, real API UI and authenticated deployed-host UAT remain open. The
 [Travel design](work/tickets/WEB-TRAVEL-VISIBLE-PARITY-20261210-DETAIL_DESIGN.md)
 records the scope and acceptance limits.
 
+The next local slice adds a separate online-only Travel link/unlink action for
+fresh server-backed ordinary transactions. It uses `Mutation-Contract: 2`, a
+frozen idempotency key/body, versioned receipt validation and owner/session
+fences; provisional, pending and cached rows cannot invoke it. Real root-page
+Chromium 11/11 and pure service contract pass, including a simulated committed
+response loss and replay. Real API UI, host UAT and offline Travel outbox remain
+open. See [manual link design](work/tickets/WEB-TRAVEL-MANUAL-LINK-20261210-DETAIL_DESIGN.md).
+
 ## Assistant budget confirmation parity — local, 2026-12-10
 
 The web Assistant now renders persisted create/update budget proposals as

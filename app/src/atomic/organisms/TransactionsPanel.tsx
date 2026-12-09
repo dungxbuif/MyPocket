@@ -17,6 +17,7 @@ import { categoryPresentationFor } from "../atoms/categoryPresentation";
 import { Tags } from "lucide-react";
 import { fetchCategories, type Category } from "../../services/categories";
 import { deleteTransactions, fetchTransactions, signedTransactionAmount, type Transaction } from "../../services/transactions";
+import { canLinkExistingTransactionTravel } from "../../services/travel";
 import { fetchWallets, type Wallet } from "../../services/wallets";
 import { readSession } from "../../services/auth";
 import { openQuickAddReadCache, purgeQuickAddReadCacheForOwner } from "../../services/quickAddReadCache";
@@ -234,6 +235,21 @@ export function TransactionsPanel({ refreshKey = 0, ownerID = "", queueRows = []
     return categoryByID.get(transaction.category_id ?? "")?.name ?? (transaction.type === "income" ? "Khoản thu" : "Khoản chi");
   };
 
+  // WEB-TRAVEL-MANUAL-LINK-20261210: the parent decides whether the open row
+  // may perform the online-only travel link — never the sheet itself — so the
+  // snapshot/pending/provisional fences ride the same evidence the ledger
+  // painted from. Editing is only ever live when snapshotAt cleared, and a
+  // queued-create row is only a projected client identity while its runtime
+  // row is still open.
+  const editingTravelLinkEligible = editing !== null && canLinkExistingTransactionTravel({
+    ownerID,
+    transaction: editing,
+    fromLiveLedger: snapshotAt === null,
+    pendingIDs: projection.pendingIds,
+    provisionalCreateIDs: projectedCreateIDs,
+    provisionalCreate: editingQueuedCreateRowID !== null,
+  });
+
   return (
     <section className="space-y-3">
       <ScreenHeader title={COPY.title} action={<BaseButton variant="chip" size="sm" aria-label="Tùy chọn giao dịch" onClick={() => setMenu(true)}><MoreHorizontal size={20} /></BaseButton>} />
@@ -267,7 +283,7 @@ export function TransactionsPanel({ refreshKey = 0, ownerID = "", queueRows = []
       }) : null}
       {menu ? <BaseModal label="Tùy chọn giao dịch" onClose={() => setMenu(false)}><div className="space-y-2">{!isGoalWallet && !isCreditWallet ? <><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); openCustomPeriod(); }}>Khoảng thời gian</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setByCategory(!byCategory); setMenu(false); }}>{byCategory ? "Xem theo ngày" : "Xem theo nhóm"}</BaseButton></> : null}<BaseButton className="w-full" variant="chip" onClick={() => { setLocalRefresh(v => v + 1); setMenu(false); }}>Tải lại giao dịch</BaseButton>{!isCreditWallet ? <><BaseButton className="w-full" variant="chip" disabled={snapshotAt !== null || visible.length === 0} onClick={() => { setMenu(false); setSelectionMode(true); setSelectedIDs([]); setBulkError(""); if (searchOpen) closeSearch(); }}>Xóa nhiều giao dịch</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); setCreatingTransfer(true); }}>Chuyển tiền đến ví khác</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); setCreatingAdjustment(true); }}>Điều chỉnh số dư</BaseButton></> : null}<BaseButton className="w-full" variant="chip" disabled>Đồng bộ ví</BaseButton><Text size="xs" tone="secondary">Giao dịch chuyển ví và điều chỉnh số dư cần thao tác riêng để bảo toàn số dư.</Text><BaseButton variant="ghost" onClick={() => setMenu(false)}>Đóng</BaseButton></div></BaseModal> : null}
       {period ? <BaseModal label="Khoảng thời gian" onClose={() => setPeriod(false)}><DateField label="Từ ngày" value={draftFrom} stepper={false} onChange={setDraftFrom} /><DateField label="Đến ngày" value={draftTo} stepper={false} onChange={setDraftTo} />{draftFrom && draftTo && draftTo < draftFrom ? <StatusMessage tone="danger">Ngày kết thúc phải sau ngày bắt đầu.</StatusMessage> : null}<div className="flex gap-2"><BaseButton variant="ghost" onClick={() => { setFrom(""); setTo(""); setWeekOffset(0); setPeriodMode("week"); setPeriod(false); }}>Tuần này</BaseButton><BaseButton disabled={!!(draftFrom && draftTo && draftTo < draftFrom)} onClick={() => { setFrom(draftFrom); setTo(draftTo); setPeriodMode(draftFrom || draftTo ? "custom" : "week"); if (!draftFrom && !draftTo) setWeekOffset(0); setPeriod(false); }}>Xong</BaseButton></div></BaseModal> : null}
-      {editing ? <QuickAddSheet transaction={editing} offlineCreateRowID={editingQueuedCreateRowID ?? undefined} onClose={() => { setEditing(null); setEditingQueuedCreateRowID(null); }} onQueueChanged={onQueueChanged} onDuplicate={editing.type !== "adjustment" && !editing.transfer_id && !editing.credit_kind ? () => { setEditing(null); setEditingQueuedCreateRowID(null); setDuplicating(editing); } : undefined} onSaved={() => { setLocalRefresh((value) => value + 1); onChanged(); }} /> : null}
+      {editing ? <QuickAddSheet transaction={editing} travelLinkEligible={editingTravelLinkEligible} offlineCreateRowID={editingQueuedCreateRowID ?? undefined} onClose={() => { setEditing(null); setEditingQueuedCreateRowID(null); }} onQueueChanged={onQueueChanged} onDuplicate={editing.type !== "adjustment" && !editing.transfer_id && !editing.credit_kind ? () => { setEditing(null); setEditingQueuedCreateRowID(null); setDuplicating(editing); } : undefined} onSaved={() => { setLocalRefresh((value) => value + 1); onChanged(); }} /> : null}
       {duplicating ? <QuickAddSheet duplicateFrom={duplicating} onClose={() => setDuplicating(null)} onSaved={() => { setDuplicating(null); setLocalRefresh((value) => value + 1); onChanged(); }} /> : null}
       {creatingTransfer ? <QuickAddSheet transferOnly onClose={() => setCreatingTransfer(false)} onSaved={() => { setCreatingTransfer(false); setLocalRefresh((value) => value + 1); onChanged(); }} /> : null}
       {creatingAdjustment ? <WalletAdjustmentSheet wallets={wallets} onClose={() => setCreatingAdjustment(false)} onSaved={() => { setCreatingAdjustment(false); setLocalRefresh((value) => value + 1); onChanged(); }} /> : null}

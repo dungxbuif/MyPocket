@@ -90,6 +90,7 @@
     "test:wallet-management-owner-switch": "node --test scripts/wallet-management-owner-switch-ui.test.mjs",
     "test:release-gate": "node --test scripts/pwa-release-gate.test.mjs && npm run test:ai",
     "test:travel-visible-parity": "node --test --test-concurrency=1 scripts/travel-visible-parity-ui.test.mjs && node scripts/travel-contract.test.mjs",
+    "test:travel-manual-link": "node --test --test-concurrency=1 scripts/travel-manual-link-ui.test.mjs && node scripts/travel-manual-link-service.test.mjs",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview --host 0.0.0.0"
   },

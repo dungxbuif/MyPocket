@@ -1,5 +1,19 @@
 # Transactions — list and basic income/expense editor
 
+## Existing-row Travel link parity — implemented locally 2026-12-10
+
+The web transaction editor selects a trip for a new ordinary transaction. The
+[manual link design](../../../work/tickets/WEB-TRAVEL-MANUAL-LINK-20261210-DETAIL_DESIGN.md)
+also adds a separate **Chuyến đi** action for fresh, server-backed income/expense
+rows only. It offers no trip and wallet-applicable owner trips, including
+ended/completed ones. Provisional queued rows, pending edits/deletes, cached
+snapshots, transfer/adjustment/credit rows cannot write a Travel link. This
+action uses versioned `transaction.travel` with a frozen key/body, checks the
+receipt and refreshes the ledger; it is separate from ordinary Save and
+online-only. The ordinary update body still omits `travel_event_id`. Local
+root-page Chromium 11/11 and pure service contract pass; real API and host UAT
+remain open.
+
 ## Ordinary native draft safety — in review, 2026-11-02
 
 `TransactionEditorView` snapshots type, amount text, note, wallet, category, jar,

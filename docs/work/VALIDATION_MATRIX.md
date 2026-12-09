@@ -16,6 +16,14 @@ shared_fields:
 updated: 2026-12-10
 ---
 
+## Web Travel manual link — local, 2026-12-10
+
+| Gate | Result |
+| --- | --- |
+| `cd app && npm run test:travel-manual-link` | RED on absent control/service helpers, then PASS 11/11 real root-page Chromium at 375 px plus pure service contract. Covers eligible link/unlink, wallet scope and completed trips, exact contract-2 headers/body, validated receipt, conflict, pre-send cut, post-commit lost response and keyed replay, dirty form, cached/pending row and owner switch. HTTP is fixture-backed. |
+| TypeScript, `check:design`, `test:design`, build and diff check | PASS locally; focused Chromium rerun after session refresh fence fix. |
+| Remaining | Disposable real Go/PostgreSQL/Chromium acceptance, authenticated deployed-host UAT and offline Travel outbox. |
+
 ## Web Travel visible parity — local, 2026-12-10
 
 | Gate | Result |

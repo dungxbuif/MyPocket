@@ -10,6 +10,18 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: link an existing transaction to Travel — 2026-12-10
+
+- Fresh, server-confirmed ordinary income/expense rows now have a separate
+  **Chuyến đi** action in the web editor. It can link or unlink an applicable
+  trip, including ended/completed trips. The action uses a versioned keyed
+  request; an uncertain result retries the exact request, and success reloads
+  the ledger before another edit. Pending, provisional and cached rows cannot
+  use it. Travel writes still need a network connection.
+- Local root-page Chromium 11/11, pure service, TypeScript, design and build
+  gates pass. Real API and authenticated deployed-host UAT remain open; this
+  is not a production release.
+
 ## Unreleased: Travel Mode visible web parity — 2026-12-10
 
 - The web Travel screen now groups active, ended and completed trips, edits

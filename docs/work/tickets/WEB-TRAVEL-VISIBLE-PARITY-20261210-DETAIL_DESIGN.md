@@ -36,8 +36,9 @@ link/unlink of existing ordinary transactions, and offline Travel writes with
 capability-gated replay. This implementation closes the first coherent Travel
 screen flow: create/edit with wallet scope and icon, active/ended/completed
 groups with totals, trip detail ledger, complete/reopen and owner isolation.
-Manual transaction link and offline Travel outbox remain explicit follow-up
-work in this same parity goal; the page must not claim offline parity.
+Manual transaction link is now implemented locally under
+[its own design](WEB-TRAVEL-MANUAL-LINK-20261210-DETAIL_DESIGN.md). The offline
+Travel outbox remains follow-up work; the page must not claim offline parity.
 
 - `wallet_id:null` means all wallets. The editor lists only the current owner's
   wallets and sends explicit null when changing a scoped trip to all wallets.

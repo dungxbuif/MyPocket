@@ -28,9 +28,17 @@ Amounts obey the shell privacy mask. Empty/loading/error states are named.
 The real Chromium route harness passes 7/7 at 375 px, with owner switching,
 exact PATCH bodies, server ledger, masked totals, completion/reopening and a
 frozen create UUID across an edited retry. The pure wire contract test, Go
-Travel handler test, design gates and build pass locally. Manual linking of an
-existing transaction, offline Travel writes, real API UI acceptance and
+Travel handler test, design gates and build pass locally. Offline Travel
+writes, real API UI acceptance and
 authenticated deployed-host UAT remain open; full native parity is not claimed.
+
+The local [manual Travel linking](../../../work/tickets/WEB-TRAVEL-MANUAL-LINK-20261210-DETAIL_DESIGN.md)
+adds a separate online-only action on a fresh ordinary transaction edit sheet.
+Eligible trips include inactive and completed trips when their wallet scope
+matches. The action must use the existing versioned mutation contract and
+reload the ledger before another ordinary edit.
+The root-page Chromium suite passes 11/11 with fixture HTTP; real API and
+authenticated deployed-host UAT remain open.
 
 Travel Mode là một chiều ngữ cảnh của giao dịch, không phải loại ví. Màn hình
 dùng `MPSurfaceCard`, `MPButton`, `MPTextField`, `MPTextEditor`,

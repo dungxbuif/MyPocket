@@ -29,7 +29,7 @@ proposals. The budget card is now implemented locally under
 Chromium 12/12 proves create/update review, first saved-budget response,
 applied replay, rejected result and owner/session fencing. Authenticated host
 UAT and sibling Assistant proposal cards remain open. Transaction detail fields
-and Travel manual link/offline support need their own implementation designs; a browser OS
+and Travel offline support need their own implementation designs; a browser OS
 reminder requires a separate delivery decision. The
 2026-12-08 matrix's broad `present` labels are not sufficient proof for these
 subflows.
@@ -37,9 +37,14 @@ subflows.
 The [Travel visible parity design](tickets/WEB-TRAVEL-VISIBLE-PARITY-20261210-DETAIL_DESIGN.md)
 now has a local implementation: wallet/icon editor, three lifecycle groups,
 trip ledger, masked totals and complete/reopen. Real Chromium 7/7, pure wire
-contract, Go handler, TypeScript, design and build gates pass. Manual linking
-of existing ordinary transactions, offline Travel writes, real API UI and
+contract, Go handler, TypeScript, design and build gates pass. Offline Travel writes, real API UI and
 authenticated host UAT stay in the parity backlog.
+
+The [manual Travel link design](tickets/WEB-TRAVEL-MANUAL-LINK-20261210-DETAIL_DESIGN.md)
+now has a local web implementation: fresh ordinary transaction rows can link
+or unlink through a separate versioned action. Chromium 11/11 and a pure
+service contract pass with keyed replay and owner/queue gates. Real API UI,
+authenticated host UAT and offline Travel writes remain open.
 
 PWA full-network bootstrap is blocked under `AGENTS.md` Rule 10 after five
 Chromium gate fix/test cycles. The committed worker caches the root without
