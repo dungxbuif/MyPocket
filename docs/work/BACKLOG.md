@@ -44,8 +44,9 @@ no-version fail-closed, offline edit reopen/reuse, target-busy, conflict);
 `check:design`, `test:design`, `typecheck`, `build` and `git diff --check` pass.
 Open: page-level mutation rows after sheet close, server-copy/new-intent conflict
 recovery, offline open from a cached ledger snapshot, deleting offline-created
-rows, and disposable real-API/PostgreSQL edit+delete readback. The worktree is
-uncommitted and deployed-host UAT remains open. See
+rows. Disposable real-API/PostgreSQL edit+delete readback passes 1/1 locally,
+including version, balance, replay, conflict and owner isolation. The production slice is
+committed locally as `1e3ed9d4`, and deployed-host UAT remains open. See
 [edit/delete design](tickets/WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209-DETAIL_DESIGN.md).
 
 Web daily reminder client is implemented and in review: capability-gated

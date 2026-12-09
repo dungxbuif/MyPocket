@@ -49,7 +49,9 @@ shared_fields: [status]
   reopen/reuse, target-busy, conflict), plus `check:design`, `test:design`,
   `build` and `git diff --check`. Gaps: page-level mutation rows after the sheet
   closes, server-copy conflict recovery, offline open from a cached ledger
-  snapshot, and disposable real-API/PostgreSQL edit+delete readback. This is
+  snapshot. Disposable real-API/PostgreSQL edit+delete readback now passes 1/1:
+  one keyed PATCH (v1→v2), one keyed DELETE, balance restoration, safe replay,
+  stale 409 and owner B isolation. This is
   local and unreleased; deployed-host UAT remains open.
 - Web Finance Assistant now refreshes an expired access token once before
   reading a run's SSE body, retries the same replay cursor and loads the final

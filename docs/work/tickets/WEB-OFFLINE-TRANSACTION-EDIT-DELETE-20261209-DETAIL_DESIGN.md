@@ -67,13 +67,41 @@ adjustment and dependent offline-created-row mutations require later slices.
   offline-to-online edit and delete with balance and version readback. Run
   `check:design`, `test:design`, production build and `git diff --check`.
 
+## Follow-up design: cold offline ledger and recovery
+
+The next UI slice opens an ordinary transaction from the last authenticated
+ledger after a full document reload without network. Add a `transactions`
+resource to the existing owner-and-origin-scoped IndexedDB read cache; no DB
+version bump is needed. Accept only rows with a matching required `owner_id`,
+valid ordinary fields, and a positive integer `version`. A corrupt or foreign
+snapshot is removed and never shown. On successful authenticated reads, save the
+server ledger and render it as current; if the read fails, load and label the
+snapshot with its age. The editor keeps the frozen version from that snapshot.
+Unknown owner, missing version or unavailable storage still fails closed.
+
+The ledger must project same-owner waiting update/delete intents over its base
+snapshot so a queued edit is recognizable after the sheet closes and a queued
+delete does not masquerade as a live server row. Conflict and rejected intents
+stay visible as individual queue items with the server error and a clear
+reload/retry or discard action. A new edit is never silently rebased; the user
+must fetch the latest server row and create a new intent with its version.
+Projection and queue controls reuse the existing transaction list, queue card,
+shared buttons, typography and status bases from the Transactions screen spec.
+No new public API, backend schema, or release configuration is required.
+
+Verification: real Chromium cold reload while offline, owner switch, corrupt
+version fail-closed, pending update/delete projection, conflict recovery and
+outbox idempotency; disposable API/PostgreSQL edit/delete readback; then design
+checks, build and docs reconciliation. The human offline guide and its stable
+Markdown reference are updated only for browser behavior proved by those tests.
+
 ## Release boundary
 
 This branch is not a production release. Before any release follow the frozen
 Homelab one-tag runner/ops contract and verify protected runners, token, tags
 and app-specific CI rules. Deployed-host readback remains a separate gate.
 
-## Implementation status (2026-12-09, local, uncommitted)
+## Implementation status (2026-12-09, committed locally as `1e3ed9d4`)
 
 Implemented as one vertical slice through the real form and the durable runtime:
 
@@ -130,6 +158,12 @@ Implemented as one vertical slice through the real form and the durable runtime:
 - `npm run test:transaction-jar-real-api` — 1/1: the real editor sent a keyed
   ordinary PATCH and PostgreSQL/API readback confirmed its `jar_id:null` change.
   This proves the online edit path, not an offline edit/delete lifecycle.
+- `npm run test:offline-transaction-mutation-real-api` — 1/1 on disposable
+  PostgreSQL/Redis/Go API/Vite/Chromium: real editor queues an update and a
+  delete with zero offline writes, then sends exactly one keyed versioned PATCH
+  and DELETE; API/SQL readback proves v1→v2 and balance restoration. Same-key
+  replay has no second effect; stale version gives a real 409 and owner B's
+  cross-owner writes return 404. This is local proof, not deployed-host UAT.
 - `npm run test:quick-add-real-api` — 1/1 for the existing offline create path
   after extending its Overview wallet-paint wait to 60 seconds. Two earlier
   runs timed out at the 30-second wallet-paint step before opening the form;
@@ -151,10 +185,8 @@ Implemented as one vertical slice through the real form and the durable runtime:
 - Deleting an offline-created (client-ID dependency) row and any travel change
   through the ordinary PATCH remain out of scope; the form never exposes travel
   for an existing row, so no travel change is silently claimed.
-- Disposable real-API/PostgreSQL **offline edit+delete** with balance/version
-  readback is not implemented. The existing real-API jar test covers one online
-  edit; offline edit/delete proof uses real Chromium/IndexedDB with scripted
-  HTTP. Deployed-host readback remains a release gate.
+- Deployed-host readback remains a separate release gate; the disposable local
+  real-API acceptance above does not substitute for it.
 
 ## Trace
 

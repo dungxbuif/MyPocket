@@ -209,11 +209,14 @@ durable runtime as creates, not the legacy unkeyed `PATCH`/`DELETE`.
   A verified receipt alone calls `onSaved` and closes the sheet.
 - Known gaps: page-level mutation rows after the sheet closes, server-copy /
   new-intent conflict recovery, offline opening from a cached ledger snapshot,
-  deleting offline-created rows, and disposable real-API edit/delete readback.
-- Proof: `offline-receipts` 18/18, `offline-sender` 20/20, `sync-capabilities`
+  and deleting offline-created rows.
+- Proof: `offline-receipts` 18/18, `offline-sender` 21/21, `sync-capabilities`
   24/24, real-Chromium outbox 72/72, runtime 72/72, and
   `scripts/quick-add-offline-form.test.mjs` (verified edit/delete, missing
-  version, offline edit reopen/reuse, target-busy, conflict).
+  version, offline edit reopen/reuse, target-busy, conflict). Disposable
+  `test:offline-transaction-mutation-real-api` passes 1/1 with real
+  Go/PostgreSQL/Redis/Chromium: one versioned PATCH, one DELETE, balance and
+  version readback, safe replay, 409 conflict, and owner B isolation.
 
 ## Web create idempotency — 2026-12-08
 
