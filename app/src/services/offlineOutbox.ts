@@ -145,8 +145,8 @@ export type OfflineOutbox = {
   cancelTerminal: (rowId: string, now?: number) => Promise<OfflineOutboxRow>;
   /**
    * Cancel an unsent `transaction.create` in one IndexedDB readwrite
-   * transaction: allowed only while this owner's row is still `pending` or
-   * `blockedAuth` with `attemptCount === 0` and no lease, so no POST DELETE or
+   * transaction: allowed only while this owner's row is still `pending`,
+   * `retryWait`, or `blockedAuth` with `attemptCount === 0` and no lease, so no POST DELETE or
    * create replay can follow. The row is kept as a `cancelled` audit record
    * with its frozen body and idempotency key, and `claimNext` can never pick
    * it up. Any waiting dependent mutation for its client row id is cancelled
@@ -155,6 +155,23 @@ export type OfflineOutbox = {
    * `invalid_state` without writing.
    */
   cancelUnsentCreate: (rowId: string, now?: number) => Promise<OfflineOutboxRow>;
+  /**
+   * Atomically rewrite the frozen body of this owner's provably unsent
+   * ordinary `transaction.create` in one IndexedDB readwrite transaction:
+   * allowed only while the row is still `pending`, `retryWait`, or `blockedAuth` with
+   * `attemptCount === 0` and no lease, so no POST can ever have carried the
+   * old body and idempotent replay under the same key stays exact. The
+   * idempotency key, row id, client `body.id`, owner, origin, sequence and the
+   * frozen `travel_event_id` are preserved and `auto_link_travel` stays
+   * `false`; the caller supplies the complete set of edited ordinary fields,
+   * which are validated with the full create contract (`invalid_payload` on
+   * any weakness, a changed client row id or a changed travel decision).
+   * Anything sent, attempted, applied, terminal, cancelled, foreign-owner,
+   * foreign-origin, legacy-no-ID or unknown throws `invalid_state` without
+   * writing, so a sender claim that leased the row first fails the rewrite
+   * closed.
+   */
+  rewriteUnsentCreate: (rowId: string, editedBody: Record<string, unknown>, now?: number) => Promise<OfflineOutboxRow>;
   /** Logout: hold pending/sending/retry rows for this owner. */
   blockForAuth: (now?: number) => Promise<void>;
   /** Same-owner login: release this owner's held rows. */
@@ -169,6 +186,14 @@ const META = "meta";
 const DEFAULT_LEASE_MS = 60_000;
 const MAX_LEASE_MS = 15 * 60_000;
 const WAITING_STATES: ReadonlySet<OfflineOutboxState> = new Set(["pending", "sending", "retryWait", "blockedAuth"]);
+
+/** A first capability rejection happens before HTTP, even though claimNext leased once. */
+export function isProvablyUnsentCreate(row: OfflineOutboxRow): boolean {
+  return row.operation === "transaction.create" &&
+    (row.state === "pending" || row.state === "retryWait" || row.state === "blockedAuth") &&
+    row.leaseId === null && row.leaseExpiresAt === null &&
+    (row.attemptCount === 0 || (row.attemptCount === 1 && typeof row.lastErrorCode === "string" && row.lastErrorCode.startsWith("CAPABILITY_")));
+}
 
 // Strict RFC 3339 instant; offsets are accepted so the frozen form may keep
 // the owner's timezone. Date-only/lenient dates and rolled-over dates fail.
@@ -286,6 +311,26 @@ function positiveVersion(value: unknown): number {
   return value;
 }
 
+/**
+ * Full ordinary `transaction.create` body contract, shared by enqueue and the
+ * unsent-create rewrite so an edited draft can never be weaker than a fresh
+ * one. Only the shape is checked here; wrapping key/travel policy is frozen
+ * by the callers.
+ */
+function validateOrdinaryCreateBody(body: Record<string, unknown>): void {
+  const amount = body.amount;
+  if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount <= 0) invalid("amount must be a positive integer");
+  if (instant(body.occurred_at) === null) invalid("occurred_at must be an RFC 3339 instant");
+  if (body.id !== undefined && (typeof body.id !== "string" || !UUID_PATTERN.test(body.id) || body.id !== body.id.toLowerCase())) invalid("id must be a canonical lowercase UUID");
+  if (!identifier(body.wallet_id)) invalid("wallet_id");
+  if (!identifier(body.category_id)) invalid("category_id");
+  if (body.type !== "income" && body.type !== "expense") invalid("type");
+  if (body.jar_id !== undefined && body.jar_id !== null && !identifier(body.jar_id)) invalid("jar_id");
+  if (!Object.prototype.hasOwnProperty.call(body, "travel_event_id")) invalid("travel_event_id must be explicit");
+  if (body.travel_event_id !== null && !identifier(body.travel_event_id)) invalid("travel_event_id");
+  if (typeof body.included_in_reports !== "boolean") invalid("included_in_reports");
+}
+
 function prepareIntent(intent: OfflineOutboxIntent, now: number, ownerId: string, origin: string): PreparedIntent {
   if (!intent || typeof intent !== "object") invalid("intent must be an object");
   if (!(OFFLINE_OUTBOX_OPERATIONS as readonly string[]).includes(intent.operation)) invalid("unsupported operation");
@@ -304,14 +349,7 @@ function prepareIntent(intent: OfflineOutboxIntent, now: number, ownerId: string
     if (instant(body.occurred_at) === null) invalid("occurred_at must be an RFC 3339 instant");
 
     if (intent.operation === "transaction.create") {
-      if (body.id !== undefined && (typeof body.id !== "string" || !UUID_PATTERN.test(body.id) || body.id !== body.id.toLowerCase())) invalid("id must be a canonical lowercase UUID");
-      if (!identifier(body.wallet_id)) invalid("wallet_id");
-      if (!identifier(body.category_id)) invalid("category_id");
-      if (body.type !== "income" && body.type !== "expense") invalid("type");
-      if (body.jar_id !== undefined && body.jar_id !== null && !identifier(body.jar_id)) invalid("jar_id");
-      if (!Object.prototype.hasOwnProperty.call(body, "travel_event_id")) invalid("travel_event_id must be explicit");
-      if (body.travel_event_id !== null && !identifier(body.travel_event_id)) invalid("travel_event_id");
-      if (typeof body.included_in_reports !== "boolean") invalid("included_in_reports");
+      validateOrdinaryCreateBody(body);
       // Ordinary transactions never re-run server travel defaults on replay.
       body.auto_link_travel = false;
     } else {
@@ -752,10 +790,7 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
         if (
           !row || row.ownerId !== ownerId || row.origin !== origin
           || row.operation !== "transaction.create"
-          || (row.state !== "pending" && row.state !== "blockedAuth")
-          || row.attemptCount !== 0
-          || row.leaseId !== null
-          || row.leaseExpiresAt !== null
+          || !isProvablyUnsentCreate(row)
         ) {
           throw new OfflineOutboxError("invalid_state", "only this owner's provably unsent created transaction may be cancelled");
         }
@@ -780,6 +815,62 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
         }
         await finished;
         return freezeRow(cancelled);
+      } catch (error) {
+        try { transaction.abort(); } catch { /* already finished */ }
+        throw error;
+      }
+    });
+
+  const rewriteUnsentCreate: OfflineOutbox["rewriteUnsentCreate"] = (rowId, editedBody, now = Date.now()) =>
+    run(async () => {
+      if (!identifier(rowId) || !Number.isSafeInteger(now) || now < 0) invalid("rewrite input");
+      if (!editedBody || typeof editedBody !== "object" || Array.isArray(editedBody)) invalid("edited body must be an object");
+      const transaction = database.transaction(INTENTS, "readwrite");
+      const finished = transactionDone(transaction);
+      finished.catch(() => undefined);
+      try {
+        const store = transaction.objectStore(INTENTS);
+        const stored = (await requestValue(store.get(rowId))) as OfflineOutboxRow | undefined;
+        const row = stored ? normalizeStoredRow(stored) : undefined;
+        if (
+          !row || row.ownerId !== ownerId || row.origin !== origin
+          || row.operation !== "transaction.create"
+          || !isProvablyUnsentCreate(row)
+        ) {
+          throw new OfflineOutboxError("invalid_state", "only this owner's provably unsent ordinary create may be rewritten");
+        }
+        // Identity anchor: without a canonical frozen client row id there is no
+        // stable provisional row whose edited body could safely reuse the same
+        // idempotency key, so a legacy no-ID create must keep its frozen body.
+        const frozenClientId = row.body.id;
+        if (typeof frozenClientId !== "string" || !UUID_PATTERN.test(frozenClientId) || frozenClientId !== frozenClientId.toLowerCase()) {
+          throw new OfflineOutboxError("invalid_state", "a create without a canonical client row id cannot be rewritten");
+        }
+        const body = cloneJSON(editedBody) as Record<string, unknown>;
+        if (body.id !== undefined && body.id !== frozenClientId) invalid("client row id cannot change for the same idempotency key");
+        body.id = frozenClientId;
+        if (body.travel_event_id !== undefined && body.travel_event_id !== row.body.travel_event_id) invalid("the frozen travel decision cannot be edited");
+        body.travel_event_id = row.body.travel_event_id;
+        validateOrdinaryCreateBody(body);
+        // Ordinary transactions never re-run server travel defaults on replay.
+        body.auto_link_travel = false;
+        // In-place rewrite: every identity field, the queue position and the
+        // holding state survive; only the never-attempted body content moves,
+        // within this single owner-bound IndexedDB transaction.
+        const rewritten: OfflineOutboxRow = {
+          ...row,
+          state: row.state === "retryWait" ? "pending" : row.state,
+          body: freezeDeep(body),
+          attemptCount: 0,
+          nextAttemptAt: null,
+          lastErrorCode: null,
+          leaseId: null,
+          leaseExpiresAt: null,
+          updatedAt: now,
+        };
+        store.put(rewritten);
+        await finished;
+        return freezeRow(rewritten);
       } catch (error) {
         try { transaction.abort(); } catch { /* already finished */ }
         throw error;
@@ -830,7 +921,7 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
     database.close();
   };
 
-  return { enqueue, list, claimNext, settle, cancelTerminal, cancelUnsentCreate, blockForAuth, resumeAuth, close };
+  return { enqueue, list, claimNext, settle, cancelTerminal, cancelUnsentCreate, rewriteUnsentCreate, blockForAuth, resumeAuth, close };
 }
 
 function outcomeFields(outcome: OfflineOutboxOutcome): Pick<OfflineOutboxRow, "state" | "nextAttemptAt" | "lastErrorCode"> & Partial<Pick<OfflineOutboxRow, "serverVersion">> {

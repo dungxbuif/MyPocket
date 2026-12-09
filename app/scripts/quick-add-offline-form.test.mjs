@@ -1101,6 +1101,36 @@ test("Quick Add offline form paints last-known data, queues, and only reports ve
     assert.equal((await config()).mutates.length, 1, "a conflict is not retried in a loop");
     await evaluate("window.__h.unmount()");
 
+    // A provisional create can be edited after capability failure without a
+    // second create or an early PATCH; its client ID and trip stay frozen.
+    await evaluate("window.__h.reset()");
+    await evaluate("window.__h.setSession('owner-a')");
+    await evaluate("window.__h.seed('owner-a')");
+    await evaluate("window.__h.setMode('offline')");
+    await evaluate("window.__h.mount()");
+    await waitFor(async () => (await text()).includes("Tiền mặt"), "the offline create form to load");
+    await evaluate("window.__h.setAmount('41000')");
+    await evaluate("window.__h.click('Lưu')");
+    await waitFor(async () => (await text()).includes("đang chờ đồng bộ"), "the provisional create to queue");
+    const provisional = (await rows())[0];
+    assert.ok(UUID_PATTERN.test(provisional.body.id));
+    await evaluate("window.__h.unmount()");
+    await evaluate(`window.__h.mount({ transaction: window.__h.transaction({ id: ${JSON.stringify(provisional.body.id)}, amount: 41000, version: 1 }), offlineCreateRowID: ${JSON.stringify(provisional.rowId)} })`);
+    await waitFor(async () => (await text()).includes("Tiền mặt"), "the provisional editor to load");
+    await evaluate("window.__h.setAmount('42000')");
+    await evaluate("window.__h.click('Lưu')");
+    await waitFor(async () => (await text()).includes("đang chờ đồng bộ"), "the rewritten draft to remain queued");
+    const editedProvisional = await rows();
+    assert.equal(editedProvisional.length, 1);
+    assert.equal(editedProvisional[0].rowId, provisional.rowId);
+    assert.equal(editedProvisional[0].idempotencyKey, provisional.idempotencyKey);
+    assert.equal(editedProvisional[0].body.id, provisional.body.id);
+    assert.equal(editedProvisional[0].body.travel_event_id, provisional.body.travel_event_id);
+    assert.equal(editedProvisional[0].body.amount, 42000);
+    assert.equal((await config()).creates.length, 0);
+    assert.equal((await config()).mutates.length, 0);
+    await evaluate("window.__h.unmount()");
+
     console.log("PASS: real Chromium Quick Add offline form — cached paint, queued vs verified, owner switch, fail-closed storage and versioned edit/delete.");
   } finally {
     socket?.close();

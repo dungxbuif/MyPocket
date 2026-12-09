@@ -34,6 +34,11 @@ updated: 2026-12-10
 
 | Gate | Result |
 | --- | --- |
+| Dependent create edit, local | PASS: Chromium IndexedDB outbox 213/213; owner-bound runtime 94/94; Quick Add form 1/1 includes offline provisional create edit, same key/row/client ID/travel, edited amount and zero POST/PATCH. TypeScript and design check pass. |
+| Dependent create edit, full flow | OPEN: root Transactions activation browser proof and disposable real-API attempted create→dependent PATCH readback. Applied projected rows remain locked until server reload. |
+
+| Gate | Result |
+| --- | --- |
 | Never-sent create cancellation | PASS locally: real Chromium IndexedDB outbox 105/105; owner/origin/state/attempt/lease guards and retained cancelled audit. Queue card 6/6; real root-page lifecycle 1/1 verifies confirmation, cancelled state, no POST, logout and owner isolation. Sent create dependencies and provisional create ledger remain OPEN. |
 
 | Gate | Result |

@@ -59,6 +59,7 @@ export type QuickAddErrorCode =
   | "invalid_account"
   | "intent_conflict"
   | "target_busy"
+  | "invalid_state"
   | "auth_unavailable"
   | "session_changed"
   | "storage_unavailable"
@@ -173,6 +174,11 @@ export type QuickAddOfflineRuntime = {
   readonly ownerId: string;
   readonly origin: string;
   enqueueCreate: (input: QuickAddCreateInput) => Promise<QuickAddQueueReceipt>;
+  /** Read one active client-ID create in this owner and origin. */
+  getCreateRow: (rowId: string) => Promise<OfflineOutboxRow | null>;
+  /** Replace an unsent create atomically, preserving its identity and travel. */
+  rewriteUnsentCreate: (rowId: string, body: Record<string, unknown>) => Promise<QuickAddQueueReceipt>;
+  cancelUnsentCreate: (rowId: string) => Promise<void>;
   /** Durable versioned edit/delete intent with an exact target and version. */
   enqueueMutation: (input: QuickAddMutationInput) => Promise<QuickAddQueueReceipt>;
   /**
@@ -384,10 +390,11 @@ function safeSession(read: () => OfflineSenderSession | null): OfflineSenderSess
 function toRuntimeError(error: unknown): QuickAddOfflineError {
   if (error instanceof QuickAddOfflineError) return error;
   const code = (error as { code?: unknown } | null)?.code;
-  if (code === "invalid_payload") return new QuickAddOfflineError("invalid_request", "invalid payload");
+  if (code === "invalid_payload") return new QuickAddOfflineError("invalid_request", error instanceof Error ? error.message : "invalid payload");
   if (code === "invalid_account") return new QuickAddOfflineError("invalid_account", "invalid account");
   if (code === "intent_conflict") return new QuickAddOfflineError("intent_conflict", "intent conflict");
   if (code === "target_busy") return new QuickAddOfflineError("target_busy", "target busy");
+  if (code === "invalid_state") return new QuickAddOfflineError("invalid_state", "intent is no longer editable");
   if (code === "storage_unavailable" || code === "corrupt_store") {
     return new QuickAddOfflineError("storage_unavailable", "durable storage is unavailable");
   }
@@ -504,6 +511,37 @@ export async function openQuickAddOfflineRuntime(
       queued: WAITING_STATES.has(row.state),
       serverApplied: row.state === "applied",
     };
+  }
+
+  async function getCreateRow(rowId: string): Promise<OfflineOutboxRow | null> {
+    ensureOpen();
+    const started = requireOwnedSession();
+    let row: OfflineOutboxRow | undefined;
+    try { row = (await outbox.list()).find(candidate => candidate.rowId === rowId); }
+    catch (error) { throw toRuntimeError(error); }
+    ensureStillOwned(started);
+    return row?.operation === "transaction.create" && UUID_PATTERN.test(String(row.body.id ?? "")) &&
+      row.body.id === String(row.body.id).toLowerCase() && WAITING_STATES.has(row.state) ? row : null;
+  }
+
+  async function rewriteUnsentCreate(rowId: string, body: Record<string, unknown>): Promise<QuickAddQueueReceipt> {
+    ensureOpen();
+    const frozen = structuredClone(body);
+    const started = requireOwnedSession();
+    let row: OfflineOutboxRow;
+    try { row = await outbox.rewriteUnsentCreate(rowId, frozen, now()); }
+    catch (error) { throw toRuntimeError(error); }
+    ensureStillOwned(started);
+    return { rowId: row.rowId, operation: row.operation, idempotencyKey: row.idempotencyKey,
+      targetId: row.targetId, state: row.state, queued: true, serverApplied: false };
+  }
+
+  async function cancelUnsentCreate(rowId: string): Promise<void> {
+    ensureOpen();
+    const started = requireOwnedSession();
+    try { await outbox.cancelUnsentCreate(rowId, now()); }
+    catch (error) { throw toRuntimeError(error); }
+    ensureStillOwned(started);
   }
 
   async function enqueueMutation(input: QuickAddMutationInput): Promise<QuickAddQueueReceipt> {
@@ -642,5 +680,5 @@ export async function openQuickAddOfflineRuntime(
     }
   }
 
-  return { ownerId, origin, enqueueCreate, enqueueMutation, findReusableIntent, drain, listStatuses, blockAuth, resumeAuth, close };
+  return { ownerId, origin, enqueueCreate, getCreateRow, rewriteUnsentCreate, cancelUnsentCreate, enqueueMutation, findReusableIntent, drain, listStatuses, blockAuth, resumeAuth, close };
 }

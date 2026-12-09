@@ -125,8 +125,9 @@ const suite = String.raw`async () => {
       note: body.note === undefined ? null : body.note,
       included_in_reports: body.included_in_reports,
       transfer_id: null,
+      version: 1,
     },
-    meta: { mutation: { operation: "transaction.create", idempotency_key: key, status: "applied", replayed: replayed } },
+    meta: { mutation: { operation: "transaction.create", idempotency_key: key, status: "applied", replayed: replayed, resources: [{ type: "transaction", id: typeof body.id === "string" ? body.id : "tx-" + key, version: 1 }] } },
   });
 
   const transferReceipt = (ownerId, body, key, replayed) => {
@@ -570,6 +571,27 @@ const suite = String.raw`async () => {
   const statusesAfterFailure = await runtimeA.listStatuses();
   check("a failed save is not queued", statusesAfterFailure.length === statusCountBefore && statusesAfterFailure.every((row) => row.idempotencyKey !== keyG), statusesAfterFailure.length);
   check("a failed save sends nothing", creates.length === createCountBefore);
+
+  const editClientID = crypto.randomUUID();
+  const editCreate = await runtimeA.enqueueCreate({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: makeTx({ id: editClientID, amount: 19000, auto_link_travel: false }) });
+  check("runtime exposes the exact queued create", (await runtimeA.getCreateRow(editCreate.rowId))?.body.id === editClientID);
+  const rewritten = await runtimeA.rewriteUnsentCreate(editCreate.rowId, makeTx({ id: editClientID, amount: 21000, auto_link_travel: false }));
+  check("runtime rewrite preserves the receipt and edits the body", rewritten.rowId === editCreate.rowId && (await runtimeA.getCreateRow(editCreate.rowId))?.body.amount === 21000);
+  session = SESSION_B;
+  check("another owner cannot read queued create", (await codes(() => runtimeA.getCreateRow(editCreate.rowId))) === "session_changed");
+  session = SESSION_A;
+  await runtimeA.cancelUnsentCreate(editCreate.rowId);
+  check("runtime cancel removes the provisional create", (await runtimeA.getCreateRow(editCreate.rowId)) === null);
+  const offlineClientID = crypto.randomUUID();
+  const offlineCreate = await runtimeA.enqueueCreate({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: makeTx({ id: offlineClientID, amount: 23000, auto_link_travel: false }) });
+  capabilityMode = "not_supported";
+  await runtimeA.drain();
+  const offlineBefore = await runtimeA.getCreateRow(offlineCreate.rowId);
+  check("capability failure leaves a never-sent create editable", offlineBefore?.state === "retryWait" && offlineBefore.attemptCount === 1 && offlineBefore.lastErrorCode === "CAPABILITY_NOT_SUPPORTED");
+  await runtimeA.rewriteUnsentCreate(offlineCreate.rowId, makeTx({ id: offlineClientID, amount: 24000, auto_link_travel: false }));
+  check("offline retry draft keeps its identity and edited amount", (await runtimeA.getCreateRow(offlineCreate.rowId))?.body.amount === 24000);
+  await runtimeA.cancelUnsentCreate(offlineCreate.rowId);
+  check("offline retry draft can be cancelled without a DELETE", (await runtimeA.getCreateRow(offlineCreate.rowId)) === null);
 
   await runtimeA.close();
   check("a closed runtime refuses new saves", (await codes(() => runtimeA.enqueueCreate({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: makeTx() }))) === "closed");

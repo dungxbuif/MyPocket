@@ -10,6 +10,16 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: edit an offline-created transaction — 2026-12-10
+
+- A provisional ordinary transaction opens the editor. Before any HTTP send,
+  saving changes the durable create in place with the same client ID, key and
+  travel choice. After a send attempt, a dependent edit waits for the create's
+  verified receipt version before its first PATCH. A capability rejection
+  before HTTP still allows editing or cancellation. Applied projected rows
+  wait for a fresh server read before editing. Local Chromium form, runtime
+  and IndexedDB checks pass; real-API update and deployed-host UAT remain open.
+
 ## Unreleased: stable IDs and provisional offline creates — 2026-12-10
 
 - New web ordinary creates freeze a deterministic native-compatible client row

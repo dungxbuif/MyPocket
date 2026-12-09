@@ -38,14 +38,30 @@ changed. Disposable Go/PostgreSQL/Redis/Chromium proof confirms ordered POST
 then DELETE, the verified version, one final ledger row from a separate
 transaction and no balance drift. Deployed-host UAT remains open.
 
+### Edit a provisional ordinary transaction (local)
+
+Open the provisional row in Transactions to change ordinary fields. If the
+create has not reached HTTP, Save atomically replaces its queued body under
+the same `Idempotency-Key` and client `id`; its explicit travel choice stays
+fixed. A first failed capability check is also safe to edit: it acquired one
+local lease but sent no POST. If a create could have reached HTTP, Save queues
+one `transaction.update` for the client ID. The child waits for the verified
+create receipt; its first claim replaces the local `expected_version`
+placeholder with the persisted receipt version before PATCH. A second waiting
+change to that target is refused. An applied projected row without a fresh
+server ledger copy cannot be edited or bulk deleted. These are web client
+rules; no endpoint, payload shape, schema, or migration changed.
+
 ### Never-sent create cancellation (local)
 
 The browser outbox exposes `cancelUnsentCreate(rowId)` for the currently
 authenticated owner and API origin. An atomic IndexedDB transition marks only
-`transaction.create` in `pending` or `blockedAuth` with `attemptCount=0` and
-no lease as `cancelled`; it keeps the frozen key/body and audit row. A sender
-can no longer claim that row. `sending`, `retryWait`, any attempted or
-terminal row, foreign owner/origin and transfer create fail closed. No HTTP
+`transaction.create` in `pending`, `retryWait`, or `blockedAuth` with no lease
+and proof that no HTTP POST occurred as `cancelled`; it keeps the frozen
+key/body and audit row. Proof is either zero claims, or exactly one claim
+ending in `CAPABILITY_*` before HTTP. A sender can no longer claim that row.
+An ambiguous network write, later attempt, terminal row, foreign owner/origin
+and transfer create fail closed. No HTTP
 request is made by cancellation. The queue card exposes the action only for
 an eligible ordinary create, after confirmation. A create already attempted
 must be resolved with its stable key/receipt before a dependent delete can be

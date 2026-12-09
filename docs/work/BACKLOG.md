@@ -20,6 +20,17 @@ updated: 2026-12-10
 
 ## Offline transaction continuation — 2026-12-10
 
+Local dependent-edit continuation: a provisional client-ID create opens the
+editor. A create whose key could not have reached HTTP rewrites its durable
+body atomically; after a send claim, the edit is a waiting child PATCH and
+uses the parent receipt version at first claim. The first failed capability
+check counts as a lease but proves no POST, so the draft remains editable or
+cancellable. Applied projected rows without a fresh server copy stay out of
+single and bulk editing. Chromium outbox 213/213, runtime 94/94, and focused
+form 1/1 pass. Still open: real-API create→update proof, root-page editor
+activation proof, full-network bootstrap, deployed-host UAT, and broad native
+UI/function parity.
+
 The next local dependency slice now lets the owner cancel an ordinary create
 from the queue only while it is provably never sent (atomic outbox guard,
 confirmation, retained audit row). Real Chromium IndexedDB 105/105, queue UI

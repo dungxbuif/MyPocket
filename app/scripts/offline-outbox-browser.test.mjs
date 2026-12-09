@@ -554,6 +554,121 @@ const suite = String.raw`async () => {
   check("legacy applied parent without receipt version cannot release child by guess", (await dm.claimNext(base + 1000)) === null);
   await dm.close();
 
+  // Unsent create rewrite: atomically rewrite only this owner's provably
+  // unsent ordinary client-ID create in one IndexedDB transaction. The
+  // idempotency key, row id, client row id, owner, origin, frozen travel
+  // decision and auto_link_travel:false survive; every ordinary create
+  // field is revalidated; anything sent, attempted, terminal, cancelled,
+  // foreign or legacy-no-ID refuses with no write; a sender claim that
+  // leased the row first makes the rewrite fail closed with its lease and
+  // frozen body untouched.
+  const rwOrigin = "https://api.example.com/rewrite";
+  const rwEdited = {
+    wallet_id: "wallet-r2",
+    type: "income",
+    amount: 32000,
+    occurred_at: "2026-12-09T04:00:00Z",
+    category_id: "category-r2",
+    jar_id: "jar-r2",
+    included_in_reports: false,
+    note: "rewritten",
+  };
+  const rw = await mod.openOfflineOutbox({ ownerId: "owner-rw", origin: rwOrigin, leaseDurationMs: 60000 });
+  check("rewriteUnsentCreate API exists", typeof rw.rewriteUnsentCreate === "function");
+  if (typeof rw.rewriteUnsentCreate === "function") {
+    const rwID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const rwKey = crypto.randomUUID();
+    const rwRow = await rw.enqueue({ operation: "transaction.create", idempotencyKey: rwKey, body: Object.assign({}, txBody, { id: rwID, amount: 31000, travel_event_id: "trip-rw" }) });
+    let rwDone = null;
+    const rwCode = await codes(async () => { rwDone = await rw.rewriteUnsentCreate(rwRow.rowId, rwEdited); });
+    check("unsent create rewrite succeeds", rwCode === "none" && !!rwDone && rwDone.rowId === rwRow.rowId, rwCode);
+    check("rewrite keeps the same key and row identity", !!rwDone && rwDone.idempotencyKey === rwKey && rwDone.rowId === rwRow.rowId && rwDone.operation === "transaction.create" && rwDone.targetId === null);
+    check("rewrite preserves the frozen client row id", !!rwDone && rwDone.body.id === rwID);
+    check("rewrite applies the edited ordinary fields", !!rwDone && rwDone.body.amount === 32000 && rwDone.body.wallet_id === "wallet-r2" && rwDone.body.type === "income" && rwDone.body.category_id === "category-r2" && rwDone.body.jar_id === "jar-r2" && rwDone.body.included_in_reports === false && rwDone.body.note === "rewritten" && rwDone.body.occurred_at === "2026-12-09T04:00:00Z");
+    check("rewrite preserves the frozen travel decision", !!rwDone && rwDone.body.travel_event_id === "trip-rw" && rwDone.body.auto_link_travel === false);
+    check("rewritten row stays unsent and lease-free", !!rwDone && rwDone.state === "pending" && rwDone.attemptCount === 0 && rwDone.leaseId === null && rwDone.leaseExpiresAt === null && rwDone.nextAttemptAt === null);
+    check("rewritten row is frozen", !!rwDone && Object.isFrozen(rwDone) && Object.isFrozen(rwDone.body));
+    const rwRowsAfter = await rw.list();
+    check("rewrite is durable with exactly one audit row", rwRowsAfter.length === 1 && rwRowsAfter[0].rowId === rwRow.rowId && JSON.stringify(rwRowsAfter[0].body) === JSON.stringify(rwDone.body));
+    check("re-enqueueing the edited body dedupes to the rewritten row", (await rw.enqueue({ operation: "transaction.create", idempotencyKey: rwKey, body: Object.assign({}, rwEdited, { id: rwID, travel_event_id: "trip-rw", auto_link_travel: true }) })).rowId === rwRow.rowId);
+    check("re-enqueueing the superseded body conflicts", (await codes(() => rw.enqueue({ operation: "transaction.create", idempotencyKey: rwKey, body: Object.assign({}, txBody, { id: rwID, amount: 31000, travel_event_id: "trip-rw" }) }))) === "intent_conflict");
+    const rwClaim = await rw.claimNext(base);
+    check("the rewritten create is claimed with the edited body", !!rwClaim && rwClaim.row.rowId === rwRow.rowId && rwClaim.row.body.amount === 32000 && rwClaim.row.idempotencyKey === rwKey && rwClaim.row.attemptCount === 1);
+    await rw.settle({ rowId: rwRow.rowId, leaseId: rwClaim.leaseId, outcome: { type: "applied", resourceIds: [rwID], resourceVersion: 1 } });
+    check("the applied rewritten create can no longer be rewritten", (await codes(() => rw.rewriteUnsentCreate(rwRow.rowId, rwEdited))) === "invalid_state");
+
+    // A sender claim leases the row first: the racing rewrite fails closed.
+    const rwRowB = await rw.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, txBody, { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", amount: 1234 }) });
+    const rwSendingClaim = await rw.claimNext(base + 1000);
+    check("a sending create refuses the rewrite", !!rwSendingClaim && rwSendingClaim.row.rowId === rwRowB.rowId && (await codes(() => rw.rewriteUnsentCreate(rwRowB.rowId, Object.assign({}, rwEdited, { amount: 4444 })))) === "invalid_state");
+    const rwSendingRow = (await rw.list()).find((row) => row.rowId === rwRowB.rowId);
+    check("the refused rewrite leaves the lease and frozen body untouched", rwSendingRow.state === "sending" && rwSendingRow.leaseId === rwSendingClaim.leaseId && rwSendingRow.body.amount === 1234);
+    await rw.settle({ rowId: rwRowB.rowId, leaseId: rwSendingClaim.leaseId, outcome: { type: "retry", at: base + 200000, errorCode: "timeout" } });
+    check("an attempted create refuses the rewrite", (await codes(() => rw.rewriteUnsentCreate(rwRowB.rowId, Object.assign({}, rwEdited, { amount: 5555 })))) === "invalid_state" && (await rw.list()).find((row) => row.rowId === rwRowB.rowId).body.amount === 1234);
+
+    // A never-sent cancellation, a legacy no-ID create and foreign scopes all
+    // refuse with no write.
+    const rwRowC = await rw.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, txBody, { id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", amount: 2222 }) });
+    await rw.cancelUnsentCreate(rwRowC.rowId);
+    check("a cancelled create refuses the rewrite", (await codes(() => rw.rewriteUnsentCreate(rwRowC.rowId, Object.assign({}, rwEdited, { amount: 3333 })))) === "invalid_state" && (await rw.list()).find((row) => row.rowId === rwRowC.rowId).body.amount === 2222);
+    const rwLegacyKey = crypto.randomUUID();
+    const rwLegacy = await rw.enqueue({ operation: "transaction.create", idempotencyKey: rwLegacyKey, body: Object.assign({}, txBody, { amount: 2100 }) });
+    check("a legacy no-ID create is ineligible for the rewrite", (await codes(() => rw.rewriteUnsentCreate(rwLegacy.rowId, rwEdited))) === "invalid_state" && (await rw.list()).find((row) => row.rowId === rwLegacy.rowId).body.amount === 2100);
+    const rwRowD = await rw.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, txBody, { id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", amount: 2400 }) });
+    const rwForeign = await mod.openOfflineOutbox({ ownerId: "owner-rw-foreign", origin: rwOrigin });
+    check("another owner cannot rewrite an unsent create", (await codes(() => rwForeign.rewriteUnsentCreate(rwRowD.rowId, rwEdited))) === "invalid_state");
+    await rwForeign.close();
+    const rwOtherOrigin = await mod.openOfflineOutbox({ ownerId: "owner-rw", origin: "https://other.example.com" });
+    check("another origin cannot rewrite an unsent create", (await codes(() => rwOtherOrigin.rewriteUnsentCreate(rwRowD.rowId, rwEdited))) === "invalid_state");
+    await rwOtherOrigin.close();
+    check("unknown row cannot be rewritten", (await codes(() => rw.rewriteUnsentCreate("no-such-row", rwEdited))) === "invalid_state");
+    check("the refused rewrites left the row untouched", (await rw.list()).find((row) => row.rowId === rwRowD.rowId).body.amount === 2400 && (await rw.list()).find((row) => row.rowId === rwRowD.rowId).state === "pending");
+    const rwTransfer = await rw.enqueue({ operation: "transfer.create", idempotencyKey: crypto.randomUUID(), body: { source_wallet_id: "w1", destination_wallet_id: "w2", amount: 700, occurred_at: "2026-12-08T03:00:00Z" } });
+    check("transfer.create cannot be rewritten through this API", (await codes(() => rw.rewriteUnsentCreate(rwTransfer.rowId, rwEdited))) === "invalid_state");
+    const rwUpdate = await rw.enqueue({ operation: "transaction.update", idempotencyKey: crypto.randomUUID(), targetId: "tx-rw-server", body: updateBody });
+    check("an update cannot be rewritten through this API", (await codes(() => rw.rewriteUnsentCreate(rwUpdate.rowId, rwEdited))) === "invalid_state");
+    const rwDelete = await rw.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: "tx-rw-server-2", body: { expected_version: 2 } });
+    check("a delete cannot be rewritten through this API", (await codes(() => rw.rewriteUnsentCreate(rwDelete.rowId, rwEdited))) === "invalid_state");
+
+    // The edited body is validated with the full ordinary-create contract and
+    // the frozen identity/travel fields cannot be smuggled around.
+    check("rewrite with a zero amount is rejected", (await codes(() => rw.rewriteUnsentCreate(rwRowD.rowId, Object.assign({}, rwEdited, { amount: 0 })))) === "invalid_payload");
+    check("rewrite with a rolled-over instant is rejected", (await codes(() => rw.rewriteUnsentCreate(rwRowD.rowId, Object.assign({}, rwEdited, { occurred_at: "2026-02-31T03:00:00Z" })))) === "invalid_payload");
+    const rwNoCategory = Object.assign({}, rwEdited);
+    delete rwNoCategory.category_id;
+    check("rewrite with a missing category is rejected", (await codes(() => rw.rewriteUnsentCreate(rwRowD.rowId, rwNoCategory))) === "invalid_payload");
+    check("rewrite with a wrong type is rejected", (await codes(() => rw.rewriteUnsentCreate(rwRowD.rowId, Object.assign({}, rwEdited, { type: "transfer" })))) === "invalid_payload");
+    const rwNonObject = "not-an-object";
+    check("rewrite with a non-object body is rejected", (await codes(() => rw.rewriteUnsentCreate(rwRowD.rowId, rwNonObject))) === "invalid_payload");
+    check("rewrite with a changed client row id is rejected", (await codes(() => rw.rewriteUnsentCreate(rwRowD.rowId, Object.assign({}, rwEdited, { id: "ffffffff-ffff-4fff-8fff-ffffffffffff" })))) === "invalid_payload");
+    check("rewrite with a changed travel decision is rejected", (await codes(() => rw.rewriteUnsentCreate(rwRowD.rowId, Object.assign({}, rwEdited, { travel_event_id: "trip-other" })))) === "invalid_payload");
+    check("every rejected rewrite left the frozen body untouched", (await rw.list()).find((row) => row.rowId === rwRowD.rowId).body.amount === 2400 && (await rw.list()).find((row) => row.rowId === rwRowD.rowId).body.id === "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
+    check("rewrite forces auto_link_travel false even when re-enabled", (await codes(() => rw.rewriteUnsentCreate(rwRowD.rowId, Object.assign({}, rwEdited, { auto_link_travel: true })))) === "none" && (await rw.list()).find((row) => row.rowId === rwRowD.rowId).body.auto_link_travel === false);
+    await rw.close();
+
+    // A logout-held unsent create may still be rewritten in place; the edited
+    // body survives an adapter reopen and is sent after resume.
+    const rb = await mod.openOfflineOutbox({ ownerId: "owner-rw-auth", origin: rwOrigin, leaseDurationMs: 60000 });
+    const rbID = "12121212-1212-4121-8121-121212121212";
+    const rbKey = crypto.randomUUID();
+    const rbRow = await rb.enqueue({ operation: "transaction.create", idempotencyKey: rbKey, body: Object.assign({}, txBody, { id: rbID, amount: 7100 }) });
+    await rb.blockForAuth();
+    const rbRewritten = await rb.rewriteUnsentCreate(rbRow.rowId, Object.assign({}, rwEdited, { amount: 7200 }));
+    check("a blocked unsent create can be rewritten in place", rbRewritten.state === "blockedAuth" && rbRewritten.body.amount === 7200 && rbRewritten.attemptCount === 0 && rbRewritten.idempotencyKey === rbKey);
+    await rb.close();
+    const rb2 = await mod.openOfflineOutbox({ ownerId: "owner-rw-auth", origin: rwOrigin, leaseDurationMs: 60000 });
+    const rbReopened = (await rb2.list()).find((row) => row.rowId === rbRow.rowId);
+    check("the rewritten blocked body survives an adapter reopen", rbReopened.body.amount === 7200 && rbReopened.body.id === rbID && rbReopened.state === "blockedAuth" && rbReopened.body.auto_link_travel === false);
+    await rb2.resumeAuth();
+    const rbClaim = await rb2.claimNext(base + 3000);
+    check("the resumed rewritten create sends the edited body", !!rbClaim && rbClaim.row.rowId === rbRow.rowId && rbClaim.row.body.amount === 7200 && rbClaim.row.idempotencyKey === rbKey);
+    await rb2.settle({ rowId: rbRow.rowId, leaseId: rbClaim.leaseId, outcome: { type: "applied", resourceIds: [rbID], resourceVersion: 1 } });
+    check("a rewritten create settles exactly once per claim", (await rb2.claimNext(base + 4000)) === null);
+    await rb2.close();
+  } else {
+    await rw.close();
+  }
+
   // Storage failures fail closed: no in-memory or keyless fallback.
   const realOpen = indexedDB.open;
   indexedDB.open = function () { throw new DOMException("denied", "SecurityError"); };

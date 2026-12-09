@@ -238,3 +238,48 @@ with no remaining row or balance effect from the create→delete pair. Root
 browser lifecycle and form acceptance pass 1/1 each. Remaining work includes
 the dependent edit path, full-network PWA bootstrap, deployed-host UAT, and
 broader native UI/function parity.
+
+## Dependent edit design continuation — 2026-12-10
+
+The Transactions list may open the ordinary editor for an owner-bound
+provisional create only when its client ID matches one active durable create
+in the current origin. The editor receives that row identity explicitly;
+an unrelated server row or historical no-ID create keeps its existing path.
+The form loads the same owner-scoped wallet/category snapshots and preserves
+the create's fixed travel decision. A save uses the edited ordinary fields.
+
+For a create that is still `pending` or `blockedAuth`, has zero attempts and
+no lease, rewrite the frozen create body atomically in IndexedDB while keeping
+the same key, row ID, client ID, owner, origin and fixed travel decision. This
+is safe because no POST has started. If a sender claim races the rewrite, the
+rewrite must fail closed; the editor can then queue a dependent update using a
+fresh key against the parent ID. A historical id-less create is ineligible.
+
+For a create with any send attempt, persist a new `transaction.update` child
+with a fresh key and a local version placeholder. The existing parent gate
+holds it until the create receipt is verified; first claim replaces the
+placeholder with the persisted server version before HTTP. Once the child has
+been attempted, its body and key remain immutable. The projection overlays a
+waiting child only after the parent row is represented at the matching
+version, shows pending content/totals, and yields to a newer server row.
+Only one active child per target is allowed; terminal parent discard
+cascades to an unattempted child. No travel, transfer, credit or adjustment
+editor behavior changes. Verification: RED IndexedDB rewrite/claim race and
+owner isolation, root Chromium editor flows, real API create→update receipt
+and version/balance readback, then design/typecheck/build/diff gates.
+
+### Local implementation reconciliation
+
+The sender claims before its fresh capability check. A first claim ending in
+`CAPABILITY_*` proves zero HTTP POSTs despite `attemptCount=1`; the outbox now
+allows rewrite/cancellation for that exact state with no lease. Any later
+claim or ambiguous network failure remains frozen. Rewrite turns `retryWait`
+back into `pending`, clears its capability error, and retains key, client ID,
+row ID, FIFO position and travel choice. The Transactions list opens only a
+waiting owner-bound client-ID create. An applied projected create without a
+fresh server ledger copy is locked from edit and bulk delete. The editor
+queues dependent PATCH after attempted create and a local, provably unsent
+create is rewritten in place; delete cancels the same safe draft. Chromium
+outbox 213/213, owner-bound runtime 94/94, and form 1/1 pass, including a
+capability-blocked provisional edit with zero POST/PATCH. Root page activation
+and disposable real API create→update remain the next acceptance gates.

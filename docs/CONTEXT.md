@@ -26,9 +26,14 @@ updated: 2026-12-10
 
 New ordinary offline creates now freeze a native-compatible client row ID,
 require the `client_ids` capability, validate the matching receipt ID and
-appear as provisional read-only Transactions rows until the server row catches
+appear as provisional Transactions rows until the server row catches
 up. The disposable real-API create/replay test passed. Historical no-ID queue
-rows retain their frozen body. Sent-parent edit/delete and broader mobile
+rows retain their frozen body. A provisional row now opens an owner-bound editor:
+provably unsent creates rewrite in place, while attempted creates queue a
+dependent versioned update behind the verified parent receipt. A first
+capability rejection is provably unsent despite one lease; later attempts
+remain immutable. Applied but not yet reloaded projected rows cannot enter
+the editor or bulk delete. Broader mobile
 parity remain open; no deployment was made.
 
 The current local continuation adds a dependent delete request for an
@@ -37,7 +42,8 @@ persists the verified create receipt version and freezes that version into
 the child before its first lease. Terminal parent discard cascades to an
 unsent child; attempted children cannot be silently cancelled. Queue UI and
 bulk-selection guards are wired. The disposable real-API create→delete chain
-passed; dependent edit and deployed-host UAT remain open.
+passed; dependent edit has a local Chromium form proof, while its real-API
+chain and deployed-host UAT remain open.
 
 An additional local slice now offers confirmed cancellation for a queued
 ordinary create that has never been sent. The outbox verifies owner, origin,

@@ -16,6 +16,7 @@ import { fetchJarMonth, type JarMonthSummary } from "../../services/jars";
 import { isMonthKey, jarAssignmentNeedsSelection } from "../../services/monthJarLogic";
 import { openQuickAddReadCache, type QuickAddReadCache } from "../../services/quickAddReadCache";
 import { deriveClientTransactionRowId } from "../../services/clientTransactionId";
+import { isProvablyUnsentCreate } from "../../services/offlineOutbox";
 import {
   openQuickAddOfflineRuntime,
   QuickAddOfflineError,
@@ -172,7 +173,7 @@ function queueMessage(operation: QuickAddOfflineOperation, category: QuickAddCre
   return operation === "transfer.create" ? COPY.queuedTransfer : COPY.queued;
 }
 
-export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onDuplicate, transaction, duplicateFrom, initialWalletID, transferOnly = false }: { onClose: () => void; onSaved: () => void; onQueueChanged?: () => void; onAiEntry?: () => void; onDuplicate?: () => void; transaction?: Transaction; duplicateFrom?: Transaction; initialWalletID?: string; transferOnly?: boolean }) {
+export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onDuplicate, transaction, offlineCreateRowID, duplicateFrom, initialWalletID, transferOnly = false }: { onClose: () => void; onSaved: () => void; onQueueChanged?: () => void; onAiEntry?: () => void; onDuplicate?: () => void; transaction?: Transaction; offlineCreateRowID?: string; duplicateFrom?: Transaction; initialWalletID?: string; transferOnly?: boolean }) {
   const timezone = useAccountTimezone();
   const [mode, setMode] = useState<"transaction" | "transfer">(transferOnly ? "transfer" : "transaction");
   const [state, setState] = useState(() => ({ ...initialState(transaction ?? duplicateFrom, timezone), walletID: transaction?.wallet_id ?? duplicateFrom?.wallet_id ?? initialWalletID ?? "" }));
@@ -543,6 +544,41 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
     await reportQueuedReceipt(runtime, receipt);
   };
 
+  const submitQueuedCreateEdit = async (input: TransactionInput): Promise<void> => {
+    if (!transaction || !offlineCreateRowID) return;
+    const opened = await openOwnedRuntime();
+    if (!opened) return;
+    const { runtime } = opened;
+    const parent = await runtime.getCreateRow(offlineCreateRowID);
+    if (!parent || parent.body.id !== transaction.id) { setError(COPY.intentConflict); return; }
+    const patch = buildQuickAddTransactionUpdateBody(input, 1);
+    if (isProvablyUnsentCreate(parent)) {
+      // The sender has never claimed this key. Keep the original client ID and
+      // frozen travel choice while replacing the ordinary fields in one write.
+      const body = { ...parent.body, ...patch };
+      delete body.expected_version;
+      try {
+        const receipt = await runtime.rewriteUnsentCreate(parent.rowId, body);
+        await reportQueuedReceipt(runtime, receipt);
+        return;
+      } catch (caught) {
+        // A sender claim may win the IndexedDB transaction race. Re-read before
+        // choosing the dependent PATCH; any other state stays fail-closed.
+        if (!(caught instanceof QuickAddOfflineError) || caught.code !== "invalid_state") {
+          setError(enqueueErrorMessage(caught)); return;
+        }
+        const latest = await runtime.getCreateRow(offlineCreateRowID);
+        if (!latest || latest.body.id !== transaction.id || isProvablyUnsentCreate(latest)) {
+          setError(COPY.intentConflict); return;
+        }
+      }
+    }
+    // The first create may already have reached the server. The outbox holds
+    // this PATCH until its parent has a verified receipt, then freezes the
+    // receipt's actual version into the child before its first HTTP claim.
+    await submitMutationThroughRuntime("transaction.update", transaction.id, patch);
+  };
+
   const submit = async () => {
     if (saving || loading) return;
     if (mode === "transfer") {
@@ -600,6 +636,10 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
       setError("");
       setQueueCategory(null);
       if (transaction) {
+        if (offlineCreateRowID) {
+          await submitQueuedCreateEdit(input);
+          return;
+        }
         if (!Number.isSafeInteger(transaction.version) || transaction.version <= 0) {
           setError(COPY.versionUnavailable);
           return;
@@ -629,6 +669,27 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
       setSaving(true);
       setError("");
       setQueueCategory(null);
+      if (offlineCreateRowID) {
+        const opened = await openOwnedRuntime();
+        if (!opened) return;
+        const parent = await opened.runtime.getCreateRow(offlineCreateRowID);
+        if (!parent || parent.body.id !== transaction.id) { setError(COPY.intentConflict); return; }
+        if (isProvablyUnsentCreate(parent)) {
+          try {
+            await opened.runtime.cancelUnsentCreate(parent.rowId);
+            onQueueChanged?.(); onSaved(); onClose();
+            return;
+          } catch (caught) {
+            if (!(caught instanceof QuickAddOfflineError) || caught.code !== "invalid_state") {
+              setError(enqueueErrorMessage(caught)); return;
+            }
+            const latest = await opened.runtime.getCreateRow(offlineCreateRowID);
+            if (!latest || latest.body.id !== transaction.id || isProvablyUnsentCreate(latest)) {
+              setError(COPY.intentConflict); return;
+            }
+          }
+        }
+      }
       const payload = buildQuickAddTransactionDeleteBody(transaction.version);
       await submitMutationThroughRuntime("transaction.delete", transaction.id, payload);
     } catch {

@@ -1,7 +1,7 @@
 import { BaseButton } from "../atoms/BaseButton";
 import { SurfaceCard } from "../atoms/SurfaceCard";
 import { Text } from "../atoms/Text";
-import type { OfflineOutboxRow } from "../../services/offlineOutbox";
+import { isProvablyUnsentCreate, type OfflineOutboxRow } from "../../services/offlineOutbox";
 import { isCanonicalLowercaseUuid } from "../../services/clientTransactionId";
 import type { QuickAddQueueSnapshot } from "../../services/quickAddQueueLifecycle";
 import { formatVND } from "../utils/format";
@@ -141,12 +141,10 @@ export function QuickAddQueueStatus({ snapshot, onRetry, rows, onReloadServer, o
         <div className="mt-3 space-y-3">
           {mutationRows.map((row) => {
             const terminal = row.state === "conflict" || row.state === "rejected";
-            const unsentCreate = row.operation === "transaction.create" &&
-              (row.state === "pending" || row.state === "blockedAuth") &&
-              row.attemptCount === 0 && row.leaseId === null && row.leaseExpiresAt === null;
+            const unsentCreate = isProvablyUnsentCreate(row);
             const clientId = row.operation === "transaction.create" && isCanonicalLowercaseUuid(row.body.id) ? row.body.id : null;
             const childWaiting = clientId !== null && (rows ?? []).some(candidate => candidate.ownerId === snapshot.ownerId && candidate.targetId === clientId && (candidate.operation === "transaction.update" || candidate.operation === "transaction.delete") && (candidate.state === "pending" || candidate.state === "sending" || candidate.state === "retryWait" || candidate.state === "blockedAuth"));
-            const attemptedCreate = clientId !== null && row.attemptCount > 0 && !terminal && row.state !== "applied" && !childWaiting;
+            const attemptedCreate = clientId !== null && !unsentCreate && row.attemptCount > 0 && !terminal && row.state !== "applied" && !childWaiting;
             return (
               <div key={row.rowId} className="space-y-1">
                 <div className="flex items-start justify-between gap-3">
