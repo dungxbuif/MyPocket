@@ -35,6 +35,39 @@ existing owner-isolation assertions are unchanged. `npm run check:design`,
 `npm run test:design` and `npm run build` pass. Deployed-host authenticated UAT
 remains open.
 
+## Web real-API browser acceptance — 2026-12-08
+
+`npm run test:reports-real-api` builds a disposable PostgreSQL/Redis/Go
+stack, serves the real root app through Vite and drives `/reports` in headless
+Chromium at 375 px and 1440 px. It uses owner-authenticated APIs for all
+fixtures and read-only SQL for ledger readback; no HTTP is stubbed.
+
+At 375 px, with the browser clock frozen at `2026-11-30T17:30:00Z` and the
+browser timezone set to UTC while the account timezone is
+`Asia/Ho_Chi_Minh`, the page requested the account-local `2026-12` monthly
+report and Insider (not UTC `2026-11`) with no wallet filter. Rendered income,
+expense, net, both category groups, the activity count, Insider average/days,
+the comparison bar aria-label and both daily trend polylines matched the real
+API response; read-only SQL matched the API totals and category facts. The
+pre-boundary expense and the `included_in_reports=false` expense were excluded.
+
+The visible shared `Chọn ví giao dịch` picker listed both owner-A wallets.
+Selecting the primary wallet issued real `wallet_id`-scoped report/Insider
+requests and repainted only that wallet's totals, one category group and its
+Insider rows, with API/SQL agreement. A full deep-link reload restored the
+authenticated aggregate report with no stale wallet filter. At 1440 px the
+report remained reachable without horizontal overflow and the selector opened
+and closed its sheet.
+
+A fresh owner-B browser document painted only B's real API values and labels,
+never A's money, category/wallet names or IDs. B's monthly report with A's
+wallet returned a real 404, B's Insider with A's wallet returned no A rows, and
+every request carried the active owner's Bearer. The whole run recorded no
+fatal console error, uncaught exception or token/password in URLs, console or
+captured API output. Same-instance first-frame ownership remains covered by
+`npm run test:reports-owner-switch`; authenticated deployed-host `/reports` UAT
+remains open.
+
 ## Web owner isolation — 2026-12-08
 
 `ReportsPanel` is bound to the authenticated owner as well as the account month

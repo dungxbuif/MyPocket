@@ -47,6 +47,25 @@ A's values with a real 404 cross-owner PATCH. `test:transaction-jars`,
 `check:design`, `test:design` and `build` pass; no product source changed.
 Authenticated deployed-host transaction UAT remains open.
 
+Reports now has a disposable real-API acceptance (`npm run test:reports-real-api`,
+1/1) at 375 px and 1440 px. With the browser clock frozen at the
+`Asia/Ho_Chi_Minh` month boundary (`2026-11-30T17:30:00Z`, still November in
+UTC) and the browser timezone set to UTC, the real `/reports` route requested
+account-local `2026-12` with A's Bearer and no wallet filter. It painted
+API-derived income 5,000,000 đ, expense 500,000 đ, net 4,500,000 đ, two
+API-ordered category groups, Insider average/days, and trend polylines that
+matched the real API; read-only SQL matched the totals/categories, and a
+pre-boundary expense plus an `included_in_reports=false` expense were excluded.
+The visible shared picker listed both owner-A wallets; selecting the primary
+wallet scoped both report APIs and repainted only 5,000,000 đ / 300,000 đ /
+4,700,000 đ with one category and its Insider rows. A deep-link reload restored
+the aggregate with no stale filter; 1440 px had no overflow. A fresh owner-B
+document painted only B's real values, B's cross-owner monthly report returned a
+real 404, and B's A-wallet Insider returned no rows. `test:reports-owner-switch`
+(7/7), `check:design`, `test:design` and `build` pass; no product source
+changed. Authenticated deployed-host Reports UAT remains open, and the Draft MR
+!34 month picker stays excluded.
+
 Protected `prod-0.0.9` and `prod-0.0.10` app pipelines passed but ops rolled
 back service images. The first attempt safely backed up and migrated schema
 61→63. The next diagnostic receipt revealed that the new worker exited because
@@ -88,6 +107,16 @@ and authenticated content; no width overflows and no fatal console error is
 recorded. No product code changed; authenticated deployed-host shortcut UAT
 remains open.
 
+Overview → wallet-list → scoped-ledger now has one real-API browser journey
+(`npm run test:wallet-detail-real-api`, 1/1 in 7.5 s). Owner A starts at `/`,
+clicks the visible Overview `Quản lý`, asserts `/account/wallets` plus the
+basic/goal/credit owner wallet list, then continues the existing basic main-row
+to `/transactions?wallet_id=<basic id>` with the same included/excluded ledger
+assertions. The distinct `Chi tiết`, reloads, owner B/401, read-only SQL and
+375 px/desktop checks are unchanged; `check:design`, `test:design`, `build` and
+`git diff --check` pass. Test only; authenticated deployed-host wallet and
+transaction navigation UAT remains open.
+
 Budgets now has a disposable Go API/PostgreSQL/Redis/Vite/Chromium acceptance
 run (1/1) at 375 px and 1440 px. It proves form create/edit/reload on `/budgets`
 and `/account/budgets`, exact one-PATCH edits, API/read-only-SQL readback, real
@@ -111,9 +140,15 @@ overflow. Owner B is a fresh browser document (honestly not a same-instance
 handoff): B sees no A jar or stable ID, and B's report plus cross-owner
 December/January PUTs return real 404s with A's rows unchanged. Bearer
 separation holds and no token/password appears in URLs, console or captured API
-output. Test only; remove-from-month, manual/AI assignment, cumulative-history
-UI, same-instance handoff and authenticated deployed-host `/jars` UAT remain
-open.
+output. After the monthly assertions the same run seeds a 30,000 VND December
+linked expense, a 200,000 VND January income and a 50,000 VND January linked
+expense only through supported APIs; read-only SQL and the real
+`Chọn hũ xem cộng dồn` report to `2027-01` agree on 80,000 VND cumulative
+spend, 200,000 VND allocation (December fixed 150,000 + January 25% of 200,000)
+and the December/January breakdown, and switching to `2026-12` stops the card at
+30,000 VND with no January amounts. Test only; remove-from-month, AI
+assignment, same-instance handoff and authenticated deployed-host `/jars` UAT
+remain open.
 
 Notifications now has a disposable Go API/PostgreSQL/Redis/Chromium acceptance
 run (1/1) at 375 px. It proves real list/mark-read, persisted state, a real

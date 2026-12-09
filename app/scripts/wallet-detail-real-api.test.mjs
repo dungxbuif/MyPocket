@@ -750,17 +750,27 @@ test("real-API wallet detail acceptance: list row vs Chi tiết, basic/goal/cred
     };
 
     // ------------------------------------------------------------------
-    // Phase 1 — owner A wallet list: two distinct actions per wallet.
-    // The main row keeps the scoped ledger; "Chi tiết" opens the detail route.
+    // Phase 1 — owner A Overview → wallet list: the visible "Quản lý" action
+    // opens the list; the main row keeps the scoped ledger while a separate
+    // "Chi tiết" action opens the detail route.
     // ------------------------------------------------------------------
     const beforeList = networkRequests.length;
-    await navigate("/account/wallets");
+    await navigate("/");
+    await waitForBody("Ví của tôi");
+    await waitForBody("Quản lý");
+    await waitForBody(basicWalletName);
+    await waitForBody(goalWalletName);
+    await waitForBody(creditWalletName);
+    assert.equal(await sessionOwner(), ownerA.id, "the browser stores the real synthetic owner A session on Overview");
+    assert.equal(await evaluate("window.innerWidth"), 375, "the Overview renders the real route at 375 px");
+    await evaluate('window.__h.clickText("Quản lý")');
+    await waitFor(async () => (await pathValue()) === "/account/wallets", "the wallet list route from the visible Overview Quản lý action", 20_000);
+    assert.equal(await pathValue(), "/account/wallets", "the real Overview Quản lý action lands on /account/wallets");
     await waitForBody("Chọn Ví");
     await waitForBody(basicWalletName);
     await waitForBody(goalWalletName);
     await waitForBody(creditWalletName);
-    assert.equal(await sessionOwner(), ownerA.id, "the browser stores the real synthetic owner A session");
-    assert.equal(await evaluate("window.innerWidth"), 375, "the browser renders the real route at 375 px");
+    assert.equal(await sessionOwner(), ownerA.id, "the browser still holds the real synthetic owner A session on the wallet list");
     assert.deepEqual(
       (await detailLabels()).sort(),
       [`Chi tiết ${basicWalletName}`, `Chi tiết ${goalWalletName}`, `Chi tiết ${creditWalletName}`].sort(),

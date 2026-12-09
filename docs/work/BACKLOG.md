@@ -98,9 +98,15 @@ PUTs and no DELETE; both 1440 px month views and the enabled `Sửa tháng này`
 action are reachable without horizontal overflow. Owner B is a fresh browser
 document, not a same-instance handoff: B sees no A jar/stable ID and B's report
 plus cross-owner month PUTs return real 404s without changing A. It is a local
-gate because it needs local PostgreSQL/Redis/Go/Chrome. Remove-from-month,
-manual/AI assignment, cumulative-history UI, same-instance handoff and
-authenticated deployed-host `/jars` UAT remain open.
+gate because it needs local PostgreSQL/Redis/Go/Chrome. After the monthly
+assertions the same run seeds a 30,000 VND December linked expense, a 200,000
+VND January income and a 50,000 VND January linked expense only through
+supported APIs; read-only SQL and the real `Chọn hũ xem cộng dồn` report to
+`2027-01` agree on 80,000 VND cumulative spend, 200,000 VND allocation
+(December fixed 150,000 + January 25% of 200,000) and the December/January
+breakdown, and switching to `2026-12` stops the card at 30,000 VND with no
+January amounts. Remove-from-month, AI assignment, same-instance handoff
+and authenticated deployed-host `/jars` UAT remain open.
 
 Notifications now passes disposable real-API/Chromium acceptance at 375 px:
 two-owner list and mark-read isolation, persisted read state, account-timezone
@@ -163,6 +169,12 @@ create sheet, an invalid goal draft cannot POST, a goal previously excluded
 from the total is included with one PATCH, a real 409 delete conflict keeps
 the non-empty wallet and ledger row, and list/detail/scoped-ledger reloads plus
 owner-B no-read isolation pass at 375 px/desktop. Deployed-host UAT remains open.
+The same wallet-detail real-API run now starts at `/`, clicks the visible
+Overview `Quản lý`, asserts `/account/wallets` and the owner wallet list, then
+continues the existing main-row `/transactions?wallet_id=<basic id>` scoped
+ledger assertions; 1/1 in 7.5 s with design/build gates green and no product
+code change. Authenticated deployed-host wallet/transaction navigation UAT
+remains open.
 Wallet-list owner handoff is now fenced: Chromium passed 9/9 for first-frame
 privacy, late A reads/delete, B 401 and responsive layout after catching real
 pre-fix failures. Deployed-host checks remain open.
@@ -204,6 +216,20 @@ navigation now matches native: accessible previous/next controls, account-local
 future limit, `/reports?month=YYYY-MM` reload/deep link/Back, exact
 month/owner/wallet requests, abandoned-month suppression and malformed/future
 resolution. Deployed-host Reports UAT remains open.
+Reports real-API acceptance now passes (`npm run test:reports-real-api`, 1/1)
+against a disposable Go API/PostgreSQL/Redis/Vite/Chromium stack at 375 px and
+1440 px. With the browser clock at the `Asia/Ho_Chi_Minh` month boundary and
+UTC browser timezone, `/reports` requested account-local `2026-12` (not UTC
+`2026-11`) with A's Bearer and no wallet filter. API-derived income/expense/net,
+two category groups, Insider average/days, bar chart and both daily trend
+polylines matched, with API/read-only-SQL agreement and the pre-boundary plus
+`included_in_reports=false` rows excluded. The visible shared picker listed two
+owner-A wallets; selecting the primary wallet scoped both APIs and repainted
+only that wallet's totals/category/Insider rows. A deep-link reload restored
+the aggregate with no stale filter; 1440 px passed without overflow. A fresh
+owner-B document painted only B's real values, B's cross-owner monthly report
+was a real 404, and B's A-wallet Insider returned no rows. Authenticated
+deployed-host Reports UAT remains open.
 Credit owner-switch Chromium checks pass 5/5 at 375 px and desktop. A late
 owner-A delete previously reloaded A's statement with B's token; the wallet
 panel now discards save/delete completions after unmount. Disposable real Go
