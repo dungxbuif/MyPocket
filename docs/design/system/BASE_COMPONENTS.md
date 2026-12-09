@@ -184,7 +184,7 @@ compile/signature/install checks still required. No backend/API changes.
 | IconBadge | size xs/sm/md/lg; rounded/circle; tone | Một tone map, không chồng class màu. Icon visual size không đồng nghĩa hit target |
 | Progress | value/label/danger | clamp thanh 0–100, aria-valuenow, rounded cap; nhãn/số tiền bên ngoài giữ giá trị nghiệp vụ thật |
 | BudgetGauge / MPBudgetGauge | value/label | SVG/SwiftUI arc 180°, clamp arc, label truy cập được; value >100 dùng danger; summary consumes real spent/limit data |
-| StatusMessage / MPStatusMessage | muted/danger; variant card/plain | card mặc định compose SurfaceCard + Text; plain chỉ Text, không nền/viền/bóng; giữ role status/alert. Transaction empty states ở Tổng quan và Sổ GD dùng plain; không có tương tác/keyboard riêng. |
+| StatusMessage / MPStatusMessage | muted/danger/success; variant card/plain | card mặc định compose SurfaceCard + Text; plain chỉ Text, không nền/viền/bóng; giữ role status/alert. Success dùng chữ `action` trên surface mặc định cho kết quả đã hoàn tất; Transaction empty states ở Tổng quan và Sổ GD dùng plain; không có tương tác/keyboard riêng. |
 | StatusBadge / MPStatusBadge | label; success/muted/danger | compact semantic status/percentage pill with stable status accessibility; caller resolves business state and copy |
 | Divider | layout className | line token chung |
 | Chip | children/layout className | passive pill label; use BaseButton chip for interactive actions |

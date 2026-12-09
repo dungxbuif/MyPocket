@@ -97,6 +97,24 @@ horizontal overflow; focused source contracts pass 3/3, and the contracts are
 in `test:web`/`test:web:browser`. `check:design`, `test:design` and `build`
 pass. Authenticated deployed-host UAT remains open.
 
+The Assistant `jar_assignment_confirmation` card is now implemented locally.
+`npm run test:ai-advisor-jar-assignment` passes 9/9 at 375 px and 1440 px on
+the real root router: the persisted proposal renders rows/reasons/rejected copy,
+loads month jars, masks amounts, stays inert until Apply, sends edits through
+exactly one replace then confirms only the returned action id, blocks duplicate
+clicks, retains the editable proposal on failure, and shows persisted per-row
+results. The apply captures owner plus access/refresh token lineage, uses that
+token explicitly and guards before replace, after replace, before confirm and
+after confirm: an owner switch during a held replace sends no confirm and paints
+no owner-A data, and a same-owner re-login cannot continue the old action (both
+turn RED when the guards are removed). Replace is not idempotent, so a lost
+replace response routes to a history reload rather than a blind retry. A confirm
+200 is success only when its status is `applied`; a 200 `rejected` is terminal
+and never paints `Đã gán` (that regression also turns RED when every 200 is
+accepted). RED first rendered the unsupported fallback. `test:ai-advisor`,
+`check:design`, `test:design`, `typecheck` and `build` pass; authenticated
+deployed-host UAT remains open.
+
 The Overview shortcuts now have a real-root Chromium acceptance
 (`npm run test:overview-shortcuts`, 3/3) that clicks `Quản lý`, `Xem chi tiết`
 and `Hũ tháng` at 375 px and 1440 px and asserts the exact `/account/wallets`,

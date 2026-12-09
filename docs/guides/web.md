@@ -22,6 +22,19 @@ và nhóm chỉ lọc các giao dịch đã tải trong ví và kỳ đang chọ
 không xóa dữ liệu. **Xuất dữ liệu:** vào Tài khoản → Cài đặt → Xuất dữ liệu để
 tải CSV; hãy giữ tệp ở nơi riêng tư vì nó chứa giao dịch của tài khoản.
 
+## Đề xuất gán hũ trong Trợ lý
+
+Ở bản web đang chuẩn bị phát hành, khi Trợ lý đề xuất gán giao dịch vào hũ, thẻ
+**Đề xuất gán hũ** sẽ hiện từng khoản chi, lý do và hũ được gợi ý. Bạn có thể
+chọn hũ khác, chọn **Bỏ gán hũ** hoặc bỏ một khoản khỏi đề xuất. Chỉ nút
+**Áp dụng** mới gửi yêu cầu xác nhận; mở thẻ hoặc đổi lựa chọn chưa làm thay đổi
+sổ giao dịch. Sau khi áp dụng, thẻ hiện kết quả cho từng khoản. Nếu mạng bị
+ngắt khi lưu chỉnh sửa, tải lại lịch sử Trợ lý để kiểm tra trạng thái trước khi
+thử tiếp; đừng bấm lặp khi chưa biết lần trước đã được máy chủ nhận hay chưa.
+Chế độ che số dư cũng che số tiền trên thẻ này. Tính năng hiện mới qua kiểm thử
+trình duyệt cục bộ; bản web production 0.0.12 chưa có và nghiệm thu có đăng
+nhập trên host vẫn còn mở.
+
 ## Khi mất mạng
 
 Sau khi trang đã được tải và service worker đã hoạt động, trình duyệt có thể
@@ -49,7 +62,8 @@ UAT có đăng nhập trên host production cho mọi chức năng vẫn đang t
 | Route tài khoản | `/account/wallets`, `/account/groups`, `/account/budgets`, `/account/recurring`, `/account/travel`, `/account/portfolio`, `/account/obligations`, `/account/credit`, `/account/notifications`, `/account/bank-imports`, `/account/api-keys`, `/account/settings` |
 | Xác thực | Các route tài chính cần phiên chủ tài khoản; dùng contract tại [Auth API](../architecture/AUTH_API.md). Không đưa token/API key vào URL hoặc nội dung công khai. |
 | Ghi giao dịch | Trạng thái hàng đợi local không phải receipt máy chủ. Contract idempotency/capability tại [Offline Sync API](offline-sync-api.md); chỉ báo đã lưu khi có phản hồi được kiểm chứng. |
-| Mức chứng cứ | Release `prod-0.0.11` xác nhận host, shell và API công khai; [release note](../releases/REL-0.0.11-20261208.md) ghi rõ UAT có đăng nhập và parity tài chính còn mở. |
+| Thẻ Trợ lý gán hũ | `jar_assignment_confirmation` trong lịch sử; chỉnh đề xuất qua `PATCH /api/v1/ai/advisor/actions/{id}/replace`, sau đó xác nhận `POST /api/v1/ai/advisor/actions/{returned_id}/confirm`. Đây là tính năng chưa phát hành ở web 0.0.12; xem [thiết kế và giới hạn retry](../work/tickets/WEB-ASSISTANT-JAR-ASSIGNMENT-20261209-DETAIL_DESIGN.md). |
+| Mức chứng cứ | Release `prod-0.0.12` xác nhận host, shell, API công khai và điều hướng tháng ở Báo cáo; [release note](../releases/REL-0.0.12-20261209.md) ghi rõ UAT có đăng nhập và parity tài chính còn mở. |
 
 Trang này mô tả cách dùng và trạng thái đã kiểm chứng; OpenAPI là nguồn chuẩn
 cho chi tiết request/response, còn page specs trong `docs/design/pages/` là

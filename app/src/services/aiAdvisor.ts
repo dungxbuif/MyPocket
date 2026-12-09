@@ -11,8 +11,22 @@ export type AdvisorAsyncSubmit = { run_id: string; conversation_id: string; stat
 export type AdvisorRunEvent = { v: number; run_id: string; seq: number; type: string; payload: unknown };
 export type AdvisorCapabilities = { enabled: boolean; write: boolean; parts_version: number; tools: string[]; actions?: string[] };
 export type AdvisorOverview = { view_kind: string; view: unknown; source: unknown; status: string };
+export type AdvisorJarAssignmentResult = { transaction_id: string; jar_id?: string; status: string; detail?: string };
+export type AdvisorJarAssignmentConfirm = {
+  status: string;
+  applied_count?: number;
+  total_count?: number;
+  results?: AdvisorJarAssignmentResult[];
+  receipt?: { assignment_results?: AdvisorJarAssignmentResult[] };
+};
+export type AdvisorJarAssignmentReplaceInput = {
+  conversation_id: string;
+  generation: number;
+  revision: number;
+  patch: { assignments: { transaction_id: string; jar_id: string }[] };
+};
 
-const request = <T>(path: string, options: RequestInit = {}) => apiRequest<T>(`/api/v1/ai/advisor${path}`, { ...options }, getStoredToken());
+const request = <T>(path: string, options: RequestInit = {}, token = getStoredToken()) => apiRequest<T>(`/api/v1/ai/advisor${path}`, { ...options }, token);
 
 export function fetchAdvisorCapabilities(): Promise<AdvisorCapabilities> {
   return request<AdvisorCapabilities>("/capabilities");
@@ -104,4 +118,19 @@ export function fetchAdvisorRun(id: string): Promise<AdvisorRun> {
 
 export function cancelAdvisorRun(id: string): Promise<null> {
   return request<null>(`/runs/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+}
+
+/** Replace only the editable fields of a persisted proposal. The returned view
+ *  (or its top-level action_id) is the only identity that may be confirmed next.
+ *  `token` must be the session captured when the action started: the caller has
+ *  already fenced the owner, and the request must never borrow a newer token. */
+export function replaceAdvisorAction(actionID: string, input: AdvisorJarAssignmentReplaceInput, token: string): Promise<unknown> {
+  return request<unknown>(`/actions/${encodeURIComponent(actionID)}/replace`, { method: "PATCH", body: JSON.stringify(input) }, token);
+}
+
+/** Confirm a persisted proposal. A first call returns per-row results; a replay
+ *  returns the stored receipt, so callers must accept both shapes. `token` must
+ *  be the same session captured before the first action request. */
+export function confirmAdvisorAction(actionID: string, input: { conversation_id: string; generation: number }, token: string): Promise<AdvisorJarAssignmentConfirm> {
+  return request<AdvisorJarAssignmentConfirm>(`/actions/${encodeURIComponent(actionID)}/confirm`, { method: "POST", body: JSON.stringify(input) }, token);
 }

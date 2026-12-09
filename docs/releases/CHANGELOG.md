@@ -32,6 +32,34 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Added the missing web Assistant `jar_assignment_confirmation` card. The real
+  root `/assistant` now renders persisted jar proposals with note, masked
+  amount, date/category, suggested jar, reason and rejected-row copy; loads the
+  proposal month's jars; and lets the owner change or remove rows. Nothing is
+  sent until explicit **Áp dụng**: edits go through one
+  `PATCH /api/v1/ai/advisor/actions/{id}/replace` and then a
+  `POST /api/v1/ai/advisor/actions/{returned_id}/confirm`, so the browser never
+  mutates a transaction directly. Duplicate clicks are blocked, failures keep
+  the editable proposal, success/reload shows the native per-row results
+  (Đã gán / Không đổi / Xung đột – đã đổi ở nơi khác / Bỏ qua) and
+  `Đã gán X/Y khoản`. The apply flow is bound to a captured session snapshot
+  (owner plus access/refresh token lineage): both requests use that captured
+  token and guards run before replace, after replace, before confirm and after
+  confirm, so a cross-owner handoff cannot pair the old action with the new
+  owner's token and a same-owner re-login cannot finish the previous session's
+  action. A lost replace response is documented as requiring a history reload
+  rather than a blind retry because replace is not idempotent; confirm retries
+  only replay a receipt after the server persisted `applied`. A confirm HTTP 200
+  is treated as success only when `status` is `applied`: a 200
+  `status:"rejected"` is terminal, shows rejection/reload guidance and never
+  paints the applied summary. Added
+  `npm run test:ai-advisor-jar-assignment`, a real-root Chromium acceptance that
+  went RED on the unsupported fallback and now passes 9/9 at 375 px and
+  1440 px, including held-replace owner-switch, same-owner re-login and
+  rejected-retry regressions. `npm run test:ai-advisor`, `check:design`, `test:design`,
+  `typecheck` and `build` pass. No API, schema, authentication, runtime or
+  dependency change; authenticated deployed-host jar-action UAT remains open.
+
 - Fixed the web `/months/{YYYY-MM}` report range to show the inclusive
   account-local calendar dates (`01/12/2026 – 31/12/2026`) with the short
   `theo múi giờ tài khoản` disclosure instead of a time-of-day, the raw IANA

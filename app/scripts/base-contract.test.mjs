@@ -46,6 +46,9 @@ try {
   const error = html(StatusMessage, { tone:'danger', children:'Error' });
   assert.match(error, /role="alert"/);
   assert.match(error, /border-danger-line/);
+  const success = html(StatusMessage, { tone:'success', children:'Saved' });
+  assert.match(success, /role="status"/);
+  assert.match(success, /text-action/);
   assert.match(loading, /disabled=""/); assert.match(loading, /aria-busy="true"/); assert.match(loading, /bg-brand/);
   const flat = html(SurfaceCard, {elevation:'flat',children:'x'}); assert.match(flat,/shadow-none/); assert.doesNotMatch(flat,/shadow-card/);
   assert.match(html(Progress,{value:115,label:'Food'}),/aria-valuenow="100"/);

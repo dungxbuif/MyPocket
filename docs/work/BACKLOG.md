@@ -44,6 +44,23 @@ A real-root Chromium acceptance passes 3/3 at 375 px/1440 px (including direct
 deep link refresh and advisor error), focused contracts pass 3/3, and both are
 wired into the protected web CI jobs. Deployed-host UAT remains open.
 
+The Assistant `jar_assignment_confirmation` card is now implemented on web with
+real-root Chromium proof (`npm run test:ai-advisor-jar-assignment`, 9/9) at
+375 px and 1440 px. A persisted proposal renders its rows/reasons/rejected copy,
+loads the month's jars, masks amounts, stays inert until explicit Apply, sends
+edits through one replace followed by a confirm of only the returned action id,
+blocks duplicate clicks, keeps the proposal after failure, decodes persisted
+per-row results from the receipt, and binds the whole flow to a captured
+owner/token session so an owner switch or same-owner re-login mid-replace cannot
+continue the old action. A lost replace response is not presented as safely
+retryable; the card sends the owner to history reload. A confirm 200 is success
+only when its status is `applied`; a 200 `rejected` is terminal and never paints
+`Đã gán`. RED first rendered the unsupported fallback, and the session/rejected
+regressions also turn RED without their guards. `test:ai-advisor`,
+`check:design`, `test:design`, `typecheck` and `build` pass; authenticated
+deployed-host UAT remains open. See
+[WEB-ASSISTANT-JAR-ASSIGNMENT-20261209](tickets/WEB-ASSISTANT-JAR-ASSIGNMENT-20261209-DETAIL_DESIGN.md).
+
 Overview shortcuts now have real-root Chromium proof
 (`npm run test:overview-shortcuts`, 3/3) at 375 px and 1440 px: the visible
 `Quản lý`, `Xem chi tiết` and `Hũ tháng` buttons click through to the exact

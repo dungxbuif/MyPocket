@@ -1,13 +1,34 @@
 import { BaseButton } from "../atoms/BaseButton";
+import { BaseSelect, FormField } from "../atoms/FormField";
 import { Heading } from "../atoms/Heading";
 import { Progress } from "../atoms/Progress";
+import { StatusBadge } from "../atoms/StatusBadge";
 import { SurfaceCard } from "../atoms/SurfaceCard";
 import { StatusMessage } from "../atoms/StatusMessage";
 import { Text } from "../atoms/Text";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { confirmAdvisorAction, replaceAdvisorAction } from "../../services/aiAdvisor";
+import { readSession } from "../../services/auth";
+import { fetchJarMonth } from "../../services/jars";
+import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 import type { WalletInput } from "../../services/wallets";
 
 type UnknownRecord = Record<string, unknown>;
+type JarAssignmentRow = {
+  transactionID: string;
+  jarID: string;
+  jarName: string;
+  note: string;
+  amount: number | null;
+  occurredAt: string;
+  categoryName: string;
+  reason: string;
+  rejected: boolean;
+  rejectReason: string;
+};
+type JarAssignmentResult = { transactionID: string; status: string; detail?: string };
+type JarOption = { id: string; label: string };
+type SessionIdentity = { ownerID: string; token: string; refreshToken: string };
 
 function record(value: unknown): UnknownRecord | null {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as UnknownRecord : null;
@@ -15,6 +36,24 @@ function record(value: unknown): UnknownRecord | null {
 
 function numberValue(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
+}
+
+function stringValue(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/** Capture the exact session (owner plus access/refresh token lineage) that owns
+ *  this card. Comparing the whole lineage stops a same-owner re-login from
+ *  finishing an action that started under the previous session. */
+function captureSessionIdentity(ownerID: string): SessionIdentity | null {
+  const session = readSession();
+  if (!session || !ownerID || session.user.id !== ownerID || !session.token) return null;
+  return { ownerID: session.user.id, token: session.token, refreshToken: session.refreshToken };
+}
+
+function sessionIdentityCurrent(identity: SessionIdentity): boolean {
+  const session = readSession();
+  return !!session && session.user.id === identity.ownerID && session.token === identity.token && session.refreshToken === identity.refreshToken;
 }
 
 function money(value: unknown, masked: boolean): string {
@@ -47,7 +86,7 @@ function sourceLabel(data: UnknownRecord): string {
   return timezone ? `Nguồn dữ liệu · ${timezone}` : "Nguồn dữ liệu tài chính";
 }
 
-export function FinanceAssistantPart({ type, data, masked = false, onCreateWallet }: { type: string; data: unknown; masked?: boolean; onCreateWallet?: (input: WalletInput) => Promise<void> }) {
+export function FinanceAssistantPart({ type, data, masked = false, ownerID = "", onCreateWallet }: { type: string; data: unknown; masked?: boolean; ownerID?: string; onCreateWallet?: (input: WalletInput) => Promise<void> }) {
   const payload = record(data);
   const view = payload ? record(payload.view) : null;
   if (!payload || !view) return <SurfaceCard tone="danger" padding="sm"><Text tone="danger">Nội dung trợ lý chưa được hỗ trợ.</Text></SurfaceCard>;
@@ -80,6 +119,9 @@ export function FinanceAssistantPart({ type, data, masked = false, onCreateWalle
   }
   if (normalizedType === "wallet_confirmation") {
     return <WalletCreationConfirmation view={view} onCreateWallet={onCreateWallet} />;
+  }
+  if (normalizedType === "jar_assignment_confirmation") {
+    return <JarAssignmentConfirmation view={view} masked={masked} ownerID={ownerID} />;
   }
   if (normalizedType === "product_help") {
     const sources = Array.isArray(view.sources) ? view.sources.slice(0, 5).map(record).filter((item): item is UnknownRecord => !!item && typeof item.id === "string" && typeof item.title === "string" && typeof item.excerpt === "string") : [];
@@ -130,6 +172,293 @@ function WalletCreationConfirmation({ view, onCreateWallet }: { view: UnknownRec
     <Text size="xs" numeric tone="secondary">Số dư ban đầu: {money(openingBalance, false)}</Text>
     {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
     {done ? <StatusMessage>Đã tạo ví sau khi bạn xác nhận.</StatusMessage> : <BaseButton variant="secondary" size="sm" loading={saving} disabled={!onCreateWallet} onClick={() => void confirm()}>Xác nhận tạo ví</BaseButton>}
+  </SurfaceCard>;
+}
+
+function decodeJarRows(view: UnknownRecord): JarAssignmentRow[] | null {
+  const items = Array.isArray(view.assignments) ? view.assignments : [];
+  if (items.length === 0 || items.length > 50) return null;
+  const rows: JarAssignmentRow[] = [];
+  for (const item of items) {
+    const row = record(item);
+    const transactionID = stringValue(row?.transaction_id).trim();
+    if (!row || !transactionID) return null;
+    rows.push({
+      transactionID,
+      jarID: stringValue(row.jar_id),
+      jarName: stringValue(row.jar_name),
+      note: stringValue(row.note),
+      amount: numberValue(row.amount),
+      occurredAt: stringValue(row.occurred_at),
+      categoryName: stringValue(row.category_name),
+      reason: stringValue(row.reason),
+      rejected: stringValue(row.status) === "rejected",
+      rejectReason: stringValue(row.reject_reason),
+    });
+  }
+  return rows;
+}
+
+function decodeResultList(value: unknown): JarAssignmentResult[] {
+  if (!Array.isArray(value)) return [];
+  const results: JarAssignmentResult[] = [];
+  for (const item of value) {
+    const row = record(item);
+    const transactionID = stringValue(row?.transaction_id).trim();
+    if (!row || !transactionID) continue;
+    const detail = stringValue(row.detail);
+    results.push({ transactionID, status: stringValue(row.status), ...(detail ? { detail } : {}) });
+  }
+  return results;
+}
+
+function persistedResults(view: UnknownRecord): JarAssignmentResult[] {
+  const direct = decodeResultList(view.assignment_results);
+  if (direct.length) return direct;
+  const receipt = record(view.receipt);
+  return receipt ? decodeResultList(receipt.assignment_results) : [];
+}
+
+function confirmResults(value: unknown): { status: string; results: JarAssignmentResult[]; applied: number; total: number } {
+  const root = record(value) ?? {};
+  const direct = decodeResultList(root.results);
+  const receipt = record(root.receipt);
+  const stored = receipt ? decodeResultList(receipt.assignment_results) : [];
+  const results = direct.length ? direct : stored;
+  const total = numberValue(root.total_count) ?? results.length;
+  const applied = numberValue(root.applied_count) ?? results.filter(result => result.status === "applied").length;
+  return { status: stringValue(root.status).trim().toLowerCase(), results, applied, total };
+}
+
+type JarActionState = "pending" | "applying" | "applied" | "unavailable";
+
+function jarActionState(view: UnknownRecord): JarActionState {
+  const status = stringValue(view.status).trim().toLowerCase();
+  if (status === "" || status === "pending" || status === "proposed") return "pending";
+  if (status === "applying") return "applying";
+  if (status === "applied" || status === "saved" || status === "completed") return "applied";
+  return "unavailable";
+}
+
+function jarActionID(view: UnknownRecord): string | null {
+  const actionID = stringValue(view.action_id);
+  return actionID && actionID.length <= 128 ? actionID : null;
+}
+
+function jarActionContext(view: UnknownRecord): { conversationID: string; generation: number } | null {
+  const conversationID = stringValue(view.conversation_id);
+  const generation = numberValue(view.generation);
+  if (!conversationID || conversationID.length > 128 || generation === null || generation <= 0) return null;
+  return { conversationID, generation };
+}
+
+function replacedActionID(value: unknown): string | null {
+  const root = record(value);
+  if (!root) return null;
+  const direct = stringValue(root.action_id);
+  if (direct) return direct;
+  const view = record(root.view);
+  return view ? stringValue(view.action_id) || null : null;
+}
+
+function resultBadge(status: string): { label: string; tone: "success" | "muted" | "danger" } {
+  if (status === "applied") return { label: "Đã gán", tone: "success" };
+  if (status === "unchanged") return { label: "Không đổi", tone: "muted" };
+  if (status === "conflict") return { label: "Xung đột – đã đổi ở nơi khác", tone: "danger" };
+  return { label: "Bỏ qua", tone: "muted" };
+}
+
+function JarAssignmentConfirmation({ view, masked, ownerID }: { view: UnknownRecord; masked: boolean; ownerID: string }) {
+  const rows = decodeJarRows(view);
+  if (!rows) return <SurfaceCard tone="danger" padding="sm"><Text tone="danger">Đề xuất gán hũ chưa đủ dữ liệu để xác nhận.</Text></SurfaceCard>;
+  return <JarAssignmentCardBody view={view} rows={rows} masked={masked} ownerID={ownerID} />;
+}
+
+function JarAssignmentCardBody({ view, rows, masked, ownerID }: { view: UnknownRecord; rows: JarAssignmentRow[]; masked: boolean; ownerID: string }) {
+  const timezone = useAccountTimezone();
+  const state = jarActionState(view);
+  const persisted = persistedResults(view);
+  const month = stringValue(view.month);
+  const revision = Math.max(1, numberValue(view.revision) ?? 1);
+  const [jarChoice, setJarChoice] = useState<Record<string, string>>({});
+  const [removed, setRemoved] = useState<Set<string>>(() => new Set());
+  const [jars, setJars] = useState<JarOption[]>([]);
+  const [results, setResults] = useState<JarAssignmentResult[] | null>(null);
+  const [summary, setSummary] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const [applied, setApplied] = useState(false);
+  const [rejected, setRejected] = useState(false);
+  const [error, setError] = useState("");
+  const inFlight = useRef(false);
+  const isApplied = applied || state === "applied";
+  const shownResults = results ?? (isApplied ? persisted : []);
+  const renderedSummary = summary || (isApplied && shownResults.length ? `Đã gán ${shownResults.filter(result => result.status === "applied").length}/${shownResults.length} khoản` : "");
+  const activeRows = rows.filter(row => !row.rejected && !removed.has(row.transactionID));
+
+  useEffect(() => {
+    if (!month) return;
+    let cancelled = false;
+    void fetchJarMonth(month)
+      .then(value => {
+        if (cancelled) return;
+        setJars(value.items.filter(item => item.active).map(item => ({ id: item.jar_id, label: item.name })));
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [month]);
+
+  const jarOptions = (row: JarAssignmentRow): JarOption[] => {
+    if (row.jarID && !jars.some(option => option.id === row.jarID)) return [...jars, { id: row.jarID, label: row.jarName || "Hũ đề xuất" }];
+    return jars;
+  };
+
+  const chosenName = (row: JarAssignmentRow): string => {
+    const selected = jarChoice[row.transactionID] ?? row.jarID;
+    if (!selected) return "Bỏ gán hũ";
+    return jars.find(option => option.id === selected)?.label ?? (row.jarName || "Hũ đã chọn");
+  };
+
+  const dateText = (iso: string): string => {
+    if (!iso) return "";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    return new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "2-digit", timeZone: timezone }).format(date);
+  };
+
+  const apply = async (): Promise<void> => {
+    if (saving || inFlight.current || isApplied || activeRows.length === 0) return;
+    const actionID = jarActionID(view);
+    const context = jarActionContext(view);
+    if (!actionID || !context) {
+      setError("Đề xuất gán hũ chưa đủ dữ liệu để xác nhận.");
+      return;
+    }
+    // Bind the whole apply flow to the session that exists at the first click.
+    // Both the request Bearer and the post-await checks use this snapshot, so a
+    // cross-owner handoff or a same-owner re-login can never finish the action.
+    const identity = captureSessionIdentity(ownerID);
+    if (!identity) {
+      setError("Phiên đăng nhập đã thay đổi. Vui lòng mở lại cuộc trò chuyện.");
+      return;
+    }
+    const stopIfSessionChanged = (): boolean => {
+      if (sessionIdentityCurrent(identity)) return false;
+      // A same-owner token rotation keeps this card mounted, so explain why the
+      // apply stopped. A cross-owner handoff unmounted it and must paint nothing.
+      if (readSession()?.user.id === ownerID) setError("Phiên đăng nhập đã thay đổi. Vui lòng thử lại.");
+      return true;
+    };
+    inFlight.current = true;
+    setSaving(true);
+    setError("");
+    let confirmID = actionID;
+    let phase: "replace" | "confirm" = "confirm";
+    try {
+      const edited = removed.size > 0 || activeRows.some(row => (jarChoice[row.transactionID] ?? row.jarID) !== row.jarID);
+      if (edited) {
+        phase = "replace";
+        if (stopIfSessionChanged()) return;
+        const replacement = await replaceAdvisorAction(actionID, {
+          conversation_id: context.conversationID,
+          generation: context.generation,
+          revision,
+          patch: {
+            assignments: activeRows.map(row => ({ transaction_id: row.transactionID, jar_id: jarChoice[row.transactionID] ?? row.jarID })),
+          },
+        }, identity.token);
+        if (stopIfSessionChanged()) return;
+        const nextActionID = replacedActionID(replacement);
+        // A malformed replace response is ambiguous: the server may already have
+        // superseded the old card, so retrying the same replace is not safe.
+        if (!nextActionID) {
+          setError("Không thể lưu chỉnh sửa. Hãy tải lại lịch sử trò chuyện để kiểm tra trạng thái mới nhất trước khi thử lại.");
+          return;
+        }
+        confirmID = nextActionID;
+        phase = "confirm";
+      }
+      // Never confirm under a newer session, even if replace just returned.
+      if (stopIfSessionChanged()) return;
+      const response = await confirmAdvisorAction(confirmID, { conversation_id: context.conversationID, generation: context.generation }, identity.token);
+      if (stopIfSessionChanged()) return;
+      const confirmed = confirmResults(response);
+      // A 200 is not proof of success: the backend returns 200 with
+      // `status:"rejected"` for an already-rejected action. Only `applied` may
+      // paint the success summary or disable the card.
+      if (confirmed.status !== "applied") {
+        if (confirmed.status === "rejected") {
+          setRejected(true);
+        } else {
+          setError(`Đề xuất chưa được áp dụng${confirmed.status ? ` (trạng thái: ${confirmed.status})` : ""}. Tải lại lịch sử trò chuyện để xem trạng thái mới nhất.`);
+        }
+        return;
+      }
+      setResults(confirmed.results);
+      setSummary(`Đã gán ${confirmed.applied}/${confirmed.total} khoản`);
+      setApplied(true);
+    } catch (caught) {
+      if (stopIfSessionChanged()) return;
+      const detail = caught instanceof Error ? caught.message : "";
+      const guidance = phase === "replace"
+        ? "Không thể lưu chỉnh sửa. Hãy tải lại lịch sử trò chuyện để kiểm tra trạng thái mới nhất trước khi thử lại."
+        : confirmID !== actionID
+          ? "Không thể xác nhận đề xuất đã chỉnh sửa. Thử lại sẽ không tạo giao dịch mới; hãy tải lại lịch sử để kiểm tra kết quả trước khi thử lại."
+          : "Không thể xác nhận đề xuất. Thử lại sẽ không tạo giao dịch mới; nếu đề xuất đã áp dụng, tải lại lịch sử để xem kết quả.";
+      setError(detail ? `${guidance} Chi tiết: ${detail}` : guidance);
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
+    }
+  };
+
+  return <SurfaceCard padding="sm" className="space-y-3" role="group" aria-label="Đề xuất gán hũ">
+    <div className="flex items-start justify-between gap-2">
+      <Heading as="h3" size="field">Đề xuất gán hũ</Heading>
+      <Text size="micro" tone="secondary">{rows.length} khoản</Text>
+    </div>
+    <div className="space-y-3">
+      {rows.filter(row => !removed.has(row.transactionID)).map(row => {
+        const result = shownResults.find(item => item.transactionID === row.transactionID);
+        return <div key={row.transactionID} className="space-y-1 border-b border-line pb-3 last:border-0">
+          <div className="flex items-start justify-between gap-2">
+            <Text weight="semibold" className="min-w-0">{row.note || "Khoản chi"}</Text>
+            <Text numeric weight="semibold">{money(row.amount, masked)}</Text>
+          </div>
+          <Text size="xs" tone="secondary">{[dateText(row.occurredAt), row.categoryName].filter(Boolean).join(" · ")}</Text>
+          {row.rejected ? <>
+            <StatusBadge label="Không đề xuất" tone="muted" />
+            <Text size="xs" tone="secondary">{row.rejectReason || row.reason}</Text>
+          </> : <>
+            {row.reason ? <Text size="xs" tone="secondary">{row.reason}</Text> : null}
+            {result ? <>
+              <Text size="xs" tone="secondary">Hũ: {chosenName(row)}</Text>
+              <StatusBadge label={resultBadge(result.status).label} tone={resultBadge(result.status).tone} />
+              {result.detail ? <Text size="xs" tone="secondary">{result.detail}</Text> : null}
+            </> : !isApplied && !rejected && !dismissed && state !== "unavailable" && state !== "applying" ? <>
+              <FormField label="Hũ">
+                <BaseSelect aria-label={`Hũ cho ${row.note || "khoản chi"}`} value={jarChoice[row.transactionID] ?? row.jarID} disabled={saving} onChange={event => setJarChoice(current => ({ ...current, [row.transactionID]: event.target.value }))}>
+                  <option value="">Bỏ gán hũ</option>
+                  {jarOptions(row).map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                </BaseSelect>
+              </FormField>
+              <BaseButton variant="ghost" size="sm" disabled={saving} aria-label={`Bỏ khoản ${row.note || "này"}`} onClick={() => setRemoved(current => new Set(current).add(row.transactionID))}>Bỏ khoản này</BaseButton>
+            </> : <Text size="xs" tone="secondary">Hũ đề xuất: {chosenName(row)}</Text>}
+          </>}
+        </div>;
+      })}
+    </div>
+    {renderedSummary ? <StatusMessage tone="success">{renderedSummary}</StatusMessage> : null}
+    {!renderedSummary && isApplied && shownResults.length === 0 ? <StatusMessage tone="success">Đã áp dụng đề xuất gán hũ.</StatusMessage> : null}
+    {rejected ? <StatusMessage tone="danger">Đề xuất đã bị từ chối hoặc không còn hiệu lực. Tải lại lịch sử trò chuyện để xem trạng thái mới nhất.</StatusMessage> : dismissed || state === "unavailable" ? <StatusMessage>{dismissed ? "Đã bỏ qua đề xuất." : "Đề xuất này không còn hiệu lực. Hãy yêu cầu trợ lý tạo đề xuất mới."}</StatusMessage> : null}
+    {!renderedSummary && !isApplied && !rejected && !dismissed && state === "applying" ? <StatusMessage>Đề xuất đang được xử lý.</StatusMessage> : null}
+    {!renderedSummary && !isApplied && !rejected && !dismissed && state !== "unavailable" && state !== "applying" ? <>
+      {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <BaseButton size="sm" loading={saving} disabled={saving || activeRows.length === 0} onClick={() => void apply()}>Áp dụng</BaseButton>
+        <BaseButton variant="ghost" size="sm" disabled={saving} onClick={() => setDismissed(true)}>Bỏ qua</BaseButton>
+      </div>
+    </> : null}
   </SurfaceCard>;
 }
 

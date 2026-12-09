@@ -69,6 +69,7 @@
     "test:portfolio-trade-settlement-real-api": "node --test scripts/portfolio-trade-settlement-real-api.test.mjs",
     "test:ai-history": "node --test scripts/ai-advisor-history.test.ts",
     "test:ai-advisor": "npm run test:ai-history && node scripts/ai-advisor-markdown.test.mjs",
+    "test:ai-advisor-jar-assignment": "node --test --test-concurrency=1 scripts/ai-advisor-jar-assignment-ui.test.mjs",
     "test:wallet-scope": "node scripts/wallet-scope-navigation.test.mjs",
     "test:wallet-detail-navigation": "node --test scripts/wallet-detail-navigation.test.mjs",
     "test:wallet-detail-browser": "node --test --test-concurrency=1 scripts/wallet-detail-owner-switch-ui.test.mjs scripts/wallet-detail-route-ui.test.mjs",

@@ -2,7 +2,7 @@
 artifact_type: screen_spec
 id: FINANCE_ASSISTANT_SCREEN
 status: implemented_local
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 # Finance Assistant `/assistant`
@@ -232,3 +232,42 @@ Người dùng hỏi "Gợi ý hũ cho các khoản chi chưa phân bổ tháng 
 | Hành động | `MPButton` "Áp dụng" / "Bỏ qua" | Áp dụng qua `POST /ai/advisor/actions/{id}/confirm`; server `PATCH /transactions/{id}` với `expected_version`; dòng xung đột được báo riêng |
 
 Giới hạn: tối đa 50 dòng; chỉ chi thường; không đổi mức hũ; không tạo hũ (dùng `propose_create_jar` nếu thiếu). Ghi chú có `#ten-hu` khớp tên hũ (bỏ dấu, chữ thường) được ưu tiên. Xem [JARS-AS-WALLET-CARDS](../../../work/tickets/JARS-AS-WALLET-CARDS-20261103-DETAIL_DESIGN.md).
+
+## Web parity — `jar_assignment_confirmation` (2026-12-09)
+
+The browser Assistant now renders the same card in
+`FinanceAssistantPart`/`FinanceAssistantPanel` using `SurfaceCard`, `Heading`,
+`Text`, `StatusBadge`, `StatusMessage`, `FormField`/`BaseSelect` and
+`BaseButton`. Persisted rows show note, amount, date/category, suggested jar,
+reason and the rejected-row copy; amounts respect the shared privacy mask.
+Jars load from `GET /api/v1/jars?month=<proposal month>` and each proposed row
+can change jar (`Bỏ gán hũ` is the empty selection) or be removed.
+
+The card sends nothing until the owner taps **Áp dụng**. A changed/removed set
+first calls `PATCH /api/v1/ai/advisor/actions/{id}/replace` with the original
+`conversation_id`, `generation`, `revision` and surviving
+`patch.assignments`, then confirms only the returned action id through
+`POST /api/v1/ai/advisor/actions/{id}/confirm`. The browser never writes a
+transaction directly. A synchronous in-flight guard blocks duplicate clicks,
+errors retain the editable proposal, and success/reload shows the native
+per-row results (Đã gán / Không đổi / Xung đột – đã đổi ở nơi khác / Bỏ qua) and
+`Đã gán X/Y khoản`. The apply flow captures one session snapshot (owner plus
+access/refresh token lineage), sends both requests with that captured token, and
+guards before replace, after replace, before confirm and after confirm. A
+cross-owner handoff cannot confirm the old action with the new token, and a
+same-owner re-login cannot finish the previous session's action. Because replace
+is not idempotent, a lost replace response is not retried blindly: the card asks
+the owner to reload history to reconcile. A confirm 200 is only success when its
+`status` is `applied`; a 200 `status:"rejected"` is terminal, shows
+rejection/reload guidance and never paints the applied summary. Confirm retries
+are only safe once the server persisted `applied` (then it replays the receipt);
+an interrupted `applying` action returns a conflict that history reload must
+resolve.
+
+Proof: `cd app && npm run test:ai-advisor-jar-assignment` (9/9 at 375 px and
+1440 px, real root router with only `window.fetch` stubbed). RED first rendered
+the unsupported fallback; removing the post-replace/pre-confirm guards turns the
+owner-switch and same-owner re-login regressions RED, and accepting every 200 as
+success turns the rejected-retry regression RED. `npm run test:ai-advisor`,
+`check:design`, `test:design`, `typecheck` and `build` pass. Authenticated
+deployed-host UAT remains open.
