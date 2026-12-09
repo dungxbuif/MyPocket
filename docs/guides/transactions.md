@@ -5,9 +5,11 @@
 Nếu vừa tạo giao dịch và hàng đợi còn hiện **Bỏ giao dịch chưa gửi**, bạn có
 thể chọn thao tác này và xác nhận để hủy yêu cầu trước khi nó được gửi. Hàng
 đợi chỉ cho hủy khi chắc chắn chưa có lần gửi nào; yêu cầu đã bắt đầu gửi cần
-được đồng bộ và kiểm tra trên sổ trước khi xóa. Hiện web chưa cho mở một giao
-dịch mới tạo ngoại tuyến từ sổ để sửa hoặc xóa. Thao tác hủy này đang được
-kiểm chứng cục bộ, chưa phát hành production.
+được đồng bộ và kiểm tra trên sổ trước khi xóa. Giao dịch thu/chi mới tạo khi
+mất kết nối nay hiện trong sổ với nhãn **Đang chờ đồng bộ**; số tiền trong sổ
+được đánh dấu tạm tính cho tới khi máy chủ xác nhận. Bạn có thể theo dõi hoặc
+hủy yêu cầu chưa từng gửi từ hàng đợi, nhưng chưa thể mở dòng tạm này để sửa
+hoặc xóa. Hành vi này đang được kiểm chứng cục bộ, chưa phát hành production.
 
 Nếu bạn đã mở sổ giao dịch khi đăng nhập và trình duyệt vẫn giữ phiên hợp lệ,
 trang web có thể hiện bản sổ đã lưu gần nhất cùng thời điểm tải. Mở một giao

@@ -8,11 +8,21 @@
  * or mutates anything, and every missing/malformed/mismatched field fails
  * closed because a false positive would mark an offline write as committed.
  *
+ * New ordinary creates may advertise a deterministic client row ID as
+ * `body.id` (see ./clientTransactionId.ts). When it is present the returned
+ * transaction ID — and therefore the resource ID this validation reports —
+ * must equal it, so a server row can never be applied against a create that
+ * froze a different identity. A mismatch stays retryable (`ACK_UNVERIFIED` at
+ * the sender), never success. Historic create bodies without an ID keep the
+ * same contract as before this field existed.
+ *
  * Contract: docs/guides/offline-sync-api.md and
  * docs/work/tickets/WEB-OFFLINE-RUNTIME-20261208-DETAIL_DESIGN.md.
  * Native reference: OutboxAcknowledgement in
  * mobile-ios/MyPocketIOS/Core/Offline/OutboxModels.swift.
  */
+
+import { isCanonicalLowercaseUuid } from "./clientTransactionId";
 
 export const OFFLINE_CREATE_OPERATIONS = ["transaction.create", "transfer.create"] as const;
 
@@ -35,6 +45,8 @@ type FrozenTransaction = {
   kind: "transaction";
   ownerId: string;
   idempotencyKey: string;
+  /** Deterministic client row ID frozen as `body.id`; null keeps the historic no-ID shape. */
+  clientId: string | null;
   walletId: string;
   type: "income" | "expense";
   amount: number;
@@ -308,6 +320,12 @@ function freezeIntent(intent: unknown): FrozenIntent | null {
 
   if (intent.operation === "transaction.create") {
     const body = intent.body;
+    // A frozen client ID is optional but, once advertised, must be the exact
+    // canonical lowercase UUID the outbox accepted; anything else fails the
+    // intent instead of letting a foreign identity commit under this key.
+    // An explicit null keeps the historic no-ID shape.
+    const clientId = body.id === undefined || body.id === null ? null : isCanonicalLowercaseUuid(body.id) ? body.id : null;
+    if (body.id !== undefined && body.id !== null && clientId === null) return null;
     // Replay must never re-apply travel defaults: the frozen body proves the
     // explicit trip/no-trip choice made when the owner saved the draft.
     if (body.auto_link_travel !== false) return null;
@@ -334,6 +352,7 @@ function freezeIntent(intent: unknown): FrozenIntent | null {
       kind: "transaction",
       ownerId: intent.ownerId,
       idempotencyKey: intent.idempotencyKey,
+      clientId,
       walletId,
       type,
       amount,
@@ -393,6 +412,11 @@ function validateTransactionRows(rows: unknown[], intent: FrozenTransaction): st
   if (rows.length !== 1) return null;
   const row = readRow(rows[0], intent.ownerId);
   if (!row) return null;
+
+  // When the create advertised a client ID, only the row carrying that exact
+  // identity is proof of this intent; any other returned (or resource) ID is a
+  // mismatch the sender must keep retryable, never apply as success.
+  if (intent.clientId !== null && row.id !== intent.clientId) return null;
 
   if (
     row.wallet_id !== intent.walletId ||

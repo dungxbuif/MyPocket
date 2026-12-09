@@ -130,6 +130,13 @@ export type QuickAddReusableIntent = {
   operation: QuickAddOfflineOperation;
   idempotencyKey: string;
   state: OfflineOutboxState;
+  /**
+   * Exact frozen durable body for a reusable `transaction.create`, including a
+   * stage-2 client row ID. The sheet re-enqueues this body with the same key so
+   * closing/reopening cannot change the receipt identity. Absent for transfers
+   * and mutations, whose drafted body is already the durable body.
+   */
+  body?: Readonly<Record<string, unknown>>;
 };
 
 export type QuickAddDrainReport = {
@@ -170,8 +177,10 @@ export type QuickAddOfflineRuntime = {
   enqueueMutation: (input: QuickAddMutationInput) => Promise<QuickAddQueueReceipt>;
   /**
    * Finds the oldest non-terminal intent with the same operation and canonical
-   * frozen body. Applied/cancelled/rejected/conflict rows are never returned, so
-   * a verified identical entry is never silently coalesced.
+   * frozen body. For `transaction.create` the stored client row ID is the only
+   * excluded body field, so a reopened sheet can reuse the same key and the
+   * exact frozen body. Applied/cancelled/rejected/conflict rows are never
+   * returned, so a verified identical entry is never silently coalesced.
    */
   findReusableIntent: (input: QuickAddMatchInput) => Promise<QuickAddReusableIntent | null>;
   drain: () => Promise<QuickAddDrainReport>;
@@ -340,6 +349,18 @@ function canonicalBody(value: unknown): unknown {
 
 function bodyContentKey(body: Record<string, unknown>): string {
   return JSON.stringify(canonicalBody(body));
+}
+
+/**
+ * Content identity for a stored create draft. The stored `id` is the durable
+ * client row ID, not a drafted field, so it is the only key excluded; every
+ * other stored field must still equal the canonical draft. `canonicalBody`
+ * returns a fresh object, so deleting there never touches the durable row.
+ */
+function createDraftContentKey(body: Record<string, unknown>): string {
+  const canonical = canonicalBody(body) as Record<string, unknown>;
+  delete canonical.id;
+  return JSON.stringify(canonical);
 }
 
 function readOwnerSession(): OfflineSenderSession | null {
@@ -535,13 +556,23 @@ export async function openQuickAddOfflineRuntime(
       // Terminal rows are deliberately excluded: a verified identical draft must
       // become a new ledger entry, never a silent replay of an old receipt.
       if (!WAITING_STATES.has(row.state)) continue;
-      if (bodyContentKey(row.body as Record<string, unknown>) !== wanted) continue;
-      return {
+      const storedBody = row.body as Record<string, unknown>;
+      // Only an ordinary create carries a stored client row ID outside the
+      // draft; transfers and mutations compare the whole frozen body.
+      const storedKey = frozen.operation === "transaction.create"
+        ? createDraftContentKey(storedBody)
+        : bodyContentKey(storedBody);
+      if (storedKey !== wanted) continue;
+      const reusable: QuickAddReusableIntent = {
         rowId: row.rowId,
         operation: row.operation,
         idempotencyKey: row.idempotencyKey,
         state: row.state,
       };
+      // The outbox already deep-freezes this body; return that exact object (never
+      // a copy) so the sheet re-enqueues the same key and payload after a close.
+      if (frozen.operation === "transaction.create") reusable.body = row.body;
+      return reusable;
     }
     return null;
   }

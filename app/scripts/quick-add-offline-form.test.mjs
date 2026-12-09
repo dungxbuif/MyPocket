@@ -330,7 +330,7 @@ window.fetch = async (url, init = {}) => {
     ], meta: { mutation: { operation: "transfer.create", idempotency_key: key, status: "applied", replayed } } }, replayed ? 200 : 201);
   }
   return json({ data: {
-    id: "tx-" + key,
+    id: body.id ?? "tx-" + key,
     owner_id: owner,
     wallet_id: body.wallet_id,
     category_id: body.category_id === undefined ? null : body.category_id,
@@ -732,6 +732,7 @@ test("Quick Add offline form paints last-known data, queues, and only reports ve
     assert.equal(retriedConfig.creates.length, 2, "the retry is one additional POST");
     assert.equal(retriedConfig.creates[1].key, ambiguousRows[0].idempotencyKey, "the retry reuses the frozen UUID");
     assert.deepEqual(JSON.parse(retriedConfig.creates[1].body), ambiguousRows[0].body, "the retry sends the exact frozen body");
+    assert.match(ambiguousRows[0].body.id, UUID_PATTERN, "the first attempt and replay share a client row ID");
     assert.equal(retriedRows[0].body.travel_event_id, "trip-1", "the future trip never re-links the queued draft");
     assert.equal(retriedConfig.mutations[0][1], 1, "replay still leaves one ledger mutation");
     assert.ok(retriedConfig.capabilities.length > 0 && retriedConfig.capabilities.every((entry) => entry.cache === "no-store" && entry.auth === "Bearer token-owner-a"), "every drain uses a fresh, authenticated capability check");
@@ -828,6 +829,7 @@ test("Quick Add offline form paints last-known data, queues, and only reports ve
     const repeatConfig = await config();
     assert.equal(repeatConfig.creates.length, 2, "verified identical content is never coalesced");
     assert.notEqual(repeatConfig.creates[0].key, repeatConfig.creates[1].key, "a verified duplicate gets a new UUID");
+    assert.notEqual(JSON.parse(repeatConfig.creates[0].body).id, JSON.parse(repeatConfig.creates[1].body).id, "two distinct creates never share a client row ID");
     const repeatRows = await rows();
     assert.equal(repeatRows.length, 2, "both verified entries stay durable");
     assert.ok(repeatRows.every((row) => row.state === "applied"), "both entries were verified");
@@ -884,6 +886,7 @@ test("Quick Add offline form paints last-known data, queues, and only reports ve
     const reopenedQueued = await rows();
     assert.equal(reopenedQueued.length, 1, "the reopened identical draft does not add a second row");
     assert.equal(reopenedQueued[0].idempotencyKey, queuedKey, "the reopened draft reuses the frozen UUID before enqueue");
+    assert.match(reopenedQueued[0].body.id, UUID_PATTERN, "the reopened draft keeps a client row ID");
     assert.equal((await config()).creates.length, 0, "the reopened offline draft still posts nothing");
 
     await evaluate("window.__h.setMode('online')");

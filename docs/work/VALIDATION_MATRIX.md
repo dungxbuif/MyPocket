@@ -20,6 +20,13 @@ updated: 2026-12-10
 
 | Gate | Result |
 | --- | --- |
+| New ordinary create client ID | PASS locally: native SHA-256 golden vectors 8/8; frozen body/legacy reuse runtime 87/87; outbox 108/108; receipt 23/23; sender 22/22 including `client_ids` hold. |
+| Provisional ledger row | PASS locally: projection 18/18; root Chromium 1/1 paints a waiting create and provisional totals while retaining read-only behavior. |
+| Real API create/replay | PASS 1/1 solo: disposable PostgreSQL/Redis/Go/Vite/Chromium produced one keyed POST whose frozen client ID matched receipt and persisted row; replay made no duplicate or second balance change. One prior Overview bootstrap timeout during a broader run did not reproduce; cause unknown. |
+| Remaining | OPEN: sent-parent dependent edit/delete, full-network PWA document bootstrap, deployed-host owner UAT and broader native parity. |
+
+| Gate | Result |
+| --- | --- |
 | Never-sent create cancellation | PASS locally: real Chromium IndexedDB outbox 105/105; owner/origin/state/attempt/lease guards and retained cancelled audit. Queue card 6/6; real root-page lifecycle 1/1 verifies confirmation, cancelled state, no POST, logout and owner isolation. Sent create dependencies and provisional create ledger remain OPEN. |
 
 | Gate | Result |

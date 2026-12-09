@@ -535,7 +535,9 @@ test("real-API Quick Add offline create: disposable Postgres/Go API/Vite/Chromiu
     } catch (error) {
       const body = await text().catch(() => "unavailable");
       const requests = networkRequests.filter((request) => request.method === "GET").map((request) => pathnameOf(request.url)).slice(-20);
-      console.error("OVERVIEW DEBUG", JSON.stringify({ body: body.slice(0, 1500), requests }));
+      const responses = networkResponses.filter((response) => response.url.includes("/api/v1/")).map((response) => ({ path: pathnameOf(response.url), status: response.status, requestId: response.requestId }));
+      const apiReads = await Promise.all(["/wallets", "/transactions", "/categories"].map(async (path) => ({ path, result: await api(path) })));
+      console.error("OVERVIEW DEBUG", JSON.stringify({ body: body.slice(0, 1500), requests, responses, apiReads }));
       throw error;
     }
 
@@ -586,6 +588,7 @@ test("real-API Quick Add offline create: disposable Postgres/Go API/Vite/Chromiu
     assert.match(idempotencyKey, UUID_PATTERN, "the intent carries a client UUID");
     assert.equal(queued.state, "retryWait", "an unreachable capability check holds the row for retry");
     assert.equal(queued.operation, "transaction.create");
+    assert.match(queued.body.id, UUID_PATTERN, "the queued ordinary create has a stable client row ID");
     assert.equal(queued.body.wallet_id, wallet.id, "the synthetic wallet is frozen");
     assert.equal(queued.body.category_id, category.id, "the synthetic category is frozen");
     assert.equal(queued.body.type, "expense");
@@ -661,6 +664,7 @@ test("real-API Quick Add offline create: disposable Postgres/Go API/Vite/Chromiu
     assert.equal(receipt.meta.mutation.status, "applied");
     assert.equal(receipt.meta.mutation.replayed, false, "the first receipt is not a replay");
     assert.equal(typeof receipt.data.id, "string");
+    assert.equal(receipt.data.id, queued.body.id, "the real API accepted the frozen client row ID");
 
     // ------------------------------------------------------------------
     // Phase 4 — read the ledger back through the real API: exactly one row.

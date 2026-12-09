@@ -2,6 +2,23 @@
 
 ## Web ordinary mutation projection (local, 2026-12-10)
 
+### Client IDs for new ordinary creates (local)
+
+For a new `transaction.create`, the web first freezes its UUID
+`Idempotency-Key`, computes SHA-256 of the uppercase UUID text followed by
+`|row`, takes the first 16 bytes, sets UUID version 4 and RFC 4122 variant
+bits, and stores the lowercase UUID in `body.id`. A retry reuses the exact
+key and body. A historical durable create without `body.id` remains unchanged;
+the client must not attach a new ID to it under the old key. The sender requires
+an owner-authenticated fresh capability with `client_ids:true` before POST.
+An absent/false flag holds the intent without a create POST. A successful
+create receipt has `data.id`; it must equal the frozen client ID when present.
+A mismatch is `ACK_UNVERIFIED`, retryable with the same key. Create receipts do
+not use the contract-2 `resources` array. A waiting owner-bound create with an
+ID may be projected into the web transaction list as provisional; matching
+server ID replaces it. These are local client changes, not a new API/schema or
+production deployment. Sent-parent dependent edit/delete remains open.
+
 ### Never-sent create cancellation (local)
 
 The browser outbox exposes `cancelUnsentCreate(rowId)` for the currently

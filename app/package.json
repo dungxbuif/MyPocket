@@ -21,6 +21,8 @@
     "test:auth": "node scripts/auth.test.mjs",
     "test:storage": "node --test scripts/owner-scope-storage.test.mjs",
     "test:offline-outbox": "node scripts/offline-outbox-browser.test.mjs",
+    "test:offline-receipts": "node --test scripts/offline-receipts.test.mjs",
+    "test:client-transaction-id": "node --test scripts/client-transaction-id.test.mjs",
     "test:transaction-ledger-projection": "node --test scripts/transaction-ledger-projection.test.mjs",
     "test:quick-add-cache": "node scripts/quick-add-read-cache.test.mjs",
     "test:quick-add-offline-runtime": "node scripts/quick-add-offline-runtime.test.mjs",

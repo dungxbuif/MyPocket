@@ -2,7 +2,7 @@
  * Pure owner-scoped ledger projection for the cold offline ledger slice.
  *
  * The Transactions screen paints the last authenticated server ledger with the
- * durable outbox's `transaction.update` / `transaction.delete` intents applied
+ * durable outbox's ordinary create/update/delete intents applied
  * on top, so a queued edit is still recognizable after the sheet closes and a
  * queued delete does not masquerade as a live server row. This module performs
  * no IO and owns no state: the root passes one owner-bound read of outbox rows
@@ -12,7 +12,7 @@
  * Overlay rules (WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209, cold-ledger
  * follow-up; native reference: `LedgerProjection` in OutboxModels.swift):
  *
- * - Only same-owner `transaction.update` / `transaction.delete` rows apply.
+ * - Only same-owner ordinary create/update/delete rows apply.
  * - Conflict, rejected and cancelled intents are skipped; every other
  *   non-applied state counts as waiting.
  * - An intent overlays only the exact base version (`expected_version`); a
@@ -32,7 +32,7 @@ import type { Transaction } from "./transactions";
 import type { OfflineOutboxRow } from "./offlineOutbox";
 
 export type TransactionLedgerProjection = Readonly<{
-  /** Base rows with same-owner update/delete intents applied in sequence. */
+  /** Base rows with same-owner ordinary intents applied in sequence. */
   rows: readonly Transaction[];
   /** Row ids whose waiting update is visible but not server-confirmed. */
   pendingIds: ReadonlySet<string>;
@@ -40,11 +40,12 @@ export type TransactionLedgerProjection = Readonly<{
   pendingDeleteIds: ReadonlySet<string>;
   /** Wallet id -> provisional balance delta implied by the applied intents. */
   balanceDeltas: ReadonlyMap<string, number>;
-  /** True while any waiting update or delete is visible in this projection. */
+  /** True while any waiting create, update or delete is visible here. */
   hasPending: boolean;
 }>;
 
 const SKIPPED_INTENT_STATES = new Set(["conflict", "rejected", "cancelled"]);
+const CLIENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** Income adds, expense subtracts; every other ledger row has no effect here. */
 function balanceEffect(row: Transaction): number {
@@ -105,7 +106,7 @@ function addDelta(deltas: Map<string, number>, walletId: string, delta: number):
 }
 
 /**
- * Projects same-owner waiting/applied update and delete intents over a server
+ * Projects same-owner waiting/applied ordinary intents over a server
  * ledger base. Pure: inputs are never mutated and repeated calls with the
  * same inputs return equal results.
  */
@@ -123,6 +124,34 @@ export function projectTransactionLedger(
   for (const intent of intents) {
     if (SKIPPED_INTENT_STATES.has(intent.state)) continue;
     if (!ownerBound || intent.ownerId !== ownerId) continue;
+    if (intent.operation === "transaction.create") {
+      const body = intent.body;
+      const id = body.id;
+      if (typeof id !== "string" || !CLIENT_ID_PATTERN.test(id) || rows.some(row => row.id === id)) continue;
+      const walletId = nonEmptyText(body.wallet_id);
+      const categoryId = nonEmptyText(body.category_id);
+      const amount = safeVersion(body.amount);
+      const occurredAt = body.occurred_at;
+      if (!walletId || !categoryId || !amount ||
+        (body.type !== "income" && body.type !== "expense") ||
+        typeof occurredAt !== "string" || !Number.isFinite(Date.parse(occurredAt)) ||
+        typeof body.included_in_reports !== "boolean") continue;
+      const createdInstant = new Date(intent.createdAt);
+      const createdAt = Number.isSafeInteger(intent.createdAt) && intent.createdAt >= 0 && Number.isFinite(createdInstant.getTime())
+        ? createdInstant.toISOString() : occurredAt;
+      const row: Transaction = {
+        id, owner_id: ownerId, wallet_id: walletId, category_id: categoryId,
+        jar_id: typeof body.jar_id === "string" ? body.jar_id : null,
+        type: body.type, amount, occurred_at: occurredAt,
+        note: nonEmptyText(body.note), included_in_reports: body.included_in_reports,
+        travel_event_id: typeof body.travel_event_id === "string" ? body.travel_event_id : null,
+        transfer_id: null, created_at: createdAt, updated_at: createdAt, version: 1,
+      };
+      rows.push(row);
+      addDelta(balanceDeltas, walletId, balanceEffect(row));
+      if (intent.state !== "applied") pendingIds.add(id);
+      continue;
+    }
     if (intent.operation !== "transaction.update" && intent.operation !== "transaction.delete") continue;
     if (typeof intent.targetId !== "string" || intent.targetId === "") continue;
 

@@ -10,6 +10,17 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: stable IDs and provisional offline creates — 2026-12-10
+
+- New web ordinary creates freeze a deterministic native-compatible client row
+  ID before enqueue. The sender requires `client_ids:true` and validates the
+  returned ID; retries reuse the exact body, and legacy no-ID rows stay intact.
+- The Transactions list displays an owner-bound waiting create as provisional
+  and shows provisional totals until the matching server row arrives. It stays
+  read-only pending dependent edit/delete support. Local Chromium and
+  disposable real-API create/replay proof passed; deployed-host UAT remains
+  open. No schema, migration, deployment or release tag changed.
+
 ## Unreleased: cancel a never-sent ordinary create — 2026-12-10
 
 - A queued ordinary transaction create can be cancelled from the persistent

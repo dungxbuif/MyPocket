@@ -15,6 +15,7 @@ import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 import { fetchJarMonth, type JarMonthSummary } from "../../services/jars";
 import { isMonthKey, jarAssignmentNeedsSelection } from "../../services/monthJarLogic";
 import { openQuickAddReadCache, type QuickAddReadCache } from "../../services/quickAddReadCache";
+import { deriveClientTransactionRowId } from "../../services/clientTransactionId";
 import {
   openQuickAddOfflineRuntime,
   QuickAddOfflineError,
@@ -479,6 +480,18 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
     } catch {
       setError(COPY.keyUnavailable);
       return;
+    }
+    if (operation === "transaction.create") {
+      if (reusable?.body) {
+        // Historical id-less creates and new client-ID creates both replay the
+        // exact durable body. Re-deriving after a close would fork the receipt.
+        body = { ...reusable.body };
+      } else {
+        const clientId = await deriveClientTransactionRowId(idempotencyKey);
+        if (currentOwnerID() !== ownerID) { setError(COPY.authChanged); return; }
+        if (!clientId) { setError(COPY.keyUnavailable); return; }
+        body = { ...body, id: clientId };
+      }
     }
     let receipt: QuickAddQueueReceipt;
     try {

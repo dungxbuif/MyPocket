@@ -511,3 +511,57 @@ test("mutation intents fail closed without a target, version or safe body", () =
     assertMutationRejected(validateMutationReceipt(intent, updateResponse()), "invalid_intent", label);
   }
 });
+
+// ---------------------------------------------------------------------------
+// Client-ID transaction.create receipts
+// ---------------------------------------------------------------------------
+
+// Row id produced by the native derivation (FinancialMutationQueue.derivedID)
+// from the idempotency key above, verified against Apple Swift.
+const CLIENT_ID = "08948610-b531-4607-8616-45dbd78f629a";
+const CLIENT_BODY = { ...TX_BODY, id: CLIENT_ID };
+
+test("accepts a create receipt whose returned transaction id equals the frozen client id", () => {
+  const row = txRow({ id: CLIENT_ID });
+  assert.deepEqual(validateCreateReceipt(txIntent(CLIENT_BODY), txResponse(row)), { ok: true, resourceIds: [CLIENT_ID] });
+  assert.deepEqual(
+    validateCreateReceipt(txIntent(CLIENT_BODY), txResponse(row, { replayed: true })),
+    { ok: true, resourceIds: [CLIENT_ID] },
+  );
+});
+
+test("a frozen client id that does not match the returned transaction id is never verified", () => {
+  const cases = [
+    ["server-generated id", txRow({ id: "server-row-1" })],
+    ["another client id", txRow({ id: "6755e9cb-3166-471e-9d14-0612f4e98a88" })],
+    ["blank id", txRow({ id: " " })],
+  ];
+  for (const [label, dataRow] of cases) {
+    assertRejected(validateCreateReceipt(txIntent(CLIENT_BODY), { data: dataRow, meta: receipt() }), "invalid_resource", label);
+  }
+});
+
+test("an advertised client id must be a canonical lowercase UUID or the intent fails closed", () => {
+  const cases = [
+    ["uppercase uuid", { ...TX_BODY, id: CLIENT_ID.toUpperCase() }],
+    ["braces", { ...TX_BODY, id: `{${CLIENT_ID}}` }],
+    ["urn form", { ...TX_BODY, id: `urn:uuid:${CLIENT_ID}` }],
+    ["short text", { ...TX_BODY, id: "tx-1" }],
+    ["empty string", { ...TX_BODY, id: "" }],
+    ["numeric id", { ...TX_BODY, id: 42 }],
+    ["id object", { ...TX_BODY, id: {} }],
+    ["string with pipe", { ...TX_BODY, id: `${CLIENT_ID}|row` }],
+  ];
+  for (const [label, body] of cases) {
+    assertRejected(validateCreateReceipt(txIntent(body), txResponse(txRow({ id: CLIENT_ID }))), "invalid_intent", label);
+  }
+});
+
+test("an explicit null id preserves the historical no-id create contract", () => {
+  assert.deepEqual(validateCreateReceipt(txIntent({ ...TX_BODY, id: null }), txResponse()), { ok: true, resourceIds: ["tx-1"] });
+});
+
+test("transfer create bodies remain outside this client-id slice and are not newly rejected", () => {
+  const body = { ...TRANSFER_BODY };
+  assert.deepEqual(validateCreateReceipt(transferIntent(body), transferResponse()), { ok: true, resourceIds: ["tx-out", "tx-in"] });
+});

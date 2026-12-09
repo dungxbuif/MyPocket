@@ -24,12 +24,19 @@ updated: 2026-12-10
 
 ## MyPocket web offline ledger parity — local continuation, 2026-12-10
 
+New ordinary offline creates now freeze a native-compatible client row ID,
+require the `client_ids` capability, validate the matching receipt ID and
+appear as provisional read-only Transactions rows until the server row catches
+up. The disposable real-API create/replay test passed. Historical no-ID queue
+rows retain their frozen body. Sent-parent edit/delete and broader mobile
+parity remain open; no deployment was made.
+
 An additional local slice now offers confirmed cancellation for a queued
 ordinary create that has never been sent. The outbox verifies owner, origin,
 state, zero attempts and no lease in one IndexedDB transaction, retaining the
 cancelled audit row; a clicked create that raced with sending stays untouched.
-Chromium outbox 105/105, queue UI 6/6 and root lifecycle 1/1 pass. Stable
-client IDs and dependent changes after a sent create remain open under the
+Chromium outbox 105/105, queue UI 6/6 and root lifecycle 1/1 pass. Dependent
+changes after a sent create remain open under the
 [new design](work/tickets/WEB-OFFLINE-CREATED-ROW-DEPENDENCIES-20261210-DETAIL_DESIGN.md).
 
 The web now projects owner-bound pending ordinary transaction edits/deletes

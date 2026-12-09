@@ -105,6 +105,13 @@ const suite = String.raw`async () => {
   check("missing category rejected", (await codes(() => a.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: missingCategory }))) === "invalid_payload");
   check("invalid instant rejected", (await codes(() => a.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, txBody, { occurred_at: "2026-02-31T03:00:00Z" }) }))) === "invalid_payload");
   check("non-UUID key rejected", (await codes(() => a.enqueue({ operation: "transaction.create", idempotencyKey: "not-a-uuid", body: txBody }))) === "invalid_payload");
+  const identifiedBox = await mod.openOfflineOutbox({ ownerId: "owner-client-id", origin: "https://api.example.com/client-id" });
+  const clientID = "11111111-1111-4111-8111-111111111111";
+  const identified = await identifiedBox.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: { ...txBody, id: clientID, amount: 12001 } });
+  check("client ID is frozen into a new ordinary create", identified.body.id === clientID, identified.body.id);
+  check("malformed client ID is refused before storage", (await codes(() => identifiedBox.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: { ...txBody, id: "not-a-uuid" } }))) === "invalid_payload");
+  check("uppercase client ID is refused before storage", (await codes(() => identifiedBox.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: { ...txBody, id: "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA" } }))) === "invalid_payload");
+  await identifiedBox.close();
   check("unknown operation rejected", (await codes(() => a.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), body: txBody }))) === "invalid_payload");
   check("same-wallet transfer rejected", (await codes(() => a.enqueue({ operation: "transfer.create", idempotencyKey: crypto.randomUUID(), body: { source_wallet_id: "w", destination_wallet_id: "w", amount: 100, occurred_at: "2026-12-08T03:00:00Z" } }))) === "invalid_payload");
 

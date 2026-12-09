@@ -242,7 +242,7 @@ window.fetch = async function (input, init = {}) {
     state.commits[key] = (state.commits[key] || 0) + 1;
     const replayed = state.commits[key] > 1;
     const row = {
-      id: "tx-" + key,
+      id: body.id ?? "tx-" + key,
       owner_id: owner,
       wallet_id: body.wallet_id,
       category_id: body.category_id === undefined ? null : body.category_id,
@@ -498,6 +498,9 @@ test("root page quick add offline lifecycle: stored bootstrap, queue card, wake 
     assert.equal(await evaluate("window.__h.travelValue()"), "trip-a", "the sole trip is visibly preselected");
     await evaluate("window.__h.clickText('Hủy')");
     await waitForNot(() => hasText("Chọn nhóm"), "the sheet to close");
+    await evaluate("window.__h.clickText('Giao dịch')");
+    await waitFor(async () => (await evaluate("window.__h.cacheRecord('owner-a','transactions')"))?.data?.length === 0, "the authenticated empty ledger cache to be saved");
+    await evaluate("window.__h.clickText('Tổng quan')");
 
     // ------------------------------------------------------------------
     // Phase 2 — offline queue: the sheet stays OPEN, the card appears and
@@ -517,6 +520,7 @@ test("root page quick add offline lifecycle: stored bootstrap, queue card, wake 
     assert.equal(queuedRows.length, 1, "the offline intent is durable in IndexedDB");
     const key1 = queuedRows[0].idempotencyKey;
     assert.match(key1, UUID_PATTERN, "the intent carries a UUID key");
+    assert.match(queuedRows[0].body.id, UUID_PATTERN, "the ordinary create freezes a client row ID");
     assert.equal(queuedRows[0].state, "retryWait", "an unreachable server holds the row for retry");
     assert.equal(queuedRows[0].body.travel_event_id, "trip-a", "the trip choice is frozen");
     assert.equal(queuedRows[0].body.auto_link_travel, false, "replay never re-links travel");
@@ -532,6 +536,11 @@ test("root page quick add offline lifecycle: stored bootstrap, queue card, wake 
     assert.ok(await hasText(QUEUE_TITLE), "the queue card survives the sheet close");
     assert.ok(await hasText(PENDING_1));
     assert.equal((await rows()).length, 1, "closing the sheet keeps the durable intent");
+    await evaluate("window.__h.clickText('Giao dịch')");
+    await waitFor(() => hasText("Thay đổi giao dịch đang chờ đồng bộ"), "the provisional create in the cached ledger");
+    assert.ok(await hasText("Phở bò"), "the provisional row keeps the queued note");
+    assert.ok(await hasText("Tiền ra"), "the provisional row contributes to a labeled period total");
+    await evaluate("window.__h.clickText('Tổng quan')");
 
     // ------------------------------------------------------------------
     // Phase 4 — the page-owned foreground retry timer (the REAL persisted

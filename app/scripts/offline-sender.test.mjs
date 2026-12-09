@@ -464,6 +464,21 @@ test("missing or disabled capability sends nothing and settles a cooldown retry"
   }
 });
 
+test("a client-ID create never sends when fresh capabilities omit client_ids", async () => {
+  const caps = createCapabilities((operation) => ({
+    ...allowDecision(operation),
+    capabilities: { ...allowDecision(operation).capabilities, clientIds: false },
+  }));
+  const testbed = setup({ capabilities: caps, clock: 3_000_000 });
+  const row = testbed.store.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: { ...TX_BODY, id: "11111111-1111-4111-8111-111111111111" } });
+  const result = await testbed.sender.drain();
+  assert.equal(result.status, "unsupported");
+  assert.equal(result.capabilityReason, "client_ids_unsupported");
+  assert.equal(testbed.fetch.calls.length, 0);
+  assert.equal(row.state, "retryWait");
+  assert.equal(row.body.id, "11111111-1111-4111-8111-111111111111");
+});
+
 test("a capability failure does not poison the next fresh check and keeps the same key", async () => {
   let allowed = false;
   const caps = createCapabilities((operation) => (allowed ? allowDecision(operation) : {

@@ -45,6 +45,7 @@ export type SyncCapabilityFailureReason =
   | "unsupported_contract"
   | "operation_not_advertised"
   | "transaction_context_unsupported"
+  | "client_ids_unsupported"
   | "versioned_writes_unsupported"
   | "cooldown";
 

@@ -111,7 +111,9 @@ const suite = String.raw`async () => {
 
   const transactionReceipt = (ownerId, body, key, replayed) => ({
     data: {
-      id: "tx-" + key,
+      // Stage 2 clients advertise the row ID they froze; the server echoes it.
+      // Historical no-id creates keep the server-generated row shape.
+      id: typeof body.id === "string" ? body.id : "tx-" + key,
       owner_id: ownerId,
       wallet_id: body.wallet_id,
       category_id: body.category_id === undefined ? null : body.category_id,
@@ -319,6 +321,100 @@ const suite = String.raw`async () => {
   const otherOrigin = await mod.openQuickAddOfflineRuntime(runtimeOptions({ origin: "https://other.example.com" }));
   check("the same owner on another origin is isolated", (await otherOrigin.listStatuses()).length === 0);
   await otherOrigin.close();
+
+  // Stage 2 reusable-create identity: the frozen client row ID is not a draft
+  // field, so the same draft still matches and the exact frozen body (with that
+  // ID) comes back for a same-key re-enqueue after the sheet closed. Historical
+  // id-less rows keep matching and must never gain an ID.
+  const clientRowID = "11111111-2222-4333-8444-555555555555";
+  const keyR = crypto.randomUUID();
+  const identityDraft = makeTx({ amount: 15000, note: "Reusable identity" });
+  const identityDraftSnapshot = JSON.stringify(identityDraft);
+  const identityReceipt = await runtimeA.enqueueCreate({
+    operation: "transaction.create",
+    idempotencyKey: keyR,
+    body: Object.assign({}, identityDraft, { id: clientRowID }),
+  });
+  check("a client-ID create is queued", identityReceipt.queued === true && identityReceipt.state === "pending", identityReceipt);
+  const reusableID = await runtimeA.findReusableIntent({ operation: "transaction.create", body: identityDraft });
+  check(
+    "the same draft matches a stored client-ID create",
+    reusableID !== null && reusableID.rowId === identityReceipt.rowId && reusableID.idempotencyKey === keyR.toLowerCase(),
+    reusableID,
+  );
+  check(
+    "a reusable create returns its exact frozen body",
+    reusableID !== null && reusableID.body !== undefined && reusableID.body.id === clientRowID
+      && reusableID.body.amount === 15000 && reusableID.body.note === "Reusable identity"
+      && reusableID.body.auto_link_travel === false,
+    reusableID && reusableID.body,
+  );
+  check(
+    "the returned create body is frozen",
+    reusableID !== null && reusableID.body !== undefined && Object.isFrozen(reusableID.body),
+    reusableID && reusableID.body,
+  );
+  let tamperedID = null;
+  if (reusableID !== null && reusableID.body !== undefined) {
+    try { reusableID.body.id = "tampered"; } catch (error) { /* strict mode also refuses */ }
+    tamperedID = reusableID.body.id;
+  }
+  check("the returned create body refuses mutation", tamperedID === clientRowID, tamperedID);
+  check(
+    "matching never mutates the caller draft",
+    JSON.stringify(identityDraft) === identityDraftSnapshot
+      && !Object.prototype.hasOwnProperty.call(identityDraft, "id")
+      && identityDraft.auto_link_travel === true,
+    identityDraft,
+  );
+  const sameIdentity = reusableID !== null && reusableID.body !== undefined
+    ? await runtimeA.enqueueCreate({ operation: "transaction.create", idempotencyKey: keyR, body: reusableID.body })
+    : null;
+  check(
+    "the exact returned body re-enqueues the same row",
+    sameIdentity !== null && sameIdentity.rowId === identityReceipt.rowId && sameIdentity.state === "pending",
+    sameIdentity,
+  );
+  const reorderedIdentity = {
+    auto_link_travel: true,
+    included_in_reports: true,
+    note: "Reusable identity",
+    occurred_at: "2026-12-08T10:00:00+07:00",
+    amount: 15000,
+    type: "expense",
+    travel_event_id: null,
+    jar_id: null,
+    category_id: "category-a",
+    wallet_id: "wallet-a",
+  };
+  const reorderedID = await runtimeA.findReusableIntent({ operation: "transaction.create", body: reorderedIdentity });
+  check("canonical order and instant still match a client-ID create", reorderedID !== null && reorderedID.rowId === identityReceipt.rowId, reorderedID);
+  check(
+    "a changed draft never matches a client-ID create",
+    (await runtimeA.findReusableIntent({ operation: "transaction.create", body: makeTx({ amount: 15000, note: "Reusable identity changed" }) })) === null,
+  );
+
+  const keyL = crypto.randomUUID();
+  const legacyDraft = makeTx({ amount: 16000, note: "Legacy no id" });
+  const legacyReceipt = await runtimeA.enqueueCreate({ operation: "transaction.create", idempotencyKey: keyL, body: legacyDraft });
+  const reusableLegacy = await runtimeA.findReusableIntent({ operation: "transaction.create", body: legacyDraft });
+  check("an id-less legacy row still matches its draft", reusableLegacy !== null && reusableLegacy.rowId === legacyReceipt.rowId, reusableLegacy);
+  check(
+    "a legacy match returns its unchanged id-less body",
+    reusableLegacy !== null && reusableLegacy.body !== undefined
+      && !Object.prototype.hasOwnProperty.call(reusableLegacy.body, "id")
+      && reusableLegacy.body.amount === 16000,
+    reusableLegacy && reusableLegacy.body,
+  );
+  const sameLegacy = reusableLegacy !== null && reusableLegacy.body !== undefined
+    ? await runtimeA.enqueueCreate({ operation: "transaction.create", idempotencyKey: keyL, body: reusableLegacy.body })
+    : null;
+  check("a legacy row re-enqueues without gaining an id", sameLegacy !== null && sameLegacy.rowId === legacyReceipt.rowId, sameLegacy);
+
+  const identityDrain = await runtimeA.drain();
+  check("the reuse identity creates verify", identityDrain.applied === 2, identityDrain);
+  check("a terminal client-ID create is never reusable", (await runtimeA.findReusableIntent({ operation: "transaction.create", body: identityDraft })) === null);
+  check("a terminal legacy create is never reusable", (await runtimeA.findReusableIntent({ operation: "transaction.create", body: legacyDraft })) === null);
 
   session = SESSION_B;
   check("open fails closed when another owner is already active", (await codes(() => mod.openQuickAddOfflineRuntime(runtimeOptions()))) === "session_changed");

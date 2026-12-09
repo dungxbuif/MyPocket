@@ -35,9 +35,12 @@ supports keyed client IDs; `client_ids` remains a mandatory capability gate.
 Project an owner-bound waiting create as a clearly provisional row in the
 transaction list, with its client ID and a pending marker. Apply server rows
 and queued intents by identity and exact version; a server row with that ID
-replaces the provisional create after a valid receipt/read. The UI may open
-only a new client-ID create through the ordinary editor. Transfer, adjustment,
-credit, travel and special rows retain their existing editing policies.
+replaces the provisional create after a valid receipt/read. Until dependent
+edit/delete is implemented, a pending create row remains read-only in the
+ledger and its never-sent cancellation stays in the queue card. After that
+flow is proven, only a new client-ID create may open the ordinary editor.
+Transfer, adjustment, credit, travel and special rows retain their existing
+editing policies.
 
 For a delete on a queued client-ID create:
 
@@ -74,8 +77,22 @@ client IDs. It does not claim that the create appeared in the ledger or that a
 sent create was deleted. Client IDs, projection and sent-parent dependencies
 follow with their own real-API proof.
 
-- `app/src/services/transactions.ts`: deterministic client ID derivation and
-  create-body field; no new endpoint or backend schema.
+The next stage gives new ordinary creates a deterministic client ID before
+enqueue. The browser uses Web Crypto SHA-256 over the uppercase UUID key text
+plus `|row`, then applies native version/variant bits to the first 16 bytes;
+the result is lowercase UUID text. This runs after the form chooses or reuses
+the durable key. `findReusableIntent` compares a create's draft fields while
+ignoring only the stored `id`, and returns the exact frozen body for enqueue,
+so a retry after closing the sheet cannot change the receipt hash. New creates
+freeze `body.id`; historical rows lacking it remain unchanged. The receipt
+validator checks that an advertised client ID equals the returned transaction
+`data.id` (create receipts do not carry a `resources` array). A mismatched ID
+is retryable `ACK_UNVERIFIED`, never applied.
+The outbox accepts only a canonical lowercase UUID if an ID is present, but
+continues to accept historical create bodies without one.
+
+- `app/src/services/clientTransactionId.ts`, `QuickAddSheet`: deterministic
+  client ID derivation and create-body field; no new endpoint or backend schema.
 - `app/src/services/offlineOutbox.ts`: preserve old rows, add atomic unsent
   cancellation and dependent enqueue/claim gates; retain owner/origin scope,
   stable keys and CAS lease semantics.
@@ -135,5 +152,27 @@ It refreshes the owner queue after a success or a claim race. Real Chromium
 IndexedDB outbox passes 105/105, queue card passes 6/6, and the root-page
 offline lifecycle passes 1/1 including zero POST from the cancelled create,
 logout purge and owner B isolation. TypeScript passes. The subsequent client
-ID, ledger projection and sent-parent dependency parts of this design remain
-unimplemented; this proof is deliberately narrower than full native parity.
+ID and ledger projection slice is described below; sent-parent dependencies
+remain open.
+
+## Stable ID and provisional create slice — 2026-12-10
+
+The browser now derives native-compatible client row IDs with Web Crypto after
+choosing the durable key and freezes them in new `transaction.create` bodies.
+An exact reusable body is retained, including legacy no-ID rows. Outbox shape
+validation rejects malformed IDs. The sender holds keyed-ID creates unless
+fresh capabilities advertise `client_ids:true`; the create receipt requires
+the returned `data.id` to match. The owner-bound ledger projects waiting and
+applied creates missing from a stale server base, then yields to the matching
+server row. Waiting rows and totals are marked provisional and the row remains
+read-only until the dependency stage is implemented.
+
+RED/GREEN proof: native golden vectors 8/8, receipts 23/23, sender 22/22,
+IndexedDB outbox 108/108, runtime 87/87, projection 18/18, root and form
+Chromium 1/1 each. Disposable real API/PostgreSQL/Redis/Chromium passed 1/1:
+the queued ID matched the keyed POST body, create receipt and one persisted
+ledger row; replay under the same key produced no duplicate. One prior
+Overview-bootstrap timeout did not reproduce on a solo rerun, so its cause
+is undetermined. The remaining work is sent-parent dependent delete/edit,
+terminal-parent handling, full-network-offline document load and deployed-host
+UAT.

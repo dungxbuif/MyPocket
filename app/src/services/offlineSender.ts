@@ -192,6 +192,10 @@ export function createOfflineSender(options: OfflineSenderOptions): OfflineSende
         await blockAuth();
         return { status: "blockedAuth", sent, applied };
       }
+      if (claim.row.operation === "transaction.create" && typeof claim.row.body.id === "string" && !decision.capabilities.clientIds) {
+        await settleRetry(claim, "CAPABILITY_CLIENT_IDS_UNSUPPORTED", MIN_CAPABILITY_COOLDOWN_MS);
+        return { status: "unsupported", sent, applied, capabilityReason: "client_ids_unsupported" };
+      }
 
       let route: OfflineWireRequest;
       try {

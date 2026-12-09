@@ -287,6 +287,7 @@ function prepareIntent(intent: OfflineOutboxIntent, now: number, ownerId: string
     if (instant(body.occurred_at) === null) invalid("occurred_at must be an RFC 3339 instant");
 
     if (intent.operation === "transaction.create") {
+      if (body.id !== undefined && (typeof body.id !== "string" || !UUID_PATTERN.test(body.id) || body.id !== body.id.toLowerCase())) invalid("id must be a canonical lowercase UUID");
       if (!identifier(body.wallet_id)) invalid("wallet_id");
       if (!identifier(body.category_id)) invalid("category_id");
       if (body.type !== "income" && body.type !== "expense") invalid("type");
@@ -297,10 +298,12 @@ function prepareIntent(intent: OfflineOutboxIntent, now: number, ownerId: string
       // Ordinary transactions never re-run server travel defaults on replay.
       body.auto_link_travel = false;
     } else {
+      if (Object.prototype.hasOwnProperty.call(body, "id")) invalid("client id is only supported for ordinary transaction creates");
       if (!identifier(body.source_wallet_id) || !identifier(body.destination_wallet_id)) invalid("wallet ids");
       if (body.source_wallet_id === body.destination_wallet_id) invalid("transfer wallets must differ");
     }
   } else if (intent.operation === "transaction.update") {
+    if (Object.prototype.hasOwnProperty.call(body, "id")) invalid("id is not an update field");
     if (!identifier(intent.targetId)) invalid("target id");
     targetId = intent.targetId;
     positiveVersion(body.expected_version);

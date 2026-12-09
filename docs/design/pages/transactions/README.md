@@ -250,6 +250,30 @@ durable runtime as creates, not the legacy unkeyed `PATCH`/`DELETE`.
   terminal status after editor close and confirmed discard. Pure projection
   15/15, queue UI 5/5 and real IndexedDB outbox 80/80 also pass.
 
+### New ordinary creates with stable client IDs — local, 2026-12-10
+
+Quick Add derives `body.id` from the durable idempotency UUID using the native
+SHA-256 `UPPERCASE_KEY|row` rule before enqueue. Reopening an existing intent
+reuses its exact frozen body; historical creates without `id` keep that body.
+The outbox accepts only canonical lowercase UUIDs when `id` is present. The
+sender requires advertised `client_ids:true` before POST and the receipt must
+return that exact ID. A mismatched receipt is held for retry under the same
+key. No API endpoint, database schema or migration changed.
+
+The owner-bound ledger projects a waiting create absent from the server list as
+a provisional row with **Đang chờ đồng bộ**, including it in provisional list
+totals. An applied create may bridge a stale GET until the server row appears;
+the matching server ID wins without duplication. The provisional row cannot
+open the editor until dependent edit/delete is implemented. Never-sent cancel
+remains in the queue card; attempted creates remain there until verified.
+
+Local proof: client-ID golden vectors 8/8, receipts 23/23, sender 22/22,
+IndexedDB outbox 108/108, runtime 87/87, ledger projection 18/18, Chromium
+root/form 1/1 each and disposable Go/PostgreSQL/Redis/Chromium create/replay
+1/1. An earlier Overview bootstrap failure did not reproduce when the real
+API test ran alone; no root cause was established. Deployed-host UAT and
+sent-parent dependent mutations remain open.
+
 ## Web create idempotency — 2026-12-08
 
 Slice B of the [offline parity audit](../../../work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md)

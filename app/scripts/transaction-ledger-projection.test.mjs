@@ -106,6 +106,48 @@ function deleteIntent(overrides = {}) {
   });
 }
 
+const CLIENT_ID = "b3dc2733-72cb-43d5-82f7-f1b7d01b3261";
+function createIntent(overrides = {}) {
+  return intent({
+    operation: "transaction.create", targetId: null,
+    body: { id: CLIENT_ID, wallet_id: "wallet-1", category_id: "category-1",
+      jar_id: null, type: "expense", amount: 23000,
+      occurred_at: "2026-12-09T10:00:00+07:00", note: "Tạo ngoại tuyến",
+      included_in_reports: true, travel_event_id: null, auto_link_travel: false },
+    ...overrides,
+  });
+}
+
+test("waiting client-ID create paints a provisional owner row and total", () => {
+  const result = projectTransactionLedger([], [createIntent()], OWNER);
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.rows[0].id, CLIENT_ID);
+  assert.equal(result.rows[0].owner_id, OWNER);
+  assert.equal(result.rows[0].version, 1);
+  assert.equal(result.rows[0].note, "Tạo ngoại tuyến");
+  assert.equal(result.pendingIds.has(CLIENT_ID), true);
+  assert.equal(result.hasPending, true);
+  assert.equal(result.balanceDeltas.get("wallet-1"), -23000);
+});
+
+test("newer server copy, foreign owner, terminal or legacy create cannot make a duplicate", () => {
+  const base = [baseRow({ id: CLIENT_ID, amount: 23000 })];
+  assert.equal(projectTransactionLedger(base, [createIntent()], OWNER).rows.length, 1);
+  assert.equal(projectTransactionLedger([], [createIntent({ ownerId: "owner-b" })], OWNER).rows.length, 0);
+  for (const state of ["conflict", "rejected", "cancelled"]) {
+    assert.equal(projectTransactionLedger([], [createIntent({ state })], OWNER).rows.length, 0, state);
+  }
+  assert.equal(projectTransactionLedger([], [createIntent({ body: { ...createIntent().body, id: undefined } })], OWNER).rows.length, 0);
+});
+
+test("verified create paints only until the server ledger catches up", () => {
+  const result = projectTransactionLedger([], [createIntent({ state: "applied" })], OWNER);
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.pendingIds.size, 0);
+  assert.equal(result.hasPending, false);
+  assert.equal(result.balanceDeltas.get("wallet-1"), -23000);
+});
+
 test("waiting update overlays frozen ordinary fields, keeps server version and marks pending", () => {
   const base = [baseRow()];
   const update = updateIntent({ body: { ...updateIntent().body, note: "Đã sửa" } });
