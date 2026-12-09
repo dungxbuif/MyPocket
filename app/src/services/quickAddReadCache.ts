@@ -1,12 +1,14 @@
 /**
  * Owner + API-origin scoped, durable read cache for Quick Add dependencies.
  *
- * Quick Add needs wallets, categories and (optionally) travel events before it
- * can render a trustworthy form. This service stores the result of a
- * *successful authenticated GET* in IndexedDB so a reopened page can paint the
- * last-known lists instead of showing an empty form. It performs no HTTP, auth
- * or capability work itself: callers save only after an authenticated GET
- * succeeded and load only for the owner that owns the current session.
+ * Quick Add needs wallets, categories and (optionally) travel events, and the
+ * cold offline editor follow-up needs the last authenticated ledger
+ * rows, before it can render a trustworthy form. This service stores the
+ * result of a *successful authenticated GET* in IndexedDB so a reopened page
+ * can paint the last-known lists instead of showing an empty form. It performs
+ * no HTTP, auth or capability work itself: callers save only after an
+ * authenticated GET succeeded and load only for the owner that owns the
+ * current session.
  *
  * Deliberate limits (browser offline parity, Slice F):
  * - A loaded record is *last known*, never fresh. `isFresh` is always `false`
@@ -28,10 +30,11 @@
  */
 import type { Category } from "./categories";
 import { resolveStorageOrigin } from "./ownerScopedStorage";
+import type { Transaction } from "./transactions";
 import type { TravelEvent } from "./travel";
 import type { Wallet } from "./wallets";
 
-export const QUICK_ADD_CACHE_RESOURCES = ["wallets", "categories", "travelEvents"] as const;
+export const QUICK_ADD_CACHE_RESOURCES = ["wallets", "categories", "travelEvents", "transactions"] as const;
 
 export type QuickAddCacheResource = (typeof QUICK_ADD_CACHE_RESOURCES)[number];
 
@@ -39,6 +42,9 @@ export type QuickAddCachePayloads = {
   wallets: readonly Wallet[];
   categories: readonly Category[];
   travelEvents: readonly TravelEvent[];
+  /** Server ledger rows; each must carry a positive integer `version` and
+   *  the bound owner's `owner_id`. */
+  transactions: readonly Transaction[];
 };
 
 export type QuickAddCacheRecord<R extends QuickAddCacheResource = QuickAddCacheResource> = Readonly<{
@@ -174,6 +180,14 @@ function requiredFiniteNumber(item: Record<string, unknown>, key: string): numbe
   return item[key] as number;
 }
 
+/** Versions and ordinary amounts are financial primitives: only a safe
+ *  positive integer is trustworthy enough to freeze and replay against. */
+function requiredPositiveInteger(item: Record<string, unknown>, key: string): number {
+  const value = item[key];
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) invalid(`${key} must be a positive integer`);
+  return value;
+}
+
 function optionalNullableString(item: Record<string, unknown>, key: string): void {
   if (!hasOwn(item, key)) return;
   const value = item[key];
@@ -236,6 +250,28 @@ function validateTravelEvent(item: Record<string, unknown>, ownerId: string): vo
   checkOwner(item, ownerId, true);
 }
 
+const TRANSACTION_TYPES: ReadonlySet<string> = new Set(["income", "expense", "adjustment"]);
+
+/**
+ * Cache the complete ledger so offline totals and lists never silently omit
+ * adjustment, transfer or credit rows. Editor eligibility is decided by the
+ * consumer; this read cache only validates ownership and safe row primitives.
+ */
+function validateTransaction(item: Record<string, unknown>, ownerId: string): void {
+  requiredString(item, "id");
+  const type = requiredString(item, "type");
+  if (!TRANSACTION_TYPES.has(type)) invalid("unsupported transaction type");
+  requiredString(item, "wallet_id");
+  requiredPositiveInteger(item, "amount");
+  requiredPositiveInteger(item, "version");
+  requiredBoolean(item, "included_in_reports");
+  const occurredAt = requiredString(item, "occurred_at");
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(occurredAt) || Number.isNaN(Date.parse(occurredAt))) {
+    invalid("occurred_at must be RFC 3339");
+  }
+  checkOwner(item, ownerId, true);
+}
+
 /**
  * Rejects a payload whose rows belong to another owner. This is the second
  * guard against cross-owner leakage after the storage namespace itself.
@@ -259,6 +295,7 @@ function checkOwner(item: Record<string, unknown>, ownerId: string, required: bo
 function validateItem(resource: QuickAddCacheResource, item: Record<string, unknown>, ownerId: string): void {
   if (resource === "wallets") validateWallet(item, ownerId);
   else if (resource === "categories") validateCategory(item, ownerId);
+  else if (resource === "transactions") validateTransaction(item, ownerId);
   else validateTravelEvent(item, ownerId);
 }
 

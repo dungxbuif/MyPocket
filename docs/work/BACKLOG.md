@@ -42,9 +42,12 @@ reopen. Local proof: receipts 18/18, sender 21/21, capabilities 24/24,
 real-Chromium outbox 72/72, runtime 72/72 and form (verified edit/delete,
 no-version fail-closed, offline edit reopen/reuse, target-busy, conflict);
 `check:design`, `test:design`, `typecheck`, `build` and `git diff --check` pass.
+The next local slice caches the full owner-bound ledger and opens ordinary rows
+after an API-offline document reload; Chromium read-cache 121/121 and root-page
+1/1 prove timestamp, editor, bulk-delete guard, logout purge and B isolation.
 Open: page-level mutation rows after sheet close, server-copy/new-intent conflict
-recovery, offline open from a cached ledger snapshot, deleting offline-created
-rows. Disposable real-API/PostgreSQL edit+delete readback passes 1/1 locally,
+recovery, deleting offline-created rows and a full-network-offline PWA reload.
+Disposable real-API/PostgreSQL edit+delete readback passes 1/1 locally,
 including version, balance, replay, conflict and owner isolation. The production slice is
 committed locally as `1e3ed9d4`, and deployed-host UAT remains open. See
 [edit/delete design](tickets/WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209-DETAIL_DESIGN.md).

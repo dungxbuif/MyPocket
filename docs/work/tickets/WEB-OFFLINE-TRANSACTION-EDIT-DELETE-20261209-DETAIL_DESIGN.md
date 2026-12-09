@@ -72,8 +72,11 @@ adjustment and dependent offline-created-row mutations require later slices.
 The next UI slice opens an ordinary transaction from the last authenticated
 ledger after a full document reload without network. Add a `transactions`
 resource to the existing owner-and-origin-scoped IndexedDB read cache; no DB
-version bump is needed. Accept only rows with a matching required `owner_id`,
-valid ordinary fields, and a positive integer `version`. A corrupt or foreign
+version bump is needed. Preserve the full server ledger, including adjustment,
+transfer and credit rows, so the offline list does not omit legitimate activity;
+only ordinary rows are eligible for the versioned Quick Add editor. Accept only
+rows with a matching required `owner_id`, valid ledger fields and a positive
+integer `version`. A corrupt or foreign
 snapshot is removed and never shown. On successful authenticated reads, save the
 server ledger and render it as current; if the read fails, load and label the
 snapshot with its age. The editor keeps the frozen version from that snapshot.
@@ -88,6 +91,21 @@ must fetch the latest server row and create a new intent with its version.
 Projection and queue controls reuse the existing transaction list, queue card,
 shared buttons, typography and status bases from the Transactions screen spec.
 No new public API, backend schema, or release configuration is required.
+
+Screen composition for this follow-up: keep `ScreenHeader`,
+`WalletScopeSelector`, `LedgerPeriodSelector`, `TransactionItem`,
+`StatusMessage`, `SurfaceCard`, `Text` and `BaseButton` in
+`app/src/atomic/organisms/TransactionsPanel.tsx`; do not create a local
+control or override base appearance. Read-cache paint is labeled as last-known
+with its `cachedAt` time, and neither loading nor a failed refresh clears a
+usable owner-matched snapshot. An owner change clears painted rows, editor and
+search/selection state before the new owner's data can appear. Successful
+authenticated reads replace the snapshot and persist it only while that owner
+still owns the session. Every queued mutation row must identify the target and
+status after the sheet closes; conflicts require an explicit server refresh
+before the user can create a new intent.
+Bulk deletion is not an outbox operation and is disabled while the ledger is
+last-known; it becomes available again after an authenticated refresh.
 
 Verification: real Chromium cold reload while offline, owner switch, corrupt
 version fail-closed, pending update/delete projection, conflict recovery and
@@ -170,6 +188,24 @@ Implemented as one vertical slice through the real form and the durable runtime:
   the diagnostic retry and the final run passed. No create-path regression was
   observed, though this bootstrap timing remains worth watching in CI.
 
+### Cold ledger cache follow-up (2026-12-10, local)
+
+- `quickAddReadCache.ts` stores the full authenticated transaction ledger in
+  the existing owner-and-API-origin IndexedDB scope. Required owner, wallet,
+  positive integer amount/version, report flag and RFC 3339 timestamp are
+  checked; corrupt, foreign or credential-shaped rows fail closed. No database
+  version or server schema changed.
+- `TransactionsPanel.tsx` first paints an owner-matched last-known ledger,
+  wallets and categories with a timestamp, then replaces them after a fresh
+  authenticated GET. An API failure leaves the usable snapshot visible.
+  Ordinary rows can open the editor; adjustment, transfer and credit rows stay
+  visible but read-only on stale data. Bulk delete is unavailable until refresh.
+  The session-instance fence and logout purge prevent cross-owner paint/cache.
+- `test:quick-add-cache` passes 121/121 in Chromium. The root-page test passes
+  1/1 after a RED assertion: authenticated cache seed, API-offline document
+  reload, cached-row editor, stale timestamp, disabled bulk delete, logout purge
+  and owner B isolation. This does not prove a full-network-offline PWA reload.
+
 ### Not implemented in this subset (explicit gaps)
 
 - Page-level queue-card rows for edit/delete after the sheet closes: the existing
@@ -179,9 +215,9 @@ Implemented as one vertical slice through the real form and the durable runtime:
 - Conflict recovery that creates a new intent from the server's current version:
   a conflict stays visible with reload-the-ledger guidance; there is no automatic
   re-base or "use server copy" action.
-- Opening the editor from an owner-scoped cached ledger snapshot while offline:
-  the editor still needs a row with `version` already loaded in the current
-  page. An offline reload cannot reopen that row from local storage.
+- A full-network-offline PWA reload is not yet proven. The browser test reloads
+  the document with the API transport unavailable while the app shell remains
+  reachable.
 - Deleting an offline-created (client-ID dependency) row and any travel change
   through the ordinary PATCH remain out of scope; the form never exposes travel
   for an existing row, so no travel change is silently claimed.

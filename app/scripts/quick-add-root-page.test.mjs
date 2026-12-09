@@ -78,7 +78,7 @@ const harnessPlugin = {
   },
   configureServer(server) {
     server.middlewares.use((request, response, next) => {
-      if (request.url === "/" || request.url.startsWith("/?")) {
+      if (request.url === "/" || request.url.startsWith("/?") || request.url.startsWith("/transactions?")) {
         response.statusCode = 200;
         response.setHeader("Content-Type", "text/html; charset=utf-8");
         response.end(HARNESS_HTML);
@@ -96,6 +96,7 @@ const HARNESS_SOURCE = String.raw`
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "@tanstack/react-router";
+import { openQuickAddReadCache } from "/src/services/quickAddReadCache.ts";
 
 const SESSION_KEY = "mypocket.auth.session.v1";
 const OUTBOX_DB = "mypocket.offline.outbox";
@@ -286,6 +287,12 @@ window.__h = {
     buttons[0].click();
     return buttons.length;
   },
+  clickContaining(text) {
+    const button = [...document.querySelectorAll("button")].find((item) => (item.textContent || "").includes(text));
+    if (!button) throw new Error("button containing text not found: " + text);
+    button.click();
+    return true;
+  },
   clickAria(label) {
     const matches = [...document.querySelectorAll("button, [role=button], a")].filter((item) => item.getAttribute("aria-label") === label);
     if (matches.length === 0) throw new Error("aria control not found: " + label);
@@ -328,6 +335,20 @@ window.__h = {
     try {
       return await requestValue(db.transaction("entries", "readonly").objectStore("entries").get(JSON.stringify([location.origin, owner, resource])));
     } finally { db.close(); }
+  },
+  async seedLedgerCache() {
+    const cache = await openQuickAddReadCache({ ownerId: "owner-a" });
+    try {
+      await cache.save("transactions", [{
+        id: "tx-cached-edit", owner_id: "owner-a", wallet_id: "wallet-a",
+        category_id: "category-a", type: "expense", amount: 19000,
+        occurred_at: new Date().toISOString(), note: "Sửa từ sổ lưu ngoại tuyến",
+        included_in_reports: true, transfer_id: null,
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+        version: 4,
+      }]);
+    } finally { await cache.close(); }
+    return true;
   },
   async makeRetryReady(key) {
     const db = await openDb(OUTBOX_DB);
@@ -630,6 +651,7 @@ test("root page quick add offline lifecycle: stored bootstrap, queue card, wake 
     await call("Page.navigate", { url: `http://127.0.0.1:${port}/?net=offline` });
     await waitFor(async () => (await evaluate("typeof window.__h")) === "object", "the restarted document");
     await waitFor(() => hasText("Tổng số dư"), "the offline stored-session bootstrap to paint");
+    await waitFor(() => hasText("Không thể tải dữ liệu tổng quan."), "the offline overview error");
     const restartText = await text();
     assert.ok(!restartText.includes("Đăng nhập bằng email"), "the stored unexpired profile authenticates offline");
     assert.ok(restartText.includes("Không thể tải dữ liệu tổng quan."), "the offline overview fails honestly");
@@ -670,6 +692,37 @@ test("root page quick add offline lifecycle: stored bootstrap, queue card, wake 
     await waitFor(() => hasText("Tiền mặt A"), "online wallet paint returns after the wake");
     assert.deepEqual(finalConfig.console.filter((entry) => entry.startsWith("unhandled") || entry.startsWith("window.error")),
       [], "no unhandled failures in document 2");
+
+    // A fresh document can open an owner-bound server row from the last
+    // authenticated ledger snapshot when API transport is offline.
+    await call("Page.navigate", { url: `http://127.0.0.1:${port}/transactions?net=online` });
+    await waitFor(async () => (await evaluate("typeof window.__h")) === "object", "the online transactions document");
+    await waitFor(async () => (await evaluate("window.__h.cacheRecord('owner-a','transactions')"))?.data?.length === 0, "authenticated ledger GET to seed the transaction cache");
+    await evaluate("window.__h.seedLedgerCache()");
+    await call("Page.navigate", { url: `http://127.0.0.1:${port}/transactions?net=offline` });
+    await waitFor(async () => (await evaluate("typeof window.__h")) === "object", "the offline transactions document");
+    await waitFor(() => hasText("Sửa từ sổ lưu ngoại tuyến"), "the cached transaction after offline document reload", 30_000);
+    assert.ok(await hasText("dữ liệu lưu gần nhất"), "the ledger labels its cached snapshot as last-known");
+    await evaluate("window.__h.clickAria('Tùy chọn giao dịch')");
+    assert.equal(await evaluate(`Array.from(document.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Xóa nhiều giao dịch')?.disabled`), true, "bulk delete stays unavailable for a last-known ledger");
+    await evaluate("window.__h.clickText('Đóng')");
+    await evaluate("window.__h.clickContaining('Sửa từ sổ lưu ngoại tuyến')");
+    await waitFor(() => hasText("Sửa giao dịch"), "the cached row to open the real editor");
+    await evaluate("window.__h.clickText('Hủy')");
+    await evaluate("window.__h.clickText('Tài khoản')");
+    await waitFor(() => hasText("Đăng xuất"), "the account panel after cached-ledger use");
+    await evaluate("window.__h.clickText('Đăng xuất')");
+    await waitFor(() => hasText("Đăng nhập bằng email và mật khẩu"), "logout after cached-ledger use");
+    assert.equal(await evaluate("window.__h.cacheRecord('owner-a','transactions')"), undefined, "logout removes the cached transaction ledger");
+    await evaluate("window.__h.setMode('online')");
+    await evaluate("window.__h.setInput('Email', 'owner-b@example.test')");
+    await evaluate("window.__h.setInput('Mật khẩu', 'khong-phai-mat-khau-that')");
+    await evaluate("window.__h.clickText('Đăng nhập')");
+    await waitFor(async () => (await evaluate("window.__h.sessionOwner()")) === "owner-b", "owner B to authenticate after the cached-ledger logout", 30_000);
+    await evaluate("window.__h.clickText('Giao dịch')");
+    await waitFor(async () => (await evaluate("location.pathname")) === "/transactions", "owner B's transaction route");
+    await waitFor(async () => (await evaluate("window.__h.cacheRecord('owner-b','transactions')"))?.data?.length === 0, "owner B's own empty ledger cache");
+    assert.ok(!(await hasText("Sửa từ sổ lưu ngoại tuyến")), "owner B never paints owner A's cached transaction");
 
     console.log("PASS: real Chromium root-page Quick Add offline lifecycle acceptance.");
   } finally {

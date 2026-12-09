@@ -1,5 +1,24 @@
 # Xem giao dịch theo ví và theo tuần
 
+## Web: xem lại sổ đã tải khi API mất kết nối (bản local)
+
+1. Khi còn mạng, đăng nhập và mở **Giao dịch** ít nhất một lần để tải sổ, ví và
+   danh mục. Bản tải thành công được lưu riêng cho tài khoản và server đang dùng.
+2. Nếu trang web vẫn mở được nhưng API mất kết nối, mở lại **Giao dịch**. Dòng
+   “Đang hiển thị dữ liệu lưu gần nhất lúc…” cho biết thời điểm snapshot; số liệu
+   này chưa phản ánh thay đổi mới trên máy chủ. Dùng **Tải lại giao dịch** khi
+   có mạng để lấy bản mới nhất.
+3. Có thể mở một khoản thu/chi thông thường từ sổ đã lưu để sửa hoặc yêu cầu
+   xóa. Chỉ khi biên nhận được xác nhận mới coi thay đổi là đã lưu trên máy chủ.
+   Chuyển ví, điều chỉnh số dư và bút toán tín dụng vẫn hiện trong danh sách
+   nhưng không mở bằng editor này khi chỉ có snapshot cũ. **Xóa nhiều giao
+   dịch** cũng tạm khóa cho tới khi tải lại thành công.
+
+Nếu chưa từng tải sổ, dữ liệu trình duyệt bị xóa, dùng tài khoản/server khác,
+hoặc snapshot không hợp lệ, màn hình sẽ không dùng bản cũ. Đây là hành vi đã
+kiểm trong bản web local với API transport mất kết nối; chưa phải xác nhận
+trang tải được trong mọi tình huống mất mạng hoặc trên host production.
+
 Trên iPhone, nút **+** cũng có ở trang chính **Tài khoản / Mở rộng**. Nhấn để
 thêm giao dịch; **Hủy** hoặc lưu xong sẽ đưa bạn về trang Tài khoản. Trong các
 màn con, dùng nút thêm riêng của chức năng đó. Bạn có thể vuốt từ cạnh trái để

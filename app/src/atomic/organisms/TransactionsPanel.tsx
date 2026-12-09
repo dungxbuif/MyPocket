@@ -18,6 +18,8 @@ import { Tags } from "lucide-react";
 import { fetchCategories, type Category } from "../../services/categories";
 import { deleteTransactions, fetchTransactions, signedTransactionAmount, type Transaction } from "../../services/transactions";
 import { fetchWallets, type Wallet } from "../../services/wallets";
+import { readSession } from "../../services/auth";
+import { openQuickAddReadCache, purgeQuickAddReadCacheForOwner } from "../../services/quickAddReadCache";
 import { dateKeyAt, todayDateKey, weekDateRange } from "../../services/accountTime";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 import { ScreenHeader } from "../molecules/ScreenHeader";
@@ -88,23 +90,72 @@ export function TransactionsPanel({ refreshKey = 0, ownerID = "", onChanged, onQ
   const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
   const [localRefresh, setLocalRefresh] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    const startingSession = readSession();
+    const sameOwner = () => {
+      const current = readSession();
+      return !!ownerID && current?.user.id === ownerID && current.sessionInstanceID === startingSession?.sessionInstanceID;
+    };
+    setTransactions([]);
+    setWallets([]);
+    setCategories([]);
+    setSnapshotAt(null);
     setLoading(true);
     setError("");
-    Promise.all([fetchTransactions(), fetchWallets(), fetchCategories()])
-      .then(([nextTransactions, nextWallets, nextCategories]) => {
-        if (cancelled) return;
+    if (!sameOwner()) { setLoading(false); return () => { cancelled = true; }; }
+    void (async () => {
+      let cache: Awaited<ReturnType<typeof openQuickAddReadCache>> | null = null;
+      let paintedFromCache = false;
+      try {
+        cache = await openQuickAddReadCache({ ownerId: ownerID });
+        if (cancelled || !sameOwner()) { await cache.close().catch(() => undefined); return; }
+        const [ledger, cachedWallets, cachedCategories] = await Promise.all([
+          cache.load("transactions"), cache.load("wallets"), cache.load("categories"),
+        ]);
+        if (cancelled || !sameOwner()) { await cache.close().catch(() => undefined); return; }
+        if (ledger) {
+          setTransactions([...ledger.data]);
+          setWallets([...(cachedWallets?.data ?? [])]);
+          setCategories([...(cachedCategories?.data ?? [])]);
+          setSnapshotAt(ledger.cachedAt);
+          setLoading(false);
+          paintedFromCache = true;
+        }
+      } catch {
+        // A missing or corrupt local snapshot never becomes a substitute for
+        // an authenticated server read.
+      }
+      try {
+        const [nextTransactions, nextWallets, nextCategories] = await Promise.all([fetchTransactions(), fetchWallets(), fetchCategories()]);
+        if (cancelled || !sameOwner()) return;
         setTransactions(nextTransactions);
         setWallets(nextWallets);
         setCategories(nextCategories);
-      })
-      .catch(() => { if (!cancelled) setError(COPY.error); })
-      .finally(() => { if (!cancelled) setLoading(false); });
+        setSnapshotAt(null);
+        setError("");
+        setLoading(false);
+        if (cache) {
+          const savedAt = Date.now();
+          await Promise.allSettled([
+            cache.save("transactions", nextTransactions, savedAt),
+            cache.save("wallets", nextWallets, savedAt),
+            cache.save("categories", nextCategories, savedAt),
+          ]);
+          if (!sameOwner()) await purgeQuickAddReadCacheForOwner(ownerID).catch(() => undefined);
+        }
+      } catch {
+        if (!cancelled && sameOwner() && !paintedFromCache) setError(COPY.error);
+      } finally {
+        if (!cancelled && sameOwner()) setLoading(false);
+        await cache?.close().catch(() => undefined);
+      }
+    })();
     return () => { cancelled = true; };
-  }, [refreshKey, localRefresh]);
+  }, [ownerID, refreshKey, localRefresh]);
 
   useEffect(() => {
     const requestedWalletID = walletIDFromTransactionsSearch(location.searchStr);
@@ -148,7 +199,7 @@ export function TransactionsPanel({ refreshKey = 0, ownerID = "", onChanged, onQ
   const toggleSelected = (id: string) => setSelectedIDs(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
   const leaveSelectionMode = () => { setSelectionMode(false); setSelectedIDs([]); setBulkError(""); };
   const bulkDelete = async () => {
-    if (bulkDeleting || selectedIDs.length === 0 || selectedIDs.length > 100 || !window.confirm(`Xóa ${selectedIDs.length} giao dịch đã chọn?`)) return;
+    if (snapshotAt !== null || bulkDeleting || selectedIDs.length === 0 || selectedIDs.length > 100 || !window.confirm(`Xóa ${selectedIDs.length} giao dịch đã chọn?`)) return;
     const attempted = [...selectedIDs];
     try {
       setBulkDeleting(true);
@@ -187,6 +238,7 @@ export function TransactionsPanel({ refreshKey = 0, ownerID = "", onChanged, onQ
       {selectionMode ? <SurfaceCard tone="form" padding="sm"><div className="flex items-center justify-between gap-3"><Text size="sm">Đã chọn {selectedIDs.length}/100</Text><div className="flex gap-2"><BaseButton variant="ghost" size="sm" disabled={bulkDeleting} onClick={leaveSelectionMode}>Hủy</BaseButton><BaseButton size="sm" loading={bulkDeleting} disabled={selectedIDs.length === 0 || selectedIDs.length > 100} onClick={() => void bulkDelete()}>Xóa</BaseButton></div></div>{bulkError ? <StatusMessage tone="danger">{bulkError}</StatusMessage> : <Text size="xs" tone="secondary" className="mt-1">Không thể chọn giao dịch chuyển ví hoặc điều chỉnh số dư.</Text>}</SurfaceCard> : null}
       {bulkResult ? <StatusMessage tone={bulkResult.failed.length > 0 ? "danger" : "muted"}>{bulkResult.succeeded.length > 0 ? `Đã xử lý ${bulkResult.succeeded.length} giao dịch: ${bulkResult.succeeded.map(transactionLabel).join(" · ")}.` : `Chưa xóa được ${bulkResult.failed.length} giao dịch: ${bulkResult.failed.map(transactionLabel).join(" · ")}.`}</StatusMessage> : null}
       {loading ? <StatusMessage>{COPY.loading}</StatusMessage> : null}
+      {snapshotAt !== null && !loading ? <StatusMessage>{`Đang hiển thị dữ liệu lưu gần nhất lúc ${new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: timezone }).format(new Date(snapshotAt))}. Hãy kết nối mạng và tải lại để xem bản mới nhất.`}</StatusMessage> : null}
       {error ? <StatusMessage tone="danger">{COPY.error}</StatusMessage> : null}
       {isGoalWallet && !loading && !error && selectedWallet ? <WalletDetailPanel embedded wallet={selectedWallet} transactions={transactions} categories={categories} onBack={() => selectWallet("")} onChanged={() => { setLocalRefresh(value => value + 1); onChanged(); }} onQueueChanged={onQueueChanged} /> : null}
       {isCreditWallet && !loading && !error && selectedWallet ? <CreditWalletPanel wallet={selectedWallet} wallets={wallets} categories={categories} onChanged={() => { setLocalRefresh(value => value + 1); onChanged(); }} /> : null}
@@ -200,11 +252,11 @@ export function TransactionsPanel({ refreshKey = 0, ownerID = "", onChanged, onQ
           const presentation = category ? categoryPresentationFor(category.system_key ?? category.icon_key) : { icon: Tags, tone: "categorySlate" as const };
           const title = category?.name ?? (transaction.type === "income" ? "Khoản thu" : transaction.type === "adjustment" ? "Điều chỉnh số dư" : "Khoản chi");
           const immutable = transaction.transfer_id != null || transaction.type === "adjustment";
-          const row = <TransactionItem item={{ title, metadata: [walletNames.get(transaction.wallet_id) ?? "Ví đã xóa", transaction.note].filter(Boolean).join(" · "), amount: signedTransactionAmount(transaction), kind: transaction.type, icon: presentation.icon, tone: presentation.tone }} onActivate={selectionMode || selectedWallet?.type === "credit" ? undefined : () => setEditing(transaction)} />;
+          const row = <TransactionItem item={{ title, metadata: [walletNames.get(transaction.wallet_id) ?? "Ví đã xóa", transaction.note].filter(Boolean).join(" · "), amount: signedTransactionAmount(transaction), kind: transaction.type, icon: presentation.icon, tone: presentation.tone }} onActivate={selectionMode || selectedWallet?.type === "credit" || (snapshotAt !== null && (immutable || !!transaction.credit_kind)) ? undefined : () => setEditing(transaction)} />;
           return selectionMode ? <div key={transaction.id} className="flex items-center gap-2"><BaseCheckbox label={`Chọn ${title}`} checked={selectedIDs.includes(transaction.id)} disabled={immutable || bulkDeleting} onChange={() => toggleSelected(transaction.id)}><span className="sr-only">{title}</span></BaseCheckbox><div className="min-w-0 flex-1">{row}</div></div> : <div key={transaction.id}>{row}</div>;
         })}</div></SurfaceCard>;
       }) : null}
-      {menu ? <BaseModal label="Tùy chọn giao dịch" onClose={() => setMenu(false)}><div className="space-y-2">{!isGoalWallet && !isCreditWallet ? <><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); openCustomPeriod(); }}>Khoảng thời gian</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setByCategory(!byCategory); setMenu(false); }}>{byCategory ? "Xem theo ngày" : "Xem theo nhóm"}</BaseButton></> : null}<BaseButton className="w-full" variant="chip" onClick={() => { setLocalRefresh(v => v + 1); setMenu(false); }}>Tải lại giao dịch</BaseButton>{!isCreditWallet ? <><BaseButton className="w-full" variant="chip" disabled={visible.length === 0} onClick={() => { setMenu(false); setSelectionMode(true); setSelectedIDs([]); setBulkError(""); if (searchOpen) closeSearch(); }}>Xóa nhiều giao dịch</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); setCreatingTransfer(true); }}>Chuyển tiền đến ví khác</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); setCreatingAdjustment(true); }}>Điều chỉnh số dư</BaseButton></> : null}<BaseButton className="w-full" variant="chip" disabled>Đồng bộ ví</BaseButton><Text size="xs" tone="secondary">Giao dịch chuyển ví và điều chỉnh số dư cần thao tác riêng để bảo toàn số dư.</Text><BaseButton variant="ghost" onClick={() => setMenu(false)}>Đóng</BaseButton></div></BaseModal> : null}
+      {menu ? <BaseModal label="Tùy chọn giao dịch" onClose={() => setMenu(false)}><div className="space-y-2">{!isGoalWallet && !isCreditWallet ? <><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); openCustomPeriod(); }}>Khoảng thời gian</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setByCategory(!byCategory); setMenu(false); }}>{byCategory ? "Xem theo ngày" : "Xem theo nhóm"}</BaseButton></> : null}<BaseButton className="w-full" variant="chip" onClick={() => { setLocalRefresh(v => v + 1); setMenu(false); }}>Tải lại giao dịch</BaseButton>{!isCreditWallet ? <><BaseButton className="w-full" variant="chip" disabled={snapshotAt !== null || visible.length === 0} onClick={() => { setMenu(false); setSelectionMode(true); setSelectedIDs([]); setBulkError(""); if (searchOpen) closeSearch(); }}>Xóa nhiều giao dịch</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); setCreatingTransfer(true); }}>Chuyển tiền đến ví khác</BaseButton><BaseButton className="w-full" variant="chip" onClick={() => { setMenu(false); setCreatingAdjustment(true); }}>Điều chỉnh số dư</BaseButton></> : null}<BaseButton className="w-full" variant="chip" disabled>Đồng bộ ví</BaseButton><Text size="xs" tone="secondary">Giao dịch chuyển ví và điều chỉnh số dư cần thao tác riêng để bảo toàn số dư.</Text><BaseButton variant="ghost" onClick={() => setMenu(false)}>Đóng</BaseButton></div></BaseModal> : null}
       {period ? <BaseModal label="Khoảng thời gian" onClose={() => setPeriod(false)}><DateField label="Từ ngày" value={draftFrom} stepper={false} onChange={setDraftFrom} /><DateField label="Đến ngày" value={draftTo} stepper={false} onChange={setDraftTo} />{draftFrom && draftTo && draftTo < draftFrom ? <StatusMessage tone="danger">Ngày kết thúc phải sau ngày bắt đầu.</StatusMessage> : null}<div className="flex gap-2"><BaseButton variant="ghost" onClick={() => { setFrom(""); setTo(""); setWeekOffset(0); setPeriodMode("week"); setPeriod(false); }}>Tuần này</BaseButton><BaseButton disabled={!!(draftFrom && draftTo && draftTo < draftFrom)} onClick={() => { setFrom(draftFrom); setTo(draftTo); setPeriodMode(draftFrom || draftTo ? "custom" : "week"); if (!draftFrom && !draftTo) setWeekOffset(0); setPeriod(false); }}>Xong</BaseButton></div></BaseModal> : null}
       {editing ? <QuickAddSheet transaction={editing} onClose={() => setEditing(null)} onQueueChanged={onQueueChanged} onDuplicate={editing.type !== "adjustment" && !editing.transfer_id && !editing.credit_kind ? () => { setEditing(null); setDuplicating(editing); } : undefined} onSaved={() => { setLocalRefresh((value) => value + 1); onChanged(); }} /> : null}
       {duplicating ? <QuickAddSheet duplicateFrom={duplicating} onClose={() => setDuplicating(null)} onSaved={() => { setDuplicating(null); setLocalRefresh((value) => value + 1); onChanged(); }} /> : null}

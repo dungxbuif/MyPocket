@@ -136,6 +136,22 @@ const suite = String.raw`async () => {
     created_at: "2026-11-20T00:00:00Z",
     updated_at: "2026-12-01T00:00:00Z",
   }, overrides);
+  // An ordinary server ledger row as GET /transactions returns it: it always
+  // carries the required owner id and a positive integer version.
+  const txn = (overrides) => Object.assign({
+    id: "txn-1",
+    owner_id: OWNER_A,
+    wallet_id: "wallet-1",
+    category_id: "category-1",
+    type: "expense",
+    amount: 45000,
+    occurred_at: "2026-12-09T02:00:00Z",
+    note: "Cà phê",
+    included_in_reports: true,
+    created_at: "2026-12-09T02:00:00Z",
+    updated_at: "2026-12-09T02:00:00Z",
+    version: 1,
+  }, overrides);
 
   let a;
   try {
@@ -172,6 +188,24 @@ const suite = String.raw`async () => {
   check("categories round-trip", !!loadedCategories && loadedCategories.data.length === 2);
   check("travel events round-trip", !!loadedTravel && loadedTravel.data[0].name === "Đà Lạt");
 
+  // The transactions resource: the cold offline editor follow-up. A valid
+  // owner-A ordinary row with a positive integer version round-trips as stale,
+  // immutable data.
+  const savedLedger = await a.save("transactions", [txn()], SAVED_AT);
+  check("saved ledger is marked stale", savedLedger.isFresh === false, savedLedger.isFresh);
+  check("saved ledger is bound to the owner", savedLedger.ownerId === OWNER_A, savedLedger.ownerId);
+  check("saved ledger normalizes the origin", savedLedger.origin === ORIGIN_A_NORMALIZED, savedLedger.origin);
+  check("saved ledger keeps the resource", savedLedger.resource === "transactions", savedLedger.resource);
+  check("saved ledger keeps the clock", savedLedger.cachedAt === SAVED_AT, savedLedger.cachedAt);
+  check("saved ledger is frozen", Object.isFrozen(savedLedger) && Object.isFrozen(savedLedger.data) && Object.isFrozen(savedLedger.data[0]));
+  const ledgerVersionMutated = Reflect.set(savedLedger.data[0], "version", 9);
+  check("frozen ledger version rejects mutation", ledgerVersionMutated === false && savedLedger.data[0].version === 1, savedLedger.data[0].version);
+  const loadedLedger = await a.load("transactions");
+  check("ledger round-trips with its version", !!loadedLedger && loadedLedger.data.length === 1 && loadedLedger.data[0].id === "txn-1" && loadedLedger.data[0].version === 1, loadedLedger && loadedLedger.data[0].version);
+  check("ledger load never upgrades freshness", !!loadedLedger && loadedLedger.isFresh === false, loadedLedger && loadedLedger.isFresh);
+  check("ledger load preserves the save time", !!loadedLedger && loadedLedger.cachedAt === SAVED_AT, loadedLedger && loadedLedger.cachedAt);
+  check("loaded ledger row is frozen", !!loadedLedger && Object.isFrozen(loadedLedger.data[0]));
+
   // Durability across closing and reopening the adapter.
   await a.close();
   a = await mod.openQuickAddReadCache({ ownerId: OWNER_A, origin: ORIGIN_A_VARIANT });
@@ -179,6 +213,8 @@ const suite = String.raw`async () => {
   check("wallets survive reopen", !!reopened && reopened.data[0].id === "wallet-1");
   check("origin variants share one scope", !!reopened && reopened.origin === ORIGIN_A_NORMALIZED, reopened && reopened.origin);
   check("reopened data is frozen", !!reopened && Object.isFrozen(reopened.data));
+  const reopenedLedger = await a.load("transactions");
+  check("transactions survive reopen", !!reopenedLedger && reopenedLedger.data[0].id === "txn-1" && reopenedLedger.data[0].version === 1 && reopenedLedger.origin === ORIGIN_A_NORMALIZED, reopenedLedger && reopenedLedger.data[0].version);
 
   // Owner and origin isolation: a cache hit never crosses either boundary.
   const b = await mod.openQuickAddReadCache({ ownerId: OWNER_B, origin: ORIGIN_A });
@@ -191,11 +227,46 @@ const suite = String.raw`async () => {
   check("another owner reads only their own row", (await b.load("wallets")).data[0].id === "wallet-b");
   await otherOrigin.save("wallets", [wallet({ id: "wallet-origin-b" })], SAVED_AT);
 
+  // Owner and origin isolation for the cached ledger snapshot.
+  check("another owner starts with no ledger", (await b.load("transactions")) === null);
+  check("same owner on another origin starts with no ledger", (await otherOrigin.load("transactions")) === null);
+  await b.save("transactions", [txn({ id: "txn-b", owner_id: OWNER_B, note: "Row of B" })], SAVED_AT);
+  check("another owner's ledger save cannot overwrite this owner", (await a.load("transactions")).data[0].id === "txn-1");
+  check("another owner reads only their own ledger row", (await b.load("transactions")).data[0].id === "txn-b");
+
   // Rows that belong to another owner are rejected before they are stored.
   check("foreign travel owner rejected", (await codes(() => a.save("travelEvents", [travelEvent({ owner_id: OWNER_B })]))) === "owner_mismatch");
   check("foreign category owner rejected", (await codes(() => a.save("categories", [category({ owner_id: OWNER_B })]))) === "owner_mismatch");
   check("foreign wallet owner rejected", (await codes(() => a.save("wallets", [wallet({ owner_id: OWNER_B })]))) === "owner_mismatch");
   check("travel event needs an owner", (await codes(() => a.save("travelEvents", [travelEvent({ owner_id: null })]))) === "owner_mismatch");
+
+  // A ledger row without a trustworthy version, shape or owner fails closed.
+  check("missing ledger version rejected", (await codes(() => a.save("transactions", [txn({ version: undefined })]))) === "invalid_payload");
+  check("zero ledger version rejected", (await codes(() => a.save("transactions", [txn({ version: 0 })]))) === "invalid_payload");
+  check("negative ledger version rejected", (await codes(() => a.save("transactions", [txn({ version: -2 })]))) === "invalid_payload");
+  check("fractional ledger version rejected", (await codes(() => a.save("transactions", [txn({ version: 1.5 })]))) === "invalid_payload");
+  check("string ledger version rejected", (await codes(() => a.save("transactions", [txn({ version: "2" })]))) === "invalid_payload");
+  check("zero ledger amount rejected", (await codes(() => a.save("transactions", [txn({ amount: 0 })]))) === "invalid_payload");
+  check("fractional ledger amount rejected", (await codes(() => a.save("transactions", [txn({ amount: 45.5 })]))) === "invalid_payload");
+  check("missing ledger occurred_at rejected", (await codes(() => a.save("transactions", [txn({ occurred_at: "" })]))) === "invalid_payload");
+  check("malformed ledger occurred_at rejected", (await codes(() => a.save("transactions", [txn({ occurred_at: "yesterday" })]))) === "invalid_payload");
+  check("missing ledger wallet rejected", (await codes(() => a.save("transactions", [txn({ wallet_id: "" })]))) === "invalid_payload");
+  check("nonboolean report flag rejected", (await codes(() => a.save("transactions", [txn({ included_in_reports: "yes" })]))) === "invalid_payload");
+  const mixedLedger = await codes(() => a.save("transactions", [
+    txn(),
+    txn({ id: "txn-adjustment", type: "adjustment", category_id: null, adjustment_direction: "increase" }),
+    txn({ id: "txn-transfer", transfer_id: "transfer-1" }),
+    txn({ id: "txn-credit", credit_kind: "purchase" }),
+  ]));
+  check("full server ledger with adjustment, transfer and credit rows is cacheable", mixedLedger === "none", mixedLedger);
+  check("mixed ledger remains complete after reload", (await a.load("transactions"))?.data.length === 4);
+  check("unsupported type rejected", (await codes(() => a.save("transactions", [txn({ type: "transfer" })]))) === "invalid_payload");
+  check("missing ledger row id rejected", (await codes(() => a.save("transactions", [txn({ id: "" })]))) === "invalid_payload");
+  check("duplicate ledger row ids rejected", (await codes(() => a.save("transactions", [txn(), txn({ note: "again" })]))) === "invalid_payload");
+  check("ledger row needs an owner", (await codes(() => a.save("transactions", [txn({ owner_id: null })]))) === "owner_mismatch");
+  check("foreign ledger owner rejected", (await codes(() => a.save("transactions", [txn({ owner_id: OWNER_B })]))) === "owner_mismatch");
+  check("nested token in a ledger row rejected", (await codes(() => a.save("transactions", [Object.assign(txn(), { meta: { token: "secret" } })]))) === "invalid_payload");
+  check("top-level api key in a ledger row rejected", (await codes(() => a.save("transactions", [Object.assign(txn(), { api_key: "secret" })]))) === "invalid_payload");
 
   // Credentials can never enter the cache, at any depth.
   check("top-level token rejected", (await codes(() => a.save("wallets", [Object.assign(wallet(), { access_token: "secret" })]))) === "invalid_payload");
@@ -260,15 +331,39 @@ const suite = String.raw`async () => {
   await rawPut(Object.assign({}, goodEntry, { data: [Object.assign(wallet(), { meta: { token: "secret" } })] }));
   check("cached credentials fail closed", (await a.load("wallets")) === null);
   check("cached credentials are deleted", (await rawGet(keyForWallets)) === undefined);
+
+  // A corrupt persisted transactions record fails closed and is removed too.
+  const keyForTransactions = cacheKey(ORIGIN_A_NORMALIZED, OWNER_A, "transactions");
+  const goodLedgerEntry = await rawGet(keyForTransactions);
+  check("stored ledger entry exists before corruption", !!goodLedgerEntry);
+  await rawPut(Object.assign({}, goodLedgerEntry, { data: [txn({ version: 0 })] }));
+  check("cached zero ledger version fails closed", (await a.load("transactions")) === null);
+  check("cached zero ledger version record is deleted", (await rawGet(keyForTransactions)) === undefined);
+
+  await rawPut(Object.assign({}, goodLedgerEntry, { data: [txn({ owner_id: OWNER_B })] }));
+  check("cached foreign ledger owner fails closed", (await a.load("transactions")) === null);
+  check("cached foreign ledger record is deleted", (await rawGet(keyForTransactions)) === undefined);
+
+  await rawPut(Object.assign({}, goodLedgerEntry, { data: [Object.assign(txn(), { access_token: "secret" })] }));
+  check("cached ledger credentials fail closed", (await a.load("transactions")) === null);
+  check("cached ledger credentials record is deleted", (await rawGet(keyForTransactions)) === undefined);
+
+  await rawPut(Object.assign({}, goodLedgerEntry, { data: "not-an-array" }));
+  check("corrupt ledger data fails closed", (await a.load("transactions")) === null);
+  check("corrupt ledger record is deleted", (await rawGet(keyForTransactions)) === undefined);
+
   await a.save("wallets", [wallet()], SAVED_AT);
+  await a.save("transactions", [txn()], SAVED_AT);
 
   // Scope clear removes only this owner+origin, leaving other scopes intact.
   await a.clear();
   check("clear removes this scope's wallets", (await a.load("wallets")) === null);
   check("clear removes this scope's categories", (await a.load("categories")) === null);
   check("clear removes this scope's travel events", (await a.load("travelEvents")) === null);
+  check("clear removes this scope's transactions", (await a.load("transactions")) === null);
   check("clear leaves another origin intact", (await otherOrigin.load("wallets")).data[0].id === "wallet-origin-b");
-  check("clear leaves another owner intact", (await b.load("wallets")).data[0].id === "wallet-b");
+  check("clear leaves another owner's wallet intact", (await b.load("wallets")).data[0].id === "wallet-b");
+  check("clear leaves another owner's ledger intact", (await b.load("transactions")).data[0].id === "txn-b");
 
   // Logout purge removes one owner across every origin, leaving other owners.
   await a.save("wallets", [wallet()], SAVED_AT);

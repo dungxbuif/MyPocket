@@ -48,8 +48,13 @@ shared_fields: [status]
   form (verified edit/delete, missing-version fail-closed, offline edit
   reopen/reuse, target-busy, conflict), plus `check:design`, `test:design`,
   `build` and `git diff --check`. Gaps: page-level mutation rows after the sheet
-  closes, server-copy conflict recovery, offline open from a cached ledger
-  snapshot. Disposable real-API/PostgreSQL edit+delete readback now passes 1/1:
+  closes and server-copy conflict recovery. The web Transactions screen now
+  caches the full authenticated owner-bound ledger, shows a last-known time
+  after an API-offline document reload and reopens ordinary rows for editing;
+  stale bulk delete and special-row editing are disabled. Chromium read cache
+  passes 121/121 and root-page acceptance 1/1, including logout purge and owner
+  B isolation. A full-network-offline PWA reload is still unproven. Disposable
+  real-API/PostgreSQL edit+delete readback passes 1/1:
   one keyed PATCH (v1→v2), one keyed DELETE, balance restoration, safe replay,
   stale 409 and owner B isolation. This is
   local and unreleased; deployed-host UAT remains open.

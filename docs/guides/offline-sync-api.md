@@ -360,14 +360,25 @@ creates. This is local code in the parity worktree, not released on
 - A queued edit survives closing the sheet and reuses its UUID/body after the
   retry window; only a validated receipt reports the change as saved. Travel is
   not part of this ordinary PATCH slice and the edit form does not expose it.
+- `GET /api/v1/transactions`, wallets and categories now populate an
+  owner-and-origin-scoped IndexedDB snapshot after authenticated success. On an
+  API transport failure, the web Transactions screen loads the last-known full
+  ledger, labels its timestamp, permits opening ordinary versioned rows and
+  blocks bulk delete until a fresh read. Rows require matching `owner_id`, a
+  positive integer `version` and valid financial fields; corrupt or foreign
+  snapshots fail closed. No new server endpoint or schema is involved.
 - Known gaps: no page-level mutation rows after the sheet closes, no server-copy
-  or new-intent conflict recovery, no offline open from a cached ledger snapshot,
-  no delete of an offline-created row, and no disposable real-API/PostgreSQL
-  edit+delete readback.
+  or new-intent conflict recovery, no delete of an offline-created row, and no
+  full-network-offline PWA reload proof. The browser acceptance below simulates
+  API transport loss while its app document is reachable.
 - Local evidence: `offline-receipts` 18/18, `offline-sender` 21/21,
   `sync-capabilities` 24/24, real-Chromium outbox 72/72, real-Chromium runtime
   72/72 and `quick-add-offline-form` (verified edit/delete, missing version,
-  offline edit reopen/reuse, target-busy, conflict); `check:design`,
+  offline edit reopen/reuse, target-busy, conflict); disposable real-API
+  update/delete readback 1/1 (one keyed PATCH and DELETE, version/balance,
+  replay, 409 and owner isolation); real-Chromium read cache 121/121 and root
+  page 1/1 (online cache seed, offline document reload, owner A row open,
+  timestamp, bulk-delete guard, logout purge, owner B isolation). `check:design`,
   `test:design`, `typecheck`, `build` and `git diff --check` pass.
 
 Design and reconciliation: [WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209](../work/tickets/WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209-DETAIL_DESIGN.md).

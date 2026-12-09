@@ -53,12 +53,17 @@ fail-closed, offline edit reopen/reuse, target-busy, conflict); `check:design`,
 `test:design`, `typecheck`, `build` and `git diff --check` pass. The disposable
 real-API offline update/delete acceptance now passes 1/1 with PostgreSQL, Redis
 and Chromium: one keyed PATCH (v1→v2), one keyed DELETE, balance restoration,
-safe replays, stale-version 409 and owner B isolation. Gaps: page-level
-mutation rows after the sheet closes, server-copy conflict recovery, offline open
-from a cached ledger snapshot and deleting offline-created rows. The production
-slice is committed locally as `1e3ed9d4`; the new acceptance test passed
-locally. Deployed-host UAT
-remains open. See
+safe replays, stale-version 409 and owner B isolation. The next local slice now
+caches the full authenticated transaction ledger in the existing owner/origin
+IndexedDB scope and paints it after an API-offline document reload with a
+last-known timestamp. Ordinary rows reopen in Quick Add; bulk delete and
+special-row editing stay unavailable on stale data. Read-cache Chromium passes
+121/121 and the root-page test passes 1/1 with logout purge and owner B
+isolation. Gaps: page-level mutation rows after sheet close, server-copy
+conflict recovery, offline-created-row delete, full-network-offline PWA reload,
+and deployed-host UAT. The production slice and its real-API proof are
+committed locally as `1e3ed9d4` and `394efb82`; the ledger-cache follow-up is
+verified locally. See
 [edit/delete design](work/tickets/WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209-DETAIL_DESIGN.md).
 
 The local parity branch now lets the web Advisor resume replay-only SSE after

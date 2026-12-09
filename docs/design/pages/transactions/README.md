@@ -207,16 +207,28 @@ durable runtime as creates, not the legacy unkeyed `PATCH`/`DELETE`.
 - A queued edit survives closing the sheet: reopening with the same content
   reuses the frozen UUID/body (after the retry window) and verifies one PATCH.
   A verified receipt alone calls `onSaved` and closes the sheet.
+- After a successful authenticated ledger read, the web stores the full
+  owner-and-origin-scoped ledger, wallets and categories in IndexedDB. On API
+  failure after a document reload, `TransactionsPanel` paints the last-known
+  snapshot with its timestamp. Ordinary rows with a valid server version can
+  open `QuickAddSheet`; transfer, adjustment and credit rows stay visible but
+  read-only from the stale snapshot. Bulk delete is disabled until a fresh GET.
+  Logout removes the snapshot; another owner cannot see it. Composition reuses
+  `ScreenHeader`, `WalletScopeSelector`, `LedgerPeriodSelector`,
+  `TransactionItem`, `StatusMessage`, `SurfaceCard`, `Text` and `BaseButton`.
 - Known gaps: page-level mutation rows after the sheet closes, server-copy /
-  new-intent conflict recovery, offline opening from a cached ledger snapshot,
-  and deleting offline-created rows.
+  new-intent conflict recovery, deleting offline-created rows, and proof that
+  the PWA document itself loads with the entire network disabled.
 - Proof: `offline-receipts` 18/18, `offline-sender` 21/21, `sync-capabilities`
   24/24, real-Chromium outbox 72/72, runtime 72/72, and
   `scripts/quick-add-offline-form.test.mjs` (verified edit/delete, missing
   version, offline edit reopen/reuse, target-busy, conflict). Disposable
   `test:offline-transaction-mutation-real-api` passes 1/1 with real
   Go/PostgreSQL/Redis/Chromium: one versioned PATCH, one DELETE, balance and
-  version readback, safe replay, 409 conflict, and owner B isolation.
+  version readback, safe replay, 409 conflict, and owner B isolation. Real
+  Chromium read cache passes 121/121; root-page acceptance 1/1 proves an
+  authenticated cache seed, API-offline document reload, cached row editor,
+  timestamp, bulk-delete guard, logout purge and owner B isolation.
 
 ## Web create idempotency — 2026-12-08
 
