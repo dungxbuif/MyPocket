@@ -24,6 +24,13 @@ updated: 2026-12-10
 
 ## MyPocket web offline ledger parity — local continuation, 2026-12-10
 
+The next PWA full-network bootstrap slice stopped at the repository loop guard
+after five Chromium gate fix/test cycles. The unchanged service worker does not
+precache all production hashed assets on install; the WIP test also varies at
+first-visit worker control. The blocked design and attempt log are linked from
+the [backlog](work/BACKLOG.md). Do not claim full-network offline startup or
+deployed-host acceptance yet.
+
 New ordinary offline creates now freeze a native-compatible client row ID,
 require the `client_ids` capability, validate the matching receipt ID and
 appear as provisional Transactions rows until the server row catches

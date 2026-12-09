@@ -20,6 +20,13 @@ updated: 2026-12-10
 
 ## Offline transaction continuation — 2026-12-10
 
+PWA full-network bootstrap is blocked under `AGENTS.md` Rule 10 after five
+Chromium gate fix/test cycles. The current worker still caches the root without
+all production hashed assets; a new acceptance test and design note are WIP,
+with no service-worker product change. Human/design review must choose a
+deterministic first-visit/worker-control test probe before resuming this slice.
+See [PWA bootstrap design](tickets/WEB-PWA-FULL-OFFLINE-BOOTSTRAP-20261210-DETAIL_DESIGN.md).
+
 Local dependent-edit continuation: a provisional client-ID create opens the
 editor. A create whose key could not have reached HTTP rewrites its durable
 body atomically; after a send claim, the edit is a waiting child PATCH and

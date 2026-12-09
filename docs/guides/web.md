@@ -71,14 +71,16 @@ Trình duyệt có thể xóa dữ liệu lưu cục bộ, nên đừng xóa d�
 khoản đang chờ. Nhập bằng AI và tệp đính kèm cần kết nối mạng.
 
 Bản web đang phát triển cũng đưa **sửa và xóa giao dịch thường** vào cùng hàng
-đợi này. Khi mở một giao dịch đã có trên máy chủ, biểu mẫu giữ phiên bản hiện
-tại; thay đổi hoặc yêu cầu xóa được lưu trên thiết bị kèm phiên bản đó. Khi có
-mạng, ứng dụng gửi đúng một yêu cầu có mã chống trùng và chỉ báo đã lưu sau khi
-máy chủ trả xác nhận khớp giao dịch và phiên bản. Nếu giao dịch đã bị sửa ở nơi
-khác, ứng dụng báo xung đột, không tự ghi đè và yêu cầu tải lại sổ giao dịch.
-Hiện chưa hỗ trợ mở biểu mẫu sửa hoàn toàn từ dữ liệu lưu khi mất mạng, chưa có
-thẻ hàng đợi riêng cho sửa/xóa sau khi đóng biểu mẫu, và chưa nghiệm thu trên
-host có đăng nhập.
+đợi này. Bạn có thể mở giao dịch đã có trong sổ lưu gần nhất khi mất mạng để
+sửa hoặc xóa; giao dịch vừa tạo nhưng chưa có xác nhận từ máy chủ cũng có thể
+sửa nội dung trước khi đồng bộ. Thay đổi chờ được hiển thị ngay trong sổ cùng
+trạng thái chờ, nhưng chưa làm thay đổi số dư đã được máy chủ xác nhận. Khi có
+mạng, ứng dụng gửi yêu cầu có mã chống trùng và chỉ báo đã lưu sau khi nhận xác
+nhận khớp giao dịch và phiên bản. Nếu giao dịch đã bị sửa ở nơi khác, ứng dụng
+báo xung đột, không tự ghi đè và yêu cầu tải lại sổ giao dịch. Có thể hủy thao
+tác đang chờ trong hàng đợi; hãy kiểm tra trạng thái trước khi thử lại nếu kết
+nối bị ngắt đúng lúc gửi. Chức năng này đã qua kiểm thử cục bộ với API thử
+nghiệm; nghiệm thu có đăng nhập trên host production vẫn còn mở.
 
 Trong bản web đang phát triển, **Tài khoản → Cài đặt → Nhắc ghi chi tiêu hằng
 ngày** cho chọn giờ theo múi giờ tài khoản. Khi máy chủ đã bật dịch vụ nhắc,
