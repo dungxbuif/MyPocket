@@ -1,4 +1,4 @@
-import { apiRequest, apiRequestRaw } from "./api";
+import { ApiError, apiRequest, apiRequestRaw } from "./api";
 import { getStoredToken, readSession } from "./auth";
 export { mergeAdvisorMessages } from "./advisorHistory";
 
@@ -177,4 +177,48 @@ export function replaceAdvisorAction(actionID: string, input: AdvisorJarAssignme
  *  be the same session captured before the first action request. */
 export function confirmAdvisorAction(actionID: string, input: { conversation_id: string; generation: number }, token: string): Promise<AdvisorJarAssignmentConfirm> {
   return request<AdvisorJarAssignmentConfirm>(`/actions/${encodeURIComponent(actionID)}/confirm`, { method: "POST", body: JSON.stringify(input) }, token);
+}
+
+/** A confirm result that preserves the observed HTTP status. Delete success is
+ *  proven only by the actual 204, so an empty 2xx body alone is never proof. */
+export type AdvisorConfirmObserved = { httpStatus: number; body: unknown };
+
+function advisorErrorMessage(payload: unknown): string {
+  if (payload !== null && typeof payload === "object") {
+    const candidate = payload as Record<string, unknown>;
+    for (const key of ["error", "detail", "title"]) {
+      const value = candidate[key];
+      if (typeof value === "string" && value.trim()) return value;
+    }
+  }
+  return "Không thể xác nhận đề xuất.";
+}
+
+/** Confirm a persisted proposal while preserving the observed HTTP status and
+ *  the raw 2xx body (null when the response has none, e.g. a 204). A first
+ *  dispatch reuses an ordinary domain handler, so its body is that handler's
+ *  resource, not an action status. The request shares the bound-session
+ *  refresh lineage of `apiRequest`: a 401 may refresh and retry once only
+ *  while the captured session is still current, and the returned status is
+ *  always the one actually observed on the final response. */
+export async function confirmAdvisorActionObserved(actionID: string, input: { conversation_id: string; generation: number }, token: string): Promise<AdvisorConfirmObserved> {
+  const response = await apiRequestRaw(`/api/v1/ai/advisor/actions/${encodeURIComponent(actionID)}/confirm`, { method: "POST", body: JSON.stringify(input) }, token);
+  const contentType = response.headers.get("content-type") ?? "";
+  const rawText = await response.text();
+  let body: unknown = null;
+  if (rawText && contentType.includes("json")) {
+    try {
+      body = JSON.parse(rawText);
+    } catch {
+      body = null;
+    }
+    if (body !== null && typeof body === "object" && "data" in (body as Record<string, unknown>)) {
+      body = (body as { data: unknown }).data ?? null;
+    }
+  }
+  if (!response.ok) {
+    const code = response.status === 401 ? "UNAUTHORIZED" : "HTTP_ERROR";
+    throw new ApiError(code, response.status, advisorErrorMessage(body), body);
+  }
+  return { httpStatus: response.status, body };
 }

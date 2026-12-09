@@ -110,8 +110,19 @@ resource; a replay returns `status:applied`. Both are accepted only with the
 appropriate resource/status proof, while `rejected` and foreign-owner resources
 cannot claim success. Local real-Chromium fixture passes 12/12, adjacent jar
 card 9/9, design 7/7 and build. Provider-backed generation and authenticated
-deployed-host UAT remain open. Web per-transaction reminder delivery, Travel
-offline support and other Assistant proposal cards remain parity gaps.
+deployed-host UAT remain open. Web per-transaction reminder delivery and Travel
+offline support remain parity gaps.
+
+## Assistant transaction, transfer and category confirmations — local, 2026-12-10
+
+The web Assistant now renders all seven native proposal aliases as review
+cards. It confirms only a persisted action after a click and accepts first
+dispatch only with a matching transaction/category resource, matching transfer
+pair, or the observed delete HTTP 204. Applied replay is accepted; rejected or
+unknown status is not. The card masks amounts and fences owner/session changes.
+Real Chromium 17/17, adjacent Jar 9/9 and Budget 12/12, TypeScript, design and
+build pass. Provider-backed generation, real-API acceptance and authenticated
+deployed-host UAT remain open. See the [design and evidence](work/tickets/WEB-ASSISTANT-GENERIC-CONFIRMATION-20261210-DETAIL_DESIGN.md).
 
 ## MyPocket web offline ledger parity — local continuation, 2026-12-10
 

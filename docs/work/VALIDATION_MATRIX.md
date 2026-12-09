@@ -142,7 +142,15 @@ hypothesis, not a verified root cause. See the
 | `cd app && npm run test:ai-advisor-budget-confirmation` | RED 10/10 before the card (unsupported fallback); a second RED exposed first-dispatch resource rejection. PASS 12/12 after the fix in real Chromium with synthetic owner-scoped HTTP: create/update, masked limit, one click-bound confirm, matching saved-budget resource or applied replay, 200 rejected/unknown, malformed binding, owner switch and same-owner re-login, 375/1440 px. |
 | `cd app && npm run test:ai-advisor-jar-assignment` | PASS 9/9 adjacent card regression. |
 | `cd app && npm run check:design`, `npm run test:design`, `npm run build` | PASS; design tests 7/7 and TypeScript/production Vite build. |
-| Deployed/provider acceptance | OPEN: real persisted budget proposal generation and authenticated deployed-host confirmation have not been exercised. Sibling jar/transaction/transfer/category confirmation cards remain separate parity work. |
+| Deployed/provider acceptance | OPEN: real persisted budget proposal generation and authenticated deployed-host confirmation have not been exercised. |
+
+## Web Assistant transaction, transfer and category confirmation — local, 2026-12-10
+
+| Gate | Result |
+| --- | --- |
+| `cd app && node --test --test-concurrency=1 scripts/ai-advisor-generic-confirmation-ui.test.mjs` | RED 13/13 on unsupported aliases before implementation; PASS 17/17 in real Chromium after three focused fix/test cycles. All seven aliases, 375/1440 px, exact confirm body/Bearer, no pre-click/direct write, double-click guard, minimal transaction without category/date, omitted-date update/transfer, debt kind, long-text wrapping, transaction/category first-resource proof, matching transfer pair, observed delete 204 vs empty 200, applied replay, rejected/unknown, mask, malformed/binding read-only, owner switch and same-owner re-login. Synthetic HTTP fixture only. |
+| Adjacent cards and gates | Jar 9/9, Budget 12/12, TypeScript, `check:design`, `test:design`, `build`, `git diff --check` PASS. |
+| Provider/API/host acceptance | OPEN: configured-provider proposal generation, disposable real Go API/browser acceptance and authenticated deployed-host UAT. |
 
 
 ## Web offline mutation ledger continuation — local, 2026-12-10

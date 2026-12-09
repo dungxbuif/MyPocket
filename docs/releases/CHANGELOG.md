@@ -10,6 +10,17 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: Assistant transaction, transfer and category confirmations — 2026-12-10
+
+- The web Assistant now shows and confirms seven persisted proposal kinds for
+  transaction create/update/delete/recategorize, wallet transfer and category
+  create/update. The owner reviews the proposed fields before an explicit
+  confirmation; deletion has a destructive warning and amounts respect privacy
+  mode.
+- Local Chromium 17/17, adjacent Jar 9/9 and Budget 12/12, TypeScript, design
+  and build pass. This is not yet released; real-API, provider-backed and
+  authenticated host acceptance remain open.
+
 ## Unreleased: transaction reminder repository send-gate correction — 2026-12-10
 
 - An expired lease can no longer authorize a pre-send recheck, and the

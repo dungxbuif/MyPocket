@@ -75,6 +75,15 @@ reminder requires a separate delivery decision. The
 2026-12-08 matrix's broad `present` labels are not sufficient proof for these
 subflows.
 
+The seven native transaction/transfer/category proposal aliases share one
+confirmation card and now render review cards on web. The
+[generic confirmation design](tickets/WEB-ASSISTANT-GENERIC-CONFIRMATION-20261210-DETAIL_DESIGN.md)
+records their canonical action endpoint, required first-dispatch resource
+proof, delete 204 proof and owner/session fences. Local real-Chromium
+coverage passes 17/17; adjacent Jar 9/9, Budget 12/12, TypeScript, design and
+build gates pass. Provider-backed generation, real-API acceptance and
+authenticated deployed-host UAT remain open.
+
 The [Travel visible parity design](tickets/WEB-TRAVEL-VISIBLE-PARITY-20261210-DETAIL_DESIGN.md)
 now has a local implementation: wallet/icon editor, three lifecycle groups,
 trip ledger, masked totals and complete/reopen. Real Chromium 7/7, pure wire

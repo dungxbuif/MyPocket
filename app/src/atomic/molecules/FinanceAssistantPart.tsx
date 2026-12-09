@@ -7,7 +7,7 @@ import { SurfaceCard } from "../atoms/SurfaceCard";
 import { StatusMessage } from "../atoms/StatusMessage";
 import { Text } from "../atoms/Text";
 import { useEffect, useRef, useState } from "react";
-import { confirmAdvisorAction, replaceAdvisorAction } from "../../services/aiAdvisor";
+import { confirmAdvisorAction, confirmAdvisorActionObserved, replaceAdvisorAction } from "../../services/aiAdvisor";
 import { readSession } from "../../services/auth";
 import { fetchJarMonth } from "../../services/jars";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
@@ -77,6 +77,13 @@ function normalizeType(type: string): string {
     wallet_creation_proposal: "wallet_confirmation",
     budget_creation_proposal: "budget_confirmation",
     budget_update_proposal: "budget_confirmation",
+    transaction_creation_proposal: "transaction_confirmation",
+    transaction_update_proposal: "transaction_confirmation",
+    transaction_delete_proposal: "transaction_confirmation",
+    transaction_recategorize_proposal: "transaction_confirmation",
+    wallet_transfer_proposal: "transfer_confirmation",
+    category_creation_proposal: "category_confirmation",
+    category_update_proposal: "category_confirmation",
   };
   return aliases[type] ?? type;
 }
@@ -127,6 +134,9 @@ export function FinanceAssistantPart({ type, data, masked = false, ownerID = "",
   }
   if (normalizedType === "budget_confirmation") {
     return <BudgetConfirmation view={view} masked={masked} ownerID={ownerID} />;
+  }
+  if (normalizedType === "transaction_confirmation" || normalizedType === "transfer_confirmation" || normalizedType === "category_confirmation") {
+    return <GenericActionConfirmation view={view} masked={masked} ownerID={ownerID} />;
   }
   if (normalizedType === "product_help") {
     const sources = Array.isArray(view.sources) ? view.sources.slice(0, 5).map(record).filter((item): item is UnknownRecord => !!item && typeof item.id === "string" && typeof item.title === "string" && typeof item.excerpt === "string") : [];
@@ -623,6 +633,283 @@ function BudgetConfirmationCard({ view, proposal, masked, ownerID }: { view: Unk
     {actionID && context && !readonly ? <>
       {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
       <BaseButton variant="secondary" size="sm" loading={saving} disabled={saving} onClick={() => void confirm()}>{isUpdate ? "Xác nhận cập nhật ngân sách" : "Xác nhận tạo ngân sách"}</BaseButton>
+    </> : null}
+  </SurfaceCard>;
+}
+
+type GenericAction = "create_transaction" | "update_transaction" | "delete_transaction" | "recategorize_transaction" | "transfer_wallet" | "create_category" | "update_category";
+
+/** Native `AssistantActionProposal.copy` wording for the one card shared by the
+ *  transaction, transfer and category proposals. */
+const GENERIC_ACTION_COPY: Record<GenericAction, { title: string; subtitle: string; confirm: string; destructive: boolean }> = {
+  create_transaction: { title: "Giao dịch mới", subtitle: "Thêm vào sổ", confirm: "Xác nhận thêm giao dịch", destructive: false },
+  update_transaction: { title: "Sửa giao dịch", subtitle: "Thay thế nội dung giao dịch", confirm: "Xác nhận sửa giao dịch", destructive: false },
+  delete_transaction: { title: "Xóa giao dịch", subtitle: "Không thể hoàn tác", confirm: "Xác nhận xóa giao dịch", destructive: true },
+  recategorize_transaction: { title: "Đổi danh mục", subtitle: "Giao dịch hiện có", confirm: "Xác nhận đổi danh mục", destructive: false },
+  transfer_wallet: { title: "Chuyển tiền giữa ví", subtitle: "Hai ví đổi số dư", confirm: "Xác nhận chuyển tiền", destructive: false },
+  create_category: { title: "Danh mục mới", subtitle: "Thêm danh mục", confirm: "Xác nhận tạo danh mục", destructive: false },
+  update_category: { title: "Sửa danh mục", subtitle: "Cập nhật danh mục", confirm: "Xác nhận sửa danh mục", destructive: false },
+};
+
+type GenericProposal = {
+  action: GenericAction;
+  name: string;
+  typeRaw: string;
+  amount: number | null;
+  transactionID: string;
+  categoryID: string;
+  walletID: string;
+  sourceWalletID: string;
+  destinationWalletID: string;
+  occurredAt: string;
+  note: string;
+};
+
+function rfc3339Instant(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(value)) return false;
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime());
+}
+
+/** Only a well-formed persisted proposal with an allowlisted action may render
+ *  a review card. The browser never repairs or invents proposal fields, and a
+ *  versioned edit always carries its expected_version. */
+function decodedGenericProposal(view: UnknownRecord): GenericProposal | null {
+  const action = stringValue(view.action).trim();
+  if (!(action === "create_transaction" || action === "update_transaction" || action === "delete_transaction" || action === "recategorize_transaction" || action === "transfer_wallet" || action === "create_category" || action === "update_category")) return null;
+  const proposal: GenericProposal = {
+    action,
+    name: stringValue(view.name).trim(),
+    typeRaw: stringValue(view.type) || stringValue(view.kind),
+    amount: numberValue(view.amount),
+    transactionID: stringValue(view.transaction_id).trim(),
+    categoryID: stringValue(view.category_id).trim(),
+    walletID: stringValue(view.wallet_id).trim(),
+    sourceWalletID: stringValue(view.source_wallet_id).trim(),
+    destinationWalletID: stringValue(view.destination_wallet_id).trim(),
+    occurredAt: stringValue(view.occurred_at).trim(),
+    note: stringValue(view.note),
+  };
+  const expectedVersion = numberValue(view.expected_version);
+  const ownsVersion = expectedVersion !== null && expectedVersion >= 1;
+  // The Go proposal tools allow smaller tool-valid shapes this card must not
+  // reject: category_id is optional on transaction create/update, occurred_at
+  // is optional on create/update/transfer (the canonical handler defaults an
+  // omitted instant to now), and a category kind may be "debt".
+  const instantOptional = proposal.occurredAt === "" || rfc3339Instant(proposal.occurredAt);
+  const categoryKindOk = proposal.typeRaw === "income" || proposal.typeRaw === "expense" || proposal.typeRaw === "debt";
+  const ordinaryTransactionFields = !!proposal.walletID
+    && (proposal.typeRaw === "income" || proposal.typeRaw === "expense")
+    && proposal.amount !== null
+    && proposal.amount > 0
+    && instantOptional;
+  switch (action) {
+    case "create_transaction":
+      return ordinaryTransactionFields ? proposal : null;
+    case "update_transaction":
+      return !!proposal.transactionID && ownsVersion && ordinaryTransactionFields ? proposal : null;
+    case "delete_transaction":
+      return !!proposal.transactionID && ownsVersion ? proposal : null;
+    case "recategorize_transaction":
+      return !!proposal.transactionID && !!proposal.categoryID && ownsVersion ? proposal : null;
+    case "transfer_wallet":
+      return !!proposal.sourceWalletID && !!proposal.destinationWalletID && proposal.sourceWalletID !== proposal.destinationWalletID && proposal.amount !== null && proposal.amount > 0 && instantOptional ? proposal : null;
+    case "create_category":
+      return !!proposal.name && proposal.name.length <= 200 && categoryKindOk ? proposal : null;
+    case "update_category":
+      return !!proposal.categoryID && !!proposal.name && proposal.name.length <= 200 && categoryKindOk && ownsVersion ? proposal : null;
+  }
+}
+
+function sameInstant(left: string, right: string): boolean {
+  const a = new Date(left);
+  const b = new Date(right);
+  if (!Number.isNaN(a.getTime()) && !Number.isNaN(b.getTime())) return a.getTime() === b.getTime();
+  return left === right;
+}
+
+function transactionResourceMatches(value: unknown, proposal: GenericProposal, ownerID: string): boolean {
+  const row = record(value);
+  if (!row) return false;
+  const id = stringValue(row.id).trim();
+  if (!id) return false;
+  if ((proposal.action === "update_transaction" || proposal.action === "recategorize_transaction") && id !== proposal.transactionID) return false;
+  if (stringValue(row.owner_id) !== ownerID) return false;
+  if (proposal.walletID && stringValue(row.wallet_id) !== proposal.walletID) return false;
+  if (proposal.categoryID && stringValue(row.category_id) !== proposal.categoryID) return false;
+  if (numberValue(row.amount) === null || proposal.amount !== null && numberValue(row.amount) !== proposal.amount) return false;
+  if (proposal.typeRaw && stringValue(row.type) !== proposal.typeRaw) return false;
+  // An absent proposal instant means the canonical handler defaulted occurred_at
+  // to now, so the resource date is never compared against the proposal.
+  if (proposal.occurredAt && proposal.action !== "recategorize_transaction" && !sameInstant(stringValue(row.occurred_at), proposal.occurredAt)) return false;
+  return true;
+}
+
+/** A transfer first dispatch returns the two created rows; they are one proof
+ *  only when they share a transfer id and the proposed source/destination
+ *  wallets and amount. */
+function transferRowsMatch(value: unknown, proposal: GenericProposal, ownerID: string): boolean {
+  if (!Array.isArray(value) || value.length !== 2) return false;
+  const rows = value.map(record).filter((row): row is UnknownRecord => row !== null);
+  if (rows.length !== 2) return false;
+  const [first, second] = rows;
+  const transferID = stringValue(first.transfer_id).trim();
+  if (!transferID || transferID !== stringValue(second.transfer_id).trim()) return false;
+  const source = rows.find(row => stringValue(row.type) === "expense");
+  const destination = rows.find(row => stringValue(row.type) === "income");
+  if (!source || !destination) return false;
+  if (stringValue(source.wallet_id) !== proposal.sourceWalletID || stringValue(destination.wallet_id) !== proposal.destinationWalletID) return false;
+  if (rows.some(row => stringValue(row.owner_id) !== ownerID || numberValue(row.amount) !== proposal.amount)) return false;
+  return true;
+}
+
+function categoryResourceMatches(value: unknown, proposal: GenericProposal, ownerID: string): boolean {
+  const row = record(value);
+  if (!row) return false;
+  const id = stringValue(row.id).trim();
+  if (!id) return false;
+  if ((proposal.action === "update_category") && id !== proposal.categoryID) return false;
+  // First-dispatch category proof needs owner evidence: a resource without a
+  // matching owner_id is never proof of this owner's confirmed category.
+  const owner = stringValue(row.owner_id).trim();
+  if (!owner || owner !== ownerID) return false;
+  return stringValue(row.name) === proposal.name && stringValue(row.kind) === proposal.typeRaw;
+}
+
+/** The first server dispatch returns the canonical domain handler result, not
+ *  an action status, so success needs action-specific evidence. Delete is
+ *  proven only by the observed HTTP 204; an empty 2xx body is never proof. */
+function genericConfirmProof(body: unknown, httpStatus: number, proposal: GenericProposal, ownerID: string): boolean {
+  switch (proposal.action) {
+    case "delete_transaction":
+      return httpStatus === 204;
+    case "transfer_wallet":
+      return transferRowsMatch(body, proposal, ownerID);
+    case "create_category":
+    case "update_category":
+      return categoryResourceMatches(body, proposal, ownerID);
+    default:
+      return transactionResourceMatches(body, proposal, ownerID);
+  }
+}
+
+/** Native `AssistantActionProposal.rows`: only present proposal fields become
+ *  detail rows, with generic wallet/category references and the shared mask. */
+function genericProposalRows(proposal: GenericProposal, masked: boolean): { label: string; value: string; emphasized: boolean }[] {
+  const rows: { label: string; value: string; emphasized: boolean }[] = [];
+  if (proposal.name) rows.push({ label: "Tên", value: proposal.name, emphasized: true });
+  if (proposal.typeRaw) rows.push({ label: "Loại", value: proposal.typeRaw === "income" ? "Thu" : proposal.typeRaw === "expense" ? "Chi" : proposal.typeRaw, emphasized: false });
+  if (proposal.amount !== null) rows.push({ label: "Số tiền", value: money(proposal.amount, masked), emphasized: true });
+  if (proposal.occurredAt) rows.push({ label: "Thời điểm", value: proposal.occurredAt, emphasized: false });
+  if (proposal.sourceWalletID) rows.push({ label: "Từ ví", value: "Ví nguồn đã chọn", emphasized: false });
+  if (proposal.destinationWalletID) rows.push({ label: "Đến ví", value: "Ví đích đã chọn", emphasized: false });
+  if (proposal.walletID) rows.push({ label: "Ví", value: "Ví đã chọn", emphasized: false });
+  if (proposal.categoryID) rows.push({ label: "Danh mục", value: "Danh mục đã chọn", emphasized: false });
+  if (proposal.note) rows.push({ label: "Ghi chú", value: proposal.note, emphasized: false });
+  if (rows.length === 0 && proposal.transactionID) rows.push({ label: "Giao dịch", value: "Giao dịch đã chọn", emphasized: false });
+  return rows;
+}
+
+function GenericActionConfirmation({ view, masked, ownerID }: { view: UnknownRecord; masked: boolean; ownerID: string }) {
+  const proposal = decodedGenericProposal(view);
+  if (!proposal) return <SurfaceCard tone="danger" padding="sm"><Text tone="danger">Đề xuất chưa đủ dữ liệu để xác nhận.</Text></SurfaceCard>;
+  return <GenericActionConfirmationCard view={view} proposal={proposal} masked={masked} ownerID={ownerID} />;
+}
+
+function GenericActionConfirmationCard({ view, proposal, masked, ownerID }: { view: UnknownRecord; proposal: GenericProposal; masked: boolean; ownerID: string }) {
+  const state = jarActionState(view);
+  const copy = GENERIC_ACTION_COPY[proposal.action];
+  const rows = genericProposalRows(proposal, masked);
+  const [saving, setSaving] = useState(false);
+  const [applied, setApplied] = useState(false);
+  const [rejected, setRejected] = useState(false);
+  const [error, setError] = useState("");
+  const inFlight = useRef(false);
+  const actionID = jarActionID(view);
+  const context = jarActionContext(view);
+  const isApplied = applied || state === "applied";
+  const readonly = isApplied || rejected || state === "unavailable" || state === "applying";
+
+  const confirm = async (): Promise<void> => {
+    if (saving || inFlight.current || readonly) return;
+    if (!actionID || !context) {
+      setError("Đề xuất chưa đủ dữ liệu để xác nhận.");
+      return;
+    }
+    // Bind the whole confirm flow to the session that exists at the first
+    // click: the request Bearer and every post-await check use this snapshot,
+    // so a cross-owner handoff or a same-owner re-login can never finish the
+    // old session's persisted action.
+    const identity = captureSessionIdentity(ownerID);
+    if (!identity) {
+      setError("Phiên đăng nhập đã thay đổi. Vui lòng mở lại cuộc trò chuyện.");
+      return;
+    }
+    const stopIfSessionChanged = (): boolean => {
+      if (sessionIdentityCurrent(identity)) return false;
+      // A same-owner token rotation keeps this card mounted, so explain why
+      // the confirm stopped. A cross-owner handoff unmounted it and must
+      // paint nothing.
+      if (readSession()?.user.id === ownerID) setError("Phiên đăng nhập đã thay đổi. Vui lòng thử lại.");
+      return true;
+    };
+    inFlight.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      const observed = await confirmAdvisorActionObserved(actionID, { conversation_id: context.conversationID, generation: context.generation }, identity.token);
+      if (stopIfSessionChanged()) return;
+      const root = record(observed.body);
+      const status = root ? stringValue(root.status).trim().toLowerCase() : "";
+      // A replay returns `status:"applied"`; a rejected or unknown status is
+      // never proof of success. An empty status is the first dispatch, whose
+      // domain resource must satisfy action-specific evidence before the card
+      // may paint success.
+      if (status === "applied") {
+        setApplied(true);
+        return;
+      }
+      if (status === "rejected") {
+        setRejected(true);
+        return;
+      }
+      if (!genericConfirmProof(observed.body, observed.httpStatus, proposal, identity.ownerID)) {
+        setError(status ? `Đề xuất chưa được áp dụng (trạng thái: ${status}). Tải lại lịch sử trò chuyện để xem trạng thái mới nhất.` : "Đề xuất chưa được áp dụng. Tải lại lịch sử trò chuyện để xem trạng thái mới nhất.");
+        return;
+      }
+      setApplied(true);
+    } catch (caught) {
+      if (stopIfSessionChanged()) return;
+      const detail = caught instanceof Error ? caught.message : "";
+      const guidance = "Không thể xác nhận đề xuất. Thử lại sẽ không tạo mới; nếu đề xuất đã áp dụng, tải lại lịch sử trò chuyện để xem kết quả.";
+      setError(detail ? `${guidance} Chi tiết: ${detail}` : guidance);
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
+    }
+  };
+
+  return <SurfaceCard padding="sm" className="space-y-2" role="group" aria-label={copy.title}>
+    <Heading as="h3" size="field">{copy.title}</Heading>
+    <Text size="micro" tone="secondary">{copy.subtitle}</Text>
+    <div className="space-y-1">
+      {/* Layout-only wrap classes: proposal names and notes may be long unbroken
+          strings, so the value column may shrink and break anywhere instead of
+          stretching the transcript at 375 px. */}
+      {rows.map(row => <div className="flex min-w-0 items-center justify-between gap-2" key={row.label}>
+        <Text size="xs" tone="secondary" className="shrink-0">{row.label}</Text>
+        <Text size="xs" className="min-w-0 break-all text-left" numeric={row.label === "Số tiền" || undefined} weight={row.emphasized ? "semibold" : "normal"}>{row.value}</Text>
+      </div>)}
+    </div>
+    {copy.destructive ? <StatusMessage tone="danger">Giao dịch sẽ bị xóa khỏi sổ và số dư ví thay đổi.</StatusMessage> : null}
+    {isApplied ? <StatusMessage tone="success">Đã thực hiện sau khi bạn xác nhận.</StatusMessage> : null}
+    {rejected ? <StatusMessage tone="danger">Đề xuất đã bị từ chối hoặc không còn hiệu lực. Tải lại lịch sử trò chuyện để xem trạng thái mới nhất.</StatusMessage> : null}
+    {state === "unavailable" && !rejected ? <StatusMessage>Đề xuất này không còn hiệu lực. Hãy yêu cầu trợ lý tạo đề xuất mới.</StatusMessage> : null}
+    {state === "applying" ? <StatusMessage>Đề xuất đang được xử lý.</StatusMessage> : null}
+    {!actionID || !context ? <StatusMessage>Đề xuất chưa có liên kết hành động để xác nhận. Hãy yêu cầu trợ lý tạo đề xuất mới.</StatusMessage> : null}
+    {actionID && context && !readonly ? <>
+      {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
+      <BaseButton variant={copy.destructive ? "danger" : "secondary"} size="sm" loading={saving} disabled={saving} onClick={() => void confirm()}>{copy.confirm}</BaseButton>
     </> : null}
   </SurfaceCard>;
 }

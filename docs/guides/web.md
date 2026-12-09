@@ -177,6 +177,18 @@ và [kiểm toán offline](../work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md)
 
 ## Tham chiếu cho AI agent và tích hợp
 
+### Xác nhận đề xuất của Trợ lý (bản web đang phát triển)
+
+Trong cuộc trò chuyện, Trợ lý có thể đề xuất thêm, sửa, xóa hoặc đổi danh mục
+giao dịch; chuyển tiền giữa hai ví; hoặc thêm, sửa danh mục. Kiểm tra số tiền,
+thời điểm, loại và các ví/danh mục được chọn trên thẻ trước khi bấm **Xác nhận**.
+Thời điểm và danh mục có thể vắng mặt trong một đề xuất giao dịch hợp lệ; nếu
+không có thời điểm, máy chủ dùng thời gian hiện tại. Danh mục có thể thuộc loại
+thu, chi hoặc nợ. Thẻ xóa giao dịch có cảnh báo riêng. Không có thay đổi nào được gửi khi chỉ mở
+thẻ. Nếu kết quả chưa rõ, tải lại lịch sử trò chuyện để xem trạng thái mới nhất
+trước khi thử lại. Chức năng này đã qua kiểm thử cục bộ nhưng chưa có trong bản
+production 0.0.12; thử nghiệm trên máy chủ có đăng nhập vẫn còn mở.
+
 | Mục | Contract hiện tại |
 | --- | --- |
 | Gốc web | `https://money.dungxbuif.com/` |
@@ -187,6 +199,7 @@ và [kiểm toán offline](../work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md)
 | Ghi giao dịch | Trạng thái hàng đợi local không phải receipt máy chủ. Tạo mới dùng `POST /api/v1/transactions` hoặc `POST /api/v1/transactions/transfer`; sửa/xóa giao dịch thường dùng `PATCH`/`DELETE /api/v1/transactions/{id}` với `Mutation-Contract: 2`, `Idempotency-Key` và `expected_version` đã đóng băng, chỉ sau khi capability quảng bá thao tác cùng `client_ids`/`versioned_writes`. Contract đầy đủ tại [Offline Sync API](offline-sync-api.md); chỉ báo đã lưu khi có phản hồi được kiểm chứng. |
 | Nhắc hằng ngày trên web | Client đang phát triển dùng `GET/PUT /api/v1/notifications/daily-reminder` và `POST/DELETE /api/v1/notifications/web-push-subscriptions`; chỉ hiện nút bật khi capability từ máy chủ và Push API cho phép. Đăng ký trước, bật preference sau. `/sw.js` hiển thị lời nhắc chung, bỏ qua payload. Production 0.0.12 chưa phát hành client và `WEB_PUSH_ENABLED=false`; xem [thiết kế](../work/tickets/WEB-DAILY-REMINDER-20261208-DETAIL_DESIGN.md). |
 | Thẻ Trợ lý gán hũ | `jar_assignment_confirmation` trong lịch sử; chỉnh đề xuất qua `PATCH /api/v1/ai/advisor/actions/{id}/replace`, sau đó xác nhận `POST /api/v1/ai/advisor/actions/{returned_id}/confirm`. Đây là tính năng chưa phát hành ở web 0.0.12; xem [thiết kế và giới hạn retry](../work/tickets/WEB-ASSISTANT-JAR-ASSIGNMENT-20261209-DETAIL_DESIGN.md). |
+| Thẻ Trợ lý giao dịch/chuyển ví/danh mục | Bảy alias `transaction_*_proposal`, `wallet_transfer_proposal`, `category_*_proposal` trong lịch sử; chỉ xác nhận action đã lưu bằng `POST /api/v1/ai/advisor/actions/{id}/confirm` với `conversation_id` và `generation`. Dispatch đầu trả resource, chuyển ví trả hai dòng, xóa thành công trả HTTP 204; replay trả `status=applied`. Client không gửi CRUD trực tiếp từ thẻ. Chưa phát hành ở web 0.0.12; xem [thiết kế](../work/tickets/WEB-ASSISTANT-GENERIC-CONFIRMATION-20261210-DETAIL_DESIGN.md). |
 | Ngữ cảnh Hũ → Trợ lý | Từ **Hũ tháng**, nút **Phân loại bằng Trợ lý** mở `/assistant?month=YYYY-MM&jar_id=<id>`; Trợ lý điền sẵn câu hỏi, hiện thẻ **Ngữ cảnh Hũ** có thể bỏ, và chỉ gửi `jar_context: {month, jar_id}` một lần khi bấm **Gửi** (tin thường không kèm). Đây là tính năng chưa phát hành ở web 0.0.12; xem [thiết kế](../work/tickets/WEB-JAR-ASSISTANT-HANDOFF-20261209-DETAIL_DESIGN.md). |
 | SSE của Trợ lý khi token hết hạn | Client đang phát triển dùng `GET /api/v1/ai/advisor/runs/{id}/events?after_seq=N`, refresh một lần khi nhận 401 trước khi đọc body, rồi đọc tiếp bằng token mới của cùng login instance. Một lần đăng nhập mới hoặc logout dừng run cũ; không gửi mã phiên cục bộ lên API. Production 0.0.12 chưa có thay đổi này; xem [thiết kế](../work/tickets/WEB-ADVISOR-SSE-REFRESH-20261209-DETAIL_DESIGN.md). |
 | Mức chứng cứ | Release `prod-0.0.12` xác nhận host, shell, API công khai và điều hướng tháng ở Báo cáo; [release note](../releases/REL-0.0.12-20261209.md) ghi rõ UAT có đăng nhập và parity tài chính còn mở. |

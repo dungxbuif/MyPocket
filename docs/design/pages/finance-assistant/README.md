@@ -2,10 +2,26 @@
 artifact_type: screen_spec
 id: FINANCE_ASSISTANT_SCREEN
 status: implemented_local
-updated: 2026-12-09
+updated: 2026-12-10
 ---
 
 # Finance Assistant `/assistant`
+
+## Web transaction, transfer and category confirmation — local 2026-12-10
+
+The web transcript maps seven persisted proposal aliases to the native
+transaction, transfer and category confirmation cards. Each card uses
+`SurfaceCard`, `Heading`, `Text`, `BaseButton` and `StatusMessage`: action-specific
+copy, proposed fields, a masked amount, generic wallet/category references,
+and a danger warning for delete. A valid owner-bound proposal waits for an
+explicit click, then calls only the persisted advisor confirm endpoint. The
+first dispatch must return a matching resource or transfer pair; delete needs
+the observed HTTP 204. An applied replay may show success, while rejected,
+unknown, malformed and unbound proposals do not. In-flight confirmation is
+fenced to the exact login instance. Chromium 17/17 at compact and desktop
+widths, adjacent Jar 9/9 and Budget 12/12, design and build pass locally.
+Configured-provider, real-API and deployed-host acceptance are still open.
+[Decision and cases](../../../work/tickets/WEB-ASSISTANT-GENERIC-CONFIRMATION-20261210-DETAIL_DESIGN.md).
 
 ## External runtime and channel adapters — candidate 2026-11-10
 
