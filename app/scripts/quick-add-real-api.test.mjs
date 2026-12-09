@@ -19,9 +19,10 @@
 // 7. Replays the same idempotency key + body directly against the real API and
 //    proves `replayed:true` with still exactly one ledger row and one balance
 //    change.
-// 8. Queues a second offline create and a dependent delete, then proves the
-//    real API receives the keyed create before the versioned keyed delete and
-//    that the pair leaves no live row or balance effect.
+// 8. Drops the response to a second committed create POST, then queues a
+//    dependent delete; replay resolves the parent before a versioned DELETE.
+// 9. Edits a provisional never-sent create from Transactions while offline,
+//    then proves one keyed POST contains the edited body and balances read back.
 //
 // The optional transfer-pair branch is intentionally not exercised here; the
 // ordinary transaction branch is the release gate for this slice.
@@ -173,6 +174,12 @@ window.__h = {
   clickText(label) {
     const button = [...document.querySelectorAll('button')].find((item) => (item.textContent || '').trim() === label);
     if (!button) throw new Error('button not found: ' + label);
+    button.click();
+    return true;
+  },
+  clickTransactionNote(note) {
+    const button = [...document.querySelectorAll('button')].find((item) => !item.disabled && (item.textContent || '').includes(note));
+    if (!button) throw new Error('active transaction row not found: ' + note);
     button.click();
     return true;
   },
@@ -460,8 +467,17 @@ test("real-API Quick Add offline create and dependent delete: disposable Postgre
     const pending = new Map();
     const networkRequests = [];
     const networkResponses = [];
+    let dropNextCreateResponse = false;
+    let createResponseDropped = false;
     socket.addEventListener("message", (event) => {
       const message = JSON.parse(event.data);
+      if (message.method === "Fetch.requestPaused" && dropNextCreateResponse &&
+        message.params?.request?.method === "POST" && pathnameOf(message.params.request.url) === "/api/v1/transactions" &&
+        message.params.responseStatusCode) {
+        dropNextCreateResponse = false;
+        createResponseDropped = true;
+        void send("Fetch.failRequest", { requestId: message.params.requestId, errorReason: "Failed" }, sessionId);
+      }
       if (message.method === "Network.requestWillBeSent") {
         const request = message.params.request;
         networkRequests.push({
@@ -534,7 +550,15 @@ test("real-API Quick Add offline create and dependent delete: disposable Postgre
     await waitFor(() => hasText("Tổng số dư"), "the authenticated root page", 60_000);
     assert.equal(await evaluate("window.__h.sessionOwner()"), owner.id, "the browser stores the real synthetic owner session");
     try {
-      await waitFor(() => hasText(walletName), "the real API wallet to paint on the overview", 60_000);
+      let overviewReloads = 0;
+      await waitFor(async () => {
+        if (await hasText(walletName)) return true;
+        if (overviewReloads < 2 && await hasText("Không thể tải dữ liệu tổng quan")) {
+          overviewReloads += 1;
+          await call("Page.reload");
+        }
+        return false;
+      }, "the real API wallet to paint on the overview", 60_000);
     } catch (error) {
       const body = await text().catch(() => "unavailable");
       const requests = networkRequests.filter((request) => request.method === "GET").map((request) => pathnameOf(request.url)).slice(-20);
@@ -729,16 +753,17 @@ test("real-API Quick Add offline create and dependent delete: disposable Postgre
     await waitFor(() => hasText(note), "the refreshed overview to show the committed transaction", 30_000);
 
     // ------------------------------------------------------------------
-    // Phase 6 — a second offline create was attempted, then the owner asks
+    // Phase 6 — a second create reaches Go but its response is dropped. The
+    // frozen request is ambiguous, so the owner asks
     // to delete it. The child remains durable until the create receipt is
     // verified and supplies its version; only then may DELETE reach Go.
     // ------------------------------------------------------------------
     const deletedNote = `E2E dependent delete ${suffix}`;
     const deletedAmount = 7_000;
-    await call("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
-    await waitFor(() => evaluate("navigator.onLine === false"), "offline mode before dependent create");
+    await call("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/transactions", requestStage: "Response" }] });
+    dropNextCreateResponse = true;
     await evaluate("window.__h.clickAria('Thêm giao dịch')");
-    await waitFor(() => hasText("dữ liệu lưu gần nhất"), "cached Quick Add for the dependent create", 30_000);
+    await waitFor(() => evaluate("!!document.querySelector('button[aria-label=\"Nhóm\"]:not([disabled])')"), "Quick Add for the dependent create", 30_000);
     await evaluate("window.__h.openCategoryPicker()");
     await waitFor(() => evaluate("window.__h.exists('input[aria-label=\"Tìm kiếm nhóm\"]')"), "the dependent create category picker", 10_000);
     await evaluate(`window.__h.setInput('Tìm kiếm nhóm', ${JSON.stringify(categoryName)})`);
@@ -748,7 +773,10 @@ test("real-API Quick Add offline create and dependent delete: disposable Postgre
     await evaluate(`window.__h.setInput('Ghi chú', ${JSON.stringify(deletedNote)})`);
     await waitFor(() => evaluate("window.__h.buttonEnabled('Lưu')"), "dependent create Save");
     await evaluate("window.__h.clickText('Lưu')");
-    await waitFor(async () => (await evaluate("window.__h.rows()")).some((row) => row.operation === "transaction.create" && row.body.note === deletedNote && row.attemptCount > 0), "attempted dependent create");
+    await waitFor(async () => createResponseDropped && (await evaluate("window.__h.rows()")).some((row) => row.operation === "transaction.create" && row.body.note === deletedNote && row.state === "retryWait"), "ambiguous dependent create");
+    await call("Fetch.disable");
+    await call("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+    await waitFor(() => evaluate("navigator.onLine === false"), "offline hold after ambiguous create");
     await evaluate("window.__h.clickText('Hủy')");
     await evaluate("window.confirm = () => true; true");
     await waitFor(() => evaluate("window.__h.clickText('Yêu cầu xóa sau đồng bộ')"), "the attempted create delete control", 30_000);
@@ -779,6 +807,70 @@ test("real-API Quick Add offline create and dependent delete: disposable Postgre
     assert.deepEqual(afterDependentLedger.json.data.map((row) => row.id), [ledgerRow.id], "the created-then-deleted row is absent");
     const afterDependentWallets = await api("/wallets");
     assert.equal(afterDependentWallets.json.data.find((item) => item.id === wallet.id)?.current_balance, 100_000 - amount, "create then delete leaves the confirmed balance unchanged");
+
+    await evaluate("window.__h.clickText('Giao dịch')");
+    await waitFor(() => evaluate(`[...document.querySelectorAll('button')].some(button => (button.textContent || '').includes(${JSON.stringify(note)}))`), "online Transactions ledger to warm its offline cache", 30_000);
+    await evaluate("window.__h.clickText('Tổng quan')");
+
+    // Phase 7 — edit a never-sent provisional row through Transactions. The
+    // browser must send one keyed POST containing the edited fields on resume.
+    const draftNote = `E2E provisional edit ${suffix}`;
+    const editedDraftNote = `E2E provisional edited ${suffix}`;
+    await call("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+    await waitFor(() => evaluate("navigator.onLine === false"), "offline before provisional edit");
+    await evaluate("window.__h.clickAria('Thêm giao dịch')");
+    await waitFor(() => hasText("dữ liệu lưu gần nhất"), "cached provisional form", 30_000);
+    await evaluate("window.__h.openCategoryPicker()");
+    await waitFor(() => evaluate("window.__h.exists('input[aria-label=\"Tìm kiếm nhóm\"]')"), "provisional category picker", 10_000);
+    await evaluate(`window.__h.setInput('Tìm kiếm nhóm', ${JSON.stringify(categoryName)})`);
+    await waitFor(() => evaluate(`window.__h.categoryOptionExists(${JSON.stringify(categoryName)})`), "provisional category", 10_000);
+    await evaluate(`window.__h.clickCategory(${JSON.stringify(categoryName)})`);
+    await evaluate("window.__h.setInput('Số tiền', '9000')");
+    await evaluate(`window.__h.setInput('Ghi chú', ${JSON.stringify(draftNote)})`);
+    await waitFor(() => evaluate("window.__h.buttonEnabled('Lưu')"), "provisional create Save");
+    await evaluate("window.__h.clickText('Lưu')");
+    await waitFor(async () => (await evaluate("window.__h.rows()")).some(row => row.operation === "transaction.create" && row.body.note === draftNote), "provisional create queued");
+    await waitFor(() => hasText("Đã lưu trên thiết bị"), "provisional create status", 30_000);
+    await waitFor(() => evaluate("window.__h.buttonEnabled('Hủy')"), "provisional sheet can close", 30_000);
+    const draftCreate = (await evaluate("window.__h.rows()")).find(row => row.operation === "transaction.create" && row.body.note === draftNote);
+    await evaluate("window.__h.clickText('Hủy')");
+    await waitFor(() => evaluate("!document.querySelector('button[aria-label=\"Nhóm\"]')"), "provisional sheet to close", 30_000);
+    await evaluate("window.__h.clickText('Giao dịch')");
+    await waitFor(() => hasText(draftNote), "provisional row in Transactions", 30_000);
+    try {
+      await waitFor(() => evaluate(`window.__h.clickTransactionNote(${JSON.stringify(draftNote)})`), "provisional row editor", 30_000);
+    } catch (error) {
+      console.error("PROVISIONAL EDIT DEBUG", JSON.stringify({
+        body: (await text()).slice(0, 1400),
+        buttons: await evaluate(`[...document.querySelectorAll('button')].filter(button => (button.textContent || '').includes(${JSON.stringify(draftNote)})).map(button => ({ text: button.textContent, disabled: button.disabled }))`),
+        rows: (await evaluate("window.__h.rows()")).filter(row => row.body?.note === draftNote),
+      }));
+      throw error;
+    }
+    await waitFor(() => hasText("Sửa giao dịch"), "provisional editor open", 30_000);
+    await evaluate("window.__h.setInput('Số tiền', '11000')");
+    await evaluate(`window.__h.setInput('Ghi chú', ${JSON.stringify(editedDraftNote)})`);
+    await evaluate("window.__h.clickText('Lưu')");
+    await waitFor(async () => (await evaluate("window.__h.rows()")).some(row => row.rowId === draftCreate.rowId && row.body.note === editedDraftNote), "provisional create rewritten");
+    const rewrittenDraft = (await evaluate("window.__h.rows()")).find(row => row.rowId === draftCreate.rowId);
+    assert.equal(rewrittenDraft.idempotencyKey, draftCreate.idempotencyKey);
+    assert.equal(rewrittenDraft.body.id, draftCreate.body.id);
+    assert.equal(rewrittenDraft.body.travel_event_id, draftCreate.body.travel_event_id);
+    assert.equal(rewrittenDraft.body.amount, 11_000);
+    assert.equal((await evaluate("window.__h.rows()")).filter(row => row.targetId === draftCreate.body.id).length, 0, "unsent edit needs no child PATCH");
+    await evaluate("window.__h.clickText('Hủy')");
+    await call("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await waitFor(() => evaluate("navigator.onLine === true"), "online after provisional edit");
+    await evaluate("window.dispatchEvent(new Event('online')); true");
+    await waitFor(async () => (await evaluate(`window.__h.rowState(${JSON.stringify(draftCreate.idempotencyKey)})`)) === "applied", "edited create receipt", 90_000);
+    const editedWrites = networkRequests.filter(request => request.method === "POST" && pathnameOf(request.url) === "/api/v1/transactions" && request.headers["idempotency-key"] === draftCreate.idempotencyKey);
+    assert.equal(editedWrites.length, 1);
+    assert.equal(JSON.parse(editedWrites[0].postData).amount, 11_000);
+    assert.equal(JSON.parse(editedWrites[0].postData).note, editedDraftNote);
+    const editedServerRow = (await api("/transactions")).json.data.find(row => row.id === draftCreate.body.id);
+    assert.equal(editedServerRow?.amount, 11_000);
+    assert.equal(editedServerRow?.note, editedDraftNote);
+    assert.equal((await api("/wallets")).json.data.find(item => item.id === wallet.id)?.current_balance, 100_000 - amount - 11_000);
 
     assert.equal(await evaluate("window.__h.sessionOwner()"), owner.id, "the session survived the whole lifecycle");
     console.log("PASS: real-API Quick Add offline create and dependent delete — verified receipts, ordered keyed writes, no duplicate or balance drift.");

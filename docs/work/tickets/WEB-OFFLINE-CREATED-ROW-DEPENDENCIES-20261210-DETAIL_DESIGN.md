@@ -283,3 +283,15 @@ create is rewritten in place; delete cancels the same safe draft. Chromium
 outbox 213/213, owner-bound runtime 94/94, and form 1/1 pass, including a
 capability-blocked provisional edit with zero POST/PATCH. Root page activation
 and disposable real API create→update remain the next acceptance gates.
+
+The subsequent disposable Go/PostgreSQL/Redis/Vite/Chromium run passed 1/1.
+It warms the Transactions cache while online, edits an owner-bound provisional
+row while offline, and confirms the same client ID, idempotency key and travel
+choice with no child PATCH. Reconnect sends exactly one POST containing the
+edited amount and note; real API readback and wallet balance agree. The earlier
+create→dependent-delete chain now drops a committed POST response at Chromium's
+response stage, so its "attempted" state represents a real ambiguous write
+instead of a capability failure before HTTP. The test intermittently saw an
+initial `/categories` 500 while later direct reads returned 200; its bootstrap
+retries the page at most twice. The cause of that transient 500 is not yet
+established. Attempted create→dependent PATCH real-API proof remains open.

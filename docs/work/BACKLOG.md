@@ -27,8 +27,10 @@ uses the parent receipt version at first claim. The first failed capability
 check counts as a lease but proves no POST, so the draft remains editable or
 cancellable. Applied projected rows without a fresh server copy stay out of
 single and bulk editing. Chromium outbox 213/213, runtime 94/94, and focused
-form 1/1 pass. Still open: real-API create→update proof, root-page editor
-activation proof, full-network bootstrap, deployed-host UAT, and broad native
+form 1/1 and disposable real-API root/browser proof 1/1 pass for the unsent
+rewrite, including one edited create POST and correct ledger/balance. Still
+open: real-API attempted create→dependent PATCH proof, full-network bootstrap,
+deployed-host UAT, and broad native
 UI/function parity.
 
 The next local dependency slice now lets the owner cancel an ordinary create

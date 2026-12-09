@@ -42,8 +42,10 @@ persists the verified create receipt version and freezes that version into
 the child before its first lease. Terminal parent discard cascades to an
 unsent child; attempted children cannot be silently cancelled. Queue UI and
 bulk-selection guards are wired. The disposable real-API create→delete chain
-passed; dependent edit has a local Chromium form proof, while its real-API
-chain and deployed-host UAT remain open.
+passed; a new disposable Go/PostgreSQL/Redis/Chromium run also proves root
+Transactions editor activation, one in-place offline rewrite, one keyed POST
+with edited fields, readback and balance. Attempted-create dependent PATCH and
+deployed-host UAT remain open.
 
 An additional local slice now offers confirmed cancellation for a queued
 ordinary create that has never been sent. The outbox verifies owner, origin,

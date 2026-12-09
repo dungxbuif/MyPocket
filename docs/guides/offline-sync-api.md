@@ -51,6 +51,9 @@ placeholder with the persisted receipt version before PATCH. A second waiting
 change to that target is refused. An applied projected row without a fresh
 server ledger copy cannot be edited or bulk deleted. These are web client
 rules; no endpoint, payload shape, schema, or migration changed.
+The disposable real-API browser check confirms one edited POST and correct
+ledger/balance readback for the never-sent path. The attempted-create PATCH
+chain still needs a real-API acceptance run.
 
 ### Never-sent create cancellation (local)
 

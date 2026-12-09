@@ -18,7 +18,9 @@ shared_fields: [status]
   verified receipt version before its first PATCH. A capability rejection
   before HTTP still allows editing or cancellation. Applied projected rows
   wait for a fresh server read before editing. Local Chromium form, runtime
-  and IndexedDB checks pass; real-API update and deployed-host UAT remain open.
+  and IndexedDB checks pass. A disposable real-API browser run confirms the
+  unsent rewrite produces one edited POST and correct ledger/balance readback;
+  attempted-create dependent PATCH and deployed-host UAT remain open.
 
 ## Unreleased: stable IDs and provisional offline creates — 2026-12-10
 

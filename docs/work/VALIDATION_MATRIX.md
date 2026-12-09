@@ -35,7 +35,8 @@ updated: 2026-12-10
 | Gate | Result |
 | --- | --- |
 | Dependent create edit, local | PASS: Chromium IndexedDB outbox 213/213; owner-bound runtime 94/94; Quick Add form 1/1 includes offline provisional create edit, same key/row/client ID/travel, edited amount and zero POST/PATCH. TypeScript and design check pass. |
-| Dependent create edit, full flow | OPEN: root Transactions activation browser proof and disposable real-API attempted create→dependent PATCH readback. Applied projected rows remain locked until server reload. |
+| Provisional create edit, real API | PASS 1/1: disposable Go/PostgreSQL/Redis/Vite/Chromium opens the provisional row from Transactions, rewrites the never-sent create under one key/client ID/travel, sends one edited POST on reconnect, and reads back fields and balance. The same run keeps create→dependent-delete proof using a real committed POST with its browser response dropped. |
+| Attempted create→dependent edit, real API | OPEN: ordered create replay→PATCH with receipt version and final balance readback. Applied projected rows remain locked until server reload. |
 
 | Gate | Result |
 | --- | --- |
