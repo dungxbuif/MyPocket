@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: WEB-TRANSACTION-REMINDER-20261210
-status: in_progress
+status: blocked
 owner: shared
 updated: 2026-12-10
 source: WEB-MOBILE-PARITY-20261208
@@ -378,6 +378,10 @@ beyond the window end, and should avoid reporting a send as durable when the
 lease-fenced finish fails.
 
 ### Sender draft checkpoint — design review required
+
+Ticket status is `blocked` under Rule 10 for this sender path; the repository
+correction is committed independently. Other parity work can continue in
+separate tickets while the sender decision is pending.
 
 OpenCode FPT GLM-5.3 produced a sender/transport draft in
 `backend/cmd/worker/transaction_reminder*.go` and
