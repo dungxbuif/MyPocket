@@ -115,6 +115,28 @@ accepted). RED first rendered the unsupported fallback. `test:ai-advisor`,
 `check:design`, `test:design`, `typecheck` and `build` pass; authenticated
 deployed-host UAT remains open.
 
+The same card now has a disposable real-API acceptance without stubbed HTTP:
+`cd app && npm run test:assistant-jar-real-api` passes 1/1 twice (about 4.5 s
+each) against a unique PostgreSQL database, isolated loopback Redis, the real
+Go API and the real root router in Chromium. Owner A is seeded only through
+supported APIs; the synchronous advisor message with `jar_context.month=2026-12`
+makes the deterministic server fallback persist a two-row
+`jar_assignment_confirmation`. At 375 px the browser changes row 1 to a second
+December jar, removes row 2 and Apply sends exactly one real
+`PATCH .../replace` then one real `POST .../confirm` under owner A's Bearer.
+API and read-only SQL confirm row 1 moved to jar 2 at version 2, row 2 stayed
+unassigned at version 1, the original card is `superseded` and the replacement
+is `applied` with its per-row receipt; replaying confirm changes no
+row/version/action state. Deep-link reloads at 375 px and 1440 px paint the
+applied card with no overflow or fatal console error, and a fresh owner-B
+document paints no A data, gets real 404s for A's conversation/action and
+mutates nothing. A loopback stub that always answers 503 lets the provider
+availability gate pass so the REAL fallback path runs; it is not an external AI
+provider, and a completely unconfigured process fails closed with 503 before the
+fallback. `test:ai-advisor-jar-assignment` (9/9), `check:design`, `test:design`
+and `build` pass; no product source changed. See
+[WEB-ASSISTANT-JAR-REAL-API-20261209](work/tickets/WEB-ASSISTANT-JAR-REAL-API-20261209-DETAIL_DESIGN.md).
+
 The Overview shortcuts now have a real-root Chromium acceptance
 (`npm run test:overview-shortcuts`, 3/3) that clicks `Quản lý`, `Xem chi tiết`
 and `Hũ tháng` at 375 px and 1440 px and asserts the exact `/account/wallets`,

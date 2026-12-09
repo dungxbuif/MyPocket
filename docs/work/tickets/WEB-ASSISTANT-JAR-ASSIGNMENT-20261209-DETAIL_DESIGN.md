@@ -100,4 +100,4 @@ Authenticated deployed-host UAT remains open.
 
 ## Trace
 
-[Backlog](../BACKLOG.md) · [parity matrix](WEB-MOBILE-PARITY-20261208-MATRIX.md) · [Assistant page spec](../../design/pages/finance-assistant/README.md) · [validation matrix](../VALIDATION_MATRIX.md) · [context](../../CONTEXT.md) · [changelog](../../releases/CHANGELOG.md)
+[Backlog](../BACKLOG.md) · [parity matrix](WEB-MOBILE-PARITY-20261208-MATRIX.md) · [Assistant page spec](../../design/pages/finance-assistant/README.md) · [validation matrix](../VALIDATION_MATRIX.md) · [context](../../CONTEXT.md) · [changelog](../../releases/CHANGELOG.md) · [real-API acceptance](WEB-ASSISTANT-JAR-REAL-API-20261209-DETAIL_DESIGN.md)

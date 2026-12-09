@@ -60,6 +60,27 @@ shared_fields: [status]
   `typecheck` and `build` pass. No API, schema, authentication, runtime or
   dependency change; authenticated deployed-host jar-action UAT remains open.
 
+- Added `app/scripts/assistant-jar-real-api.test.mjs` and
+  `npm run test:assistant-jar-real-api`, a disposable
+  Go API/PostgreSQL/Redis/Vite/Chromium acceptance for the existing Assistant
+  jar-assignment card without stubbing HTTP. A synchronous authenticated
+  `POST /api/v1/ai/advisor/messages` carrying `jar_context` makes the server's
+  deterministic fallback persist the two-row card (a loopback stub that always
+  answers 503 only lets the provider availability gate pass; it is not an
+  external AI provider, and an entirely unconfigured process fails closed with
+  503 before the fallback, so no fixture row is inserted). At 375 px the real
+  root router paints the persisted proposal, changes row 1 to a second December
+  jar, removes row 2 and sends exactly one real `PATCH .../replace` then one
+  real `POST .../confirm` under owner A's Bearer. API and read-only SQL confirm
+  row 1 moved to jar 2 at version 2, row 2 stayed unassigned at version 1, the
+  original card is `superseded` and the replacement `applied` with its receipt;
+  a confirm replay adds no second financial write. Deep-link reloads at 375 px
+  and 1440 px paint the applied card and inert superseded original without
+  overflow or fatal console error. A fresh owner-B document paints no A data,
+  gets real 404s for A's conversation/action and mutates nothing. No product,
+  API, schema, authentication, runtime or dependency change; authenticated
+  deployed-host UAT remains open.
+
 - Fixed the web `/months/{YYYY-MM}` report range to show the inclusive
   account-local calendar dates (`01/12/2026 – 31/12/2026`) with the short
   `theo múi giờ tài khoản` disclosure instead of a time-of-day, the raw IANA

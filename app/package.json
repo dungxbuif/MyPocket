@@ -77,6 +77,7 @@
     "test:wallet-lifecycle-real-api": "node --test scripts/wallet-lifecycle-real-api.test.mjs",
     "test:budgets-real-api": "node --test scripts/budgets-real-api.test.mjs",
     "test:jars-real-api": "node --test scripts/jars-real-api.test.mjs",
+    "test:assistant-jar-real-api": "node --test scripts/assistant-jar-real-api.test.mjs",
     "test:wallet-management-owner-switch": "node --test scripts/wallet-management-owner-switch-ui.test.mjs",
     "test:release-gate": "node --test scripts/pwa-release-gate.test.mjs && npm run test:ai",
     "typecheck": "tsc --noEmit",

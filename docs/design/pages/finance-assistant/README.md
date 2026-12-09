@@ -271,3 +271,20 @@ owner-switch and same-owner re-login regressions RED, and accepting every 200 as
 success turns the rejected-retry regression RED. `npm run test:ai-advisor`,
 `check:design`, `test:design`, `typecheck` and `build` pass. Authenticated
 deployed-host UAT remains open.
+
+A disposable real-API acceptance now covers the same card without stubbing:
+`cd app && npm run test:assistant-jar-real-api` (1/1 twice) starts a unique
+PostgreSQL database, isolated loopback Redis, the real Go API and the real root
+router in Chromium. The synchronous advisor message with `jar_context` makes
+the server's deterministic fallback persist a two-row card; at 375 px the
+browser changes row 1 to jar 2, removes row 2 and sends exactly one replace then
+one confirm under owner A's Bearer. API and read-only SQL confirm row 1 moved to
+jar 2 at version 2, row 2 stayed unassigned, the original card is superseded and
+the replacement applied with its receipt; a confirm replay adds no second write.
+Deep-link reloads at 375 px and 1440 px show the applied card and superseded
+original as inert, and a fresh owner-B document paints no A data, receives real
+404s for A's conversation/action and mutates nothing. A local loopback stub that
+always answers 503 lets the availability gate pass; it is not an external AI
+provider. The process fails closed with 503 when no provider is configured at
+all, so the card is always created by the real fallback path, never a fixture
+insert.
