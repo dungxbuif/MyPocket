@@ -114,4 +114,8 @@ CacheStorage-first worker test) before another fix/test cycle. Keep the full
 network-offline browser acceptance as the final gate. This local PWA slice is
 blocked; the overall mobile parity goal is still open.
 
+An unreviewed `app/public/sw.js` diff subsequently appeared in the shared
+worktree. It is separate from this checkpoint and has no passing offline gate
+evidence here; do not treat its presence as completed PWA bootstrap.
+
 Trace: [backlog](../BACKLOG.md), [mobile parity design](WEB-MOBILE-PARITY-20261208-DETAIL_DESIGN.md), [offline audit](WEB-OFFLINE-PARITY-20261208-AUDIT.md), [web guide](../../guides/web.md), [validation](../VALIDATION_MATRIX.md).
