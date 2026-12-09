@@ -33,7 +33,7 @@ Settings switch, permission-on-click, register-before-enable, account-local
 time save, disable/revoke-all with local unsubscribe, bounded explicit logout
 revocation and owner-switch privacy fencing, and generic `/sw.js` push/click. The previously flaky
 service-worker CDP Push case is stable; source/worker 11/11 and real Chromium
-9/9 pass. Remaining gates are production Push/VAPID provisioning, real-device
+10/10 pass. Remaining gates are production Push/VAPID provisioning, real-device
 OS delivery and deployed UAT, tracked in
 [WEB-DAILY-REMINDER-CLIENT-20261208](tickets/WEB-DAILY-REMINDER-CLIENT-20261208.md).
 Independent parity/UAT rows remain actionable.
@@ -104,7 +104,7 @@ params so reload does not resend; a pre-submit reload restores the bound handoff
 without sending. Inactive/unknown/foreign jars clear with a recoverable message;
 malformed/unbound direct URLs are ignored; privacy masking uses generic copy. An
 owner switch or same-owner re-login before or during submit cannot send or paint
-the old context under the new token. `npm run test:jar-assistant-handoff` (12/12)
+the old context under the new token. `npm run test:jar-assistant-handoff` (13/13)
 is the real-root Chromium proof, and the downstream `test:assistant-jar-real-api`
 (1/1) and `test:jars-real-api` (1/1) still pass. No backend API/schema change;
 the change is local and authenticated deployed-host UAT remains open. See
@@ -376,8 +376,11 @@ open.
 Qwen4 owner-switch audit found a shared API refresh-token race. GLM fixed it
 locally with six deferred-response cases (switch/logout/token rotation and
 same-owner concurrency); [bug proof](bugs/WEB-AUTH-REFRESH-OWNER-RACE-20261208.md).
-Browser owner-switch acceptance and release remain open. Advisor SSE token
-expiry still lacks a same-owner refresh/resume path.
+Browser owner-switch acceptance and release remain open. Advisor SSE now has a
+local same-login refresh/resume path with a 7/7 service test and 2/2 Chromium
+cases; session ID migration and Hũ handoff refresh are covered locally. CI,
+configured-provider and deployed-host acceptance remain open; see
+[SSE detail design](tickets/WEB-ADVISOR-SSE-REFRESH-20261209-DETAIL_DESIGN.md).
 
 ## Money Lover parity: server design and MCP M0 — 2026-12-02
 

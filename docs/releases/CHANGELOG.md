@@ -32,6 +32,13 @@ shared_fields: [status]
 
 ## Unreleased: root web restoration — 2026-12-08
 
+- Web Finance Assistant now refreshes an expired access token once before
+  reading a run's SSE body, retries the same replay cursor and loads the final
+  persisted history. A client-only login instance keeps refresh within one
+  login and stops old run delivery on logout, owner switch or same-owner
+  re-login. Hũ handoff also survives token rotation in the same login. Local
+  service 7/7, Chromium SSE 2/2 and Hũ handoff 13/13 pass; protected CI,
+  configured-provider and deployed-host acceptance remain open.
 - Added the web Hũ → Trợ lý handoff. Each active month jar card now shows
   **Phân loại bằng Trợ lý**, which stores an owner/session binding and opens
   exactly `/assistant?month=YYYY-MM&jar_id=<stable id>` (no jar name, amount or
@@ -190,7 +197,7 @@ shared_fields: [status]
   generic `MyPocket` / `Đến giờ ghi lại chi tiêu hôm nay.` notification and
   ignores push payload data. Denied/unsupported/iOS-tab states give actionable
   copy and never promise exact arrival. Helper 6/6, service-worker 5/5 and real
-  Chromium 9/9 (375/1440 px, including the CDP Push case) pass; production VAPID
+  Chromium 10/10 (375/1440 px, including the CDP Push case) pass; production VAPID
   provisioning and real-device OS delivery remain open.
 - Added the Web daily reminder backend delivery slice: migration 000063 turns
   the owner+local-date claim into a durable queue with state, attempts,

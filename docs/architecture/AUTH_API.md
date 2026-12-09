@@ -69,8 +69,18 @@ of public full-owner keys. [ADR022](../decisions/ADR-022-owner-bound-native-refr
 - `REFRESH_TOKEN_TTL_SECONDS` controls the lifetime and defaults to 30 days.
   Access-token lifetime remains `JWT_TTL_SECONDS` (one hour by default).
 
-The frontend retries one failed authenticated request after refreshing, then
-clears the session if refresh is rejected. API-key requests are never refreshed.
+The frontend retries one failed authenticated request after refreshing. If
+refresh is rejected, that request surfaces 401; auth bootstrap can then clear
+the session. API-key requests are never refreshed.
+
+The in-development web client also stores a random `sessionInstanceID` beside
+the owner access/refresh tokens. This value is local to the browser and never
+sent as a credential. A login, including a same-owner re-login, gets a new ID;
+access-token refresh keeps the existing ID. Reading an older stored session
+without the field upgrades it in place. Advisor SSE and Hũ handoff use the ID
+to continue through a legitimate token rotation while rejecting results from
+a replacement login. The production web 0.0.12 client does not yet include
+this change; [detail design](../work/tickets/WEB-ADVISOR-SSE-REFRESH-20261209-DETAIL_DESIGN.md).
 
 ## Remembered native device sign-in
 

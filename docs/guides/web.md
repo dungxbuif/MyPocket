@@ -51,6 +51,11 @@ nhập đã đổi, ngữ cảnh sẽ bị bỏ và có thông báo để bạn 
 che số dư, thẻ ngữ cảnh dùng câu mô tả chung và không hiện tên hũ hay số tiền.
 Nếu không kiểm tra được hũ do lỗi kết nối, Trợ lý cũng bỏ ngữ cảnh; bạn vẫn có
 thể gửi một câu hỏi thông thường không kèm hũ.
+Trong bản đang phát triển, nếu phiên đăng nhập chỉ cần làm mới token khi Trợ
+lý đang trả lời, luồng sẽ tự thử lại một lần và tiếp tục từ sự kiện đã nhận.
+Ngữ cảnh Hũ cũng còn hiệu lực qua lần làm mới đó. Đăng xuất hoặc đăng nhập lại
+(kể cả cùng tài khoản) sẽ dừng luồng cũ. Nếu kết nối vẫn lỗi, mở lại lịch sử
+Trợ lý để kiểm tra câu trả lời đã được máy chủ lưu trước khi gửi lại.
 Tính năng này mới qua kiểm thử trình duyệt cục bộ; bản web production 0.0.12 chưa
 có và nghiệm thu có đăng nhập trên host vẫn còn mở.
 
@@ -92,6 +97,7 @@ và [kiểm toán offline](../work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md)
 | Nhắc hằng ngày trên web | Client đang phát triển dùng `GET/PUT /api/v1/notifications/daily-reminder` và `POST/DELETE /api/v1/notifications/web-push-subscriptions`; chỉ hiện nút bật khi capability từ máy chủ và Push API cho phép. Đăng ký trước, bật preference sau. `/sw.js` hiển thị lời nhắc chung, bỏ qua payload. Production 0.0.12 chưa phát hành client và `WEB_PUSH_ENABLED=false`; xem [thiết kế](../work/tickets/WEB-DAILY-REMINDER-20261208-DETAIL_DESIGN.md). |
 | Thẻ Trợ lý gán hũ | `jar_assignment_confirmation` trong lịch sử; chỉnh đề xuất qua `PATCH /api/v1/ai/advisor/actions/{id}/replace`, sau đó xác nhận `POST /api/v1/ai/advisor/actions/{returned_id}/confirm`. Đây là tính năng chưa phát hành ở web 0.0.12; xem [thiết kế và giới hạn retry](../work/tickets/WEB-ASSISTANT-JAR-ASSIGNMENT-20261209-DETAIL_DESIGN.md). |
 | Ngữ cảnh Hũ → Trợ lý | Từ **Hũ tháng**, nút **Phân loại bằng Trợ lý** mở `/assistant?month=YYYY-MM&jar_id=<id>`; Trợ lý điền sẵn câu hỏi, hiện thẻ **Ngữ cảnh Hũ** có thể bỏ, và chỉ gửi `jar_context: {month, jar_id}` một lần khi bấm **Gửi** (tin thường không kèm). Đây là tính năng chưa phát hành ở web 0.0.12; xem [thiết kế](../work/tickets/WEB-JAR-ASSISTANT-HANDOFF-20261209-DETAIL_DESIGN.md). |
+| SSE của Trợ lý khi token hết hạn | Client đang phát triển dùng `GET /api/v1/ai/advisor/runs/{id}/events?after_seq=N`, refresh một lần khi nhận 401 trước khi đọc body, rồi đọc tiếp bằng token mới của cùng login instance. Một lần đăng nhập mới hoặc logout dừng run cũ; không gửi mã phiên cục bộ lên API. Production 0.0.12 chưa có thay đổi này; xem [thiết kế](../work/tickets/WEB-ADVISOR-SSE-REFRESH-20261209-DETAIL_DESIGN.md). |
 | Mức chứng cứ | Release `prod-0.0.12` xác nhận host, shell, API công khai và điều hướng tháng ở Báo cáo; [release note](../releases/REL-0.0.12-20261209.md) ghi rõ UAT có đăng nhập và parity tài chính còn mở. |
 
 Trang này mô tả cách dùng và trạng thái đã kiểm chứng; OpenAPI là nguồn chuẩn

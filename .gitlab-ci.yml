@@ -78,6 +78,7 @@ test:web:
       scripts/daily-reminder-service-worker.test.mjs
       scripts/account-timezone-auth.test.mjs
       scripts/auth-refresh.test.mjs
+      scripts/ai-advisor-sse-refresh.test.mjs
       scripts/transaction-search.test.mjs
       scripts/transactions-search-navigation.test.mjs
       scripts/quick-add-idempotency.test.mjs
@@ -135,6 +136,9 @@ test:web:browser:
       scripts/wallet-management-owner-switch-ui.test.mjs
       scripts/native-shell-navigation-ui.test.mjs
       scripts/daily-reminder-ui.test.mjs
+      scripts/ai-advisor-sse-refresh-ui.test.mjs
+      scripts/ai-advisor-jar-assignment-ui.test.mjs
+      scripts/jar-assistant-handoff-ui.test.mjs
 
 build:image:
   stage: build

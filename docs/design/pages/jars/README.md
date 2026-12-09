@@ -158,7 +158,7 @@ no name, amount or note, and a direct Assistant visit has no handoff. The
 native prefilled prompt, server-validated jar name/month, one-shot `jar_context`
 send, masked copy and session fence.
 
-Proof: `cd app && npm run test:jar-assistant-handoff` (12/12) mounts the real
+Proof: `cd app && npm run test:jar-assistant-handoff` (13/13) mounts the real
 root router/page in disposable Chromium with only `window.fetch` stubbed and
 first went RED on the missing action. It asserts the exact route/search at
 375 px and 1440 px, the editable prefilled prompt and dismissible indicator, one

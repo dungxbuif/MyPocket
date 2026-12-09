@@ -44,15 +44,14 @@ function readBinding(): Record<string, unknown> | null {
   }
 }
 
-function sessionLineage(): { ownerID: string; token: string; refreshToken: string } | null {
+function sessionLineage(): { ownerID: string; sessionInstanceID: string } | null {
   const session = readSession();
-  if (!session || !session.user.id || !session.token) return null;
-  return { ownerID: session.user.id, token: session.token, refreshToken: session.refreshToken };
+  if (!session || !session.user.id || !session.token || !session.sessionInstanceID) return null;
+  return { ownerID: session.user.id, sessionInstanceID: session.sessionInstanceID };
 }
 
-/** Bind the handoff to the exact owner plus access/refresh token lineage that
- *  created it. A different account, a logout, or a same-owner re-login cannot
- *  reuse the stored handoff. */
+/** Bind the handoff to one owner login instance. Token refresh preserves it;
+ *  another account, logout, or same-owner re-login cannot reuse it. */
 export function rememberAssistantHandoff(handoff: AssistantHandoff): boolean {
   const lineage = sessionLineage();
   if (!lineage) return false;
@@ -64,16 +63,14 @@ export function rememberAssistantHandoff(handoff: AssistantHandoff): boolean {
   }
 }
 
-/** Return the URL handoff only when it matches the stored owner/session binding
- *  and the current session lineage. */
+/** Return the URL handoff only when it matches the stored login instance. */
 export function readBoundAssistantHandoff(handoff: AssistantHandoff | null): AssistantHandoff | null {
   if (!handoff) return null;
   const lineage = sessionLineage();
   const binding = readBinding();
   if (!lineage || !binding) return null;
   const matches = binding.ownerID === lineage.ownerID
-    && binding.token === lineage.token
-    && binding.refreshToken === lineage.refreshToken
+    && binding.sessionInstanceID === lineage.sessionInstanceID
     && binding.month === handoff.month
     && binding.jarID === handoff.jarID;
   return matches ? handoff : null;
@@ -84,6 +81,6 @@ export function clearAssistantHandoffBinding(): void {
     sessionStorage.removeItem(SESSION_HANDOFF_KEY);
   } catch {
     // Storage can reject access; the binding is only an optimization fence, and
-    // every read still compares the live session lineage.
+    // every read still compares the live login instance.
   }
 }

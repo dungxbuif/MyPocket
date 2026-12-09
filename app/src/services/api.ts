@@ -17,18 +17,23 @@ export class ApiError extends Error {
 
 export type ApiResult<T> = T;
 
-export async function apiRequest<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
-  const url = `${APP_CONFIG.API_BASE_URL}${path}`;
+function buildHeaders(options: RequestInit, token?: string): Headers {
   const headers = new Headers(options.headers);
-  const method = options.method?.toUpperCase() ?? "GET";
-  let authToken = token;
-  if (authToken) {
-    headers.set("Authorization", `Bearer ${authToken}`);
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
   }
+  const method = options.method?.toUpperCase() ?? "GET";
   const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
   if (method !== "GET" && method !== "HEAD" && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
+  return headers;
+}
+
+export async function apiRequest<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
+  const url = `${APP_CONFIG.API_BASE_URL}${path}`;
+  const headers = buildHeaders(options, token);
+  let authToken = token;
   // Session binding: capture which stored session this request belongs to at
   // request start so a later refresh or retry can never cross into a session
   // that replaced it (owner switch, logout or token rotation) while in flight.
@@ -82,6 +87,50 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, tok
   }
 
   return unwrapResponse<T>(body, rawText, isJson);
+}
+
+/**
+ * Authenticated request that returns the raw `Response` so a streaming endpoint
+ * keeps its body untouched. It shares the same bound-refresh-token lineage and
+ * one-retry rule as `apiRequest`, but only inspects the status before the body
+ * is consumed: a partially read stream is never retried.
+ */
+export async function apiRequestRaw(path: string, options: RequestInit = {}, token?: string): Promise<Response> {
+  const url = `${APP_CONFIG.API_BASE_URL}${path}`;
+  const headers = buildHeaders(options, token);
+  const sessionRefreshToken = token ? boundSessionRefreshToken(token) : "";
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      headers,
+      credentials: "include",
+      redirect: "follow",
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new ApiError("NETWORK", 0, error instanceof Error ? error.message : "Lỗi kết nối", null);
+  }
+
+  // Only a pre-body 401 is eligible: no reader has consumed this response, so
+  // discarding it and retrying once cannot duplicate or truncate a stream.
+  if (
+    !response.ok &&
+    response.status === 401 &&
+    path !== API_ROUTES.REFRESH &&
+    sessionRefreshToken &&
+    isSessionLineageCurrent(sessionRefreshToken)
+  ) {
+    const refreshed = await refreshSessionAccessToken(sessionRefreshToken);
+    if (refreshed && isSessionLineageCurrent(refreshed.refreshToken)) {
+      void response.body?.cancel().catch(() => undefined);
+      headers.set("Authorization", `Bearer ${refreshed.token}`);
+      response = await fetch(url, { ...options, headers, credentials: "include", redirect: "follow" });
+    }
+  }
+
+  return response;
 }
 
 function unwrapResponse<T>(body: unknown, rawText: string, isJson: boolean): T {

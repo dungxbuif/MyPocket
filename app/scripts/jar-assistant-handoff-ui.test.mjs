@@ -107,6 +107,7 @@ const SESSIONS = {
 };
 const TOKENS = {
   "token-owner-a": "A",
+  "token-owner-a-refreshed": "A",
   "token-owner-a-relogin": "A2",
   "token-owner-b": "B",
 };
@@ -313,6 +314,12 @@ window.__h = {
   },
   hasField(label) { return Boolean(fieldElement(label)); },
   setSession,
+  rotateSessionTokens() {
+    const session = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+    if (!session) return false;
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ ...session, token: "token-owner-a-refreshed", refreshToken: "refresh-owner-a-refreshed" }));
+    return true;
+  },
   setJarActive(jarID, active) { state.jarActive[jarID] = active; },
   failNextJarRead() { state.failJarReadOnce = true; },
   holdNextAsyncSubmit() { state.holdSubmit = true; },
@@ -672,6 +679,22 @@ test("Hũ -> Trợ lý handoff: owner/session fence, hidden context, reload and 
       await waitForPath("/assistant");
       await waitForNoText("Ngữ cảnh Hũ", "pre-submit reload dismissal clears the indicator");
       await assertCleanConsole("pre-submit reload handoff");
+    });
+
+    await t.test("same-login token refresh preserves the handoff across reload", async () => {
+      await resetOwnerA();
+      await openJars("token refresh jar page");
+      await clickJarAction("one", "token refresh handoff");
+      await assertHandoffVisible("token refresh handoff");
+      assert.equal(await evaluate("window.__h.rotateSessionTokens()"), true);
+      await reload("token refresh handoff reload");
+      await waitForText("Ngữ cảnh Hũ", "refreshed login still shows the bound handoff");
+      const marker = await asyncSubmitCount();
+      await evaluate(`window.__h.clickAria("Gửi câu hỏi tài chính")`);
+      await waitFor(async () => (await asyncSubmitCount()) === marker + 1, "refreshed login submits once");
+      const payload = JSON.parse((await asyncSubmitBodies()).at(-1));
+      assert.deepEqual(payload.jar_context, { month: "2026-12", jar_id: jarID("one") });
+      await assertCleanConsole("token refresh handoff");
     });
 
     await t.test("owner switch before submit sends no old context and no new-token request", async () => {

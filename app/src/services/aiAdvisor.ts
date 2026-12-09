@@ -1,6 +1,5 @@
-import { apiRequest } from "./api";
-import { APP_CONFIG } from "../config/app";
-import { getStoredToken } from "./auth";
+import { apiRequest, apiRequestRaw } from "./api";
+import { getStoredToken, readSession } from "./auth";
 export { mergeAdvisorMessages } from "./advisorHistory";
 
 export type AdvisorPart = { type: string; text?: string; data?: unknown };
@@ -41,12 +40,33 @@ export function submitAdvisorMessageAsync(input: { client_request_id: string; te
   return request<AdvisorAsyncSubmit>("/messages/async", { method: "POST", body: JSON.stringify(input) }, token);
 }
 
-async function readAdvisorRunEvents(runID: string, afterSeq: number, signal: AbortSignal): Promise<AdvisorRunEvent[]> {
+/** A client-only login-instance fence captured when an Advisor run is submitted. */
+export type AdvisorSessionFence = { ownerID: string; sessionInstanceID: string };
+
+/** Capture the current owner + login instance. Access-token rotation keeps the
+ *  same instance; a new login (even same owner) or logout ends it. */
+export function captureAdvisorSessionFence(): AdvisorSessionFence | null {
+  const session = readSession();
+  if (!session || !session.user.id || !session.token || !session.sessionInstanceID) return null;
+  return { ownerID: session.user.id, sessionInstanceID: session.sessionInstanceID };
+}
+
+/** Return the current token only while it still belongs to the captured login
+ *  instance. A rotated token from the same instance is returned; a replacement
+ *  login, logout or owner switch returns null so the old run stops. */
+function currentTokenForFence(fence: AdvisorSessionFence): string | null {
+  const session = readSession();
+  if (!session || !session.token) return null;
+  if (session.user.id !== fence.ownerID || session.sessionInstanceID !== fence.sessionInstanceID) return null;
+  return session.token;
+}
+
+async function readAdvisorRunEvents(runID: string, afterSeq: number, signal: AbortSignal, fence: AdvisorSessionFence): Promise<AdvisorRunEvent[] | null> {
   const query = afterSeq > 0 ? `?after_seq=${encodeURIComponent(afterSeq)}` : "";
+  const token = currentTokenForFence(fence);
+  if (token === null) return null;
   const headers = new Headers({ Accept: "text/event-stream" });
-  const token = getStoredToken();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(`${APP_CONFIG.API_BASE_URL}/api/v1/ai/advisor/runs/${encodeURIComponent(runID)}/events${query}`, { headers, credentials: "include", signal });
+  const response = await apiRequestRaw(`/api/v1/ai/advisor/runs/${encodeURIComponent(runID)}/events${query}`, { headers, signal }, token);
   if (!response.ok) throw new Error("Không thể kết nối luồng sự kiện trợ lý");
   if (!response.body) return [];
 
@@ -81,13 +101,33 @@ async function readAdvisorRunEvents(runID: string, afterSeq: number, signal: Abo
   return events.sort((left, right) => left.seq - right.seq);
 }
 
-export async function followAdvisorRun(runID: string, onEvent: (event: AdvisorRunEvent) => void, signal: AbortSignal): Promise<void> {
+const TERMINAL_RUN_EVENTS = new Set(["run.completed", "run.failed", "run.cancelled", "run.interrupted", "run.purged"]);
+
+export async function followAdvisorRun(
+  runID: string,
+  onEvent: (event: AdvisorRunEvent) => void,
+  signal: AbortSignal,
+  fence: AdvisorSessionFence | null = captureAdvisorSessionFence(),
+): Promise<void> {
+  // No trustworthy login instance means there is no run to follow.
+  if (!fence) return;
   let afterSeq = 0;
   const deadline = Date.now() + 240_000;
   for (;;) {
     if (signal.aborted) return;
     if (Date.now() >= deadline) throw new Error("Trợ lý mất quá nhiều thời gian để phản hồi");
-    const events = await readAdvisorRunEvents(runID, afterSeq, signal);
+    if (currentTokenForFence(fence) === null) return;
+    let events: AdvisorRunEvent[] | null;
+    try {
+      events = await readAdvisorRunEvents(runID, afterSeq, signal, fence);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") throw error;
+      // A boundary that landed while the poll was in flight stops the run
+      // instead of surfacing the replaced session's error.
+      if (currentTokenForFence(fence) === null) return;
+      throw error;
+    }
+    if (events === null) return;
     if (events.length === 0) {
       await new Promise<void>((resolve, reject) => {
         const timer = globalThis.setTimeout(resolve, 500);
@@ -96,9 +136,12 @@ export async function followAdvisorRun(runID: string, onEvent: (event: AdvisorRu
       continue;
     }
     for (const event of events) {
+      // Re-check before delivery: a replacement login or logout that happened
+      // while the body was read must not display this run's content.
+      if (currentTokenForFence(fence) === null) return;
       afterSeq = Math.max(afterSeq, event.seq);
       onEvent(event);
-      if (["run.completed", "run.failed", "run.cancelled", "run.interrupted", "run.purged"].includes(event.type)) return;
+      if (TERMINAL_RUN_EVENTS.has(event.type)) return;
     }
   }
 }

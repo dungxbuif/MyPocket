@@ -95,6 +95,16 @@ The service's own OpenAPI document is available on its private network at
 
 ## Runtime behavior
 
+The in-development web Advisor reads bounded, persisted run events from
+`GET /api/v1/ai/advisor/runs/{id}/events?after_seq=N`. A pre-body 401 may
+refresh the bound owner session once and retry the same replay cursor. The
+browser keeps the SSE body untouched until authentication succeeds and never
+retries a partially read stream. Each poll checks the client-only login
+instance; logout, owner switch or same-owner re-login stops the old run before
+events are delivered. Final messages are fetched from persisted history.
+This browser behavior is not in production web 0.0.12 yet; see
+[web detail design](../work/tickets/WEB-ADVISOR-SSE-REFRESH-20261209-DETAIL_DESIGN.md).
+
 The webhook response only acknowledges durable enqueue. A PostgreSQL
 `NOTIFY` on `finance_assistant_jobs` wakes the worker immediately; a five-second
 reconciliation scan recovers missed notifications and expired leases. The

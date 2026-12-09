@@ -16,21 +16,23 @@ import { assistantHandoffIndicator, assistantHandoffPrompt, clearAssistantHandof
 import { OWNER_SCOPE_KINDS, legacyAdvisorConversationKey, readOwnerScopedString, writeOwnerScopedString } from "../../services/ownerScopedStorage";
 import { createWallet, type WalletInput } from "../../services/wallets";
 
-type SessionIdentity = { ownerID: string; token: string; refreshToken: string };
+type SessionIdentity = { ownerID: string; sessionInstanceID: string; token: string };
 type HandoffState = { handoff: AssistantHandoff | null; identity: SessionIdentity | null; prompt: string; jarName: string | null; checking: boolean; error: string };
 
-/** Capture the exact session (owner plus access/refresh token lineage) that owns
- *  this handoff. Comparing the whole lineage stops a same-owner re-login from
- *  sending the old context under the new token. */
+/** Capture the exact login instance (owner plus the persisted client-only
+ *  session id) that owns this handoff. Access-token rotation keeps the same
+ *  instance; a same-owner re-login, owner switch or logout does not. */
 function captureSessionIdentity(ownerID: string): SessionIdentity | null {
   const session = readSession();
-  if (!session || !ownerID || session.user.id !== ownerID || !session.token) return null;
-  return { ownerID: session.user.id, token: session.token, refreshToken: session.refreshToken };
+  if (!session || !ownerID || session.user.id !== ownerID || !session.token || !session.sessionInstanceID) return null;
+  return { ownerID: session.user.id, sessionInstanceID: session.sessionInstanceID, token: session.token };
 }
 
 function sessionIdentityCurrent(identity: SessionIdentity): boolean {
   const session = readSession();
-  return !!session && session.user.id === identity.ownerID && session.token === identity.token && session.refreshToken === identity.refreshToken;
+  return !!session
+    && session.user.id === identity.ownerID
+    && session.sessionInstanceID === identity.sessionInstanceID;
 }
 
 function initialHandoffState(handoff: AssistantHandoff | null, ownerID: string): HandoffState {
@@ -181,8 +183,7 @@ function FinanceAssistantConversation({ ownerID, masked, handoff }: { ownerID: s
       const boundIdentity = handoffState.identity;
       const sameSession = !!boundIdentity
         && sessionIdentityCurrent(boundIdentity)
-        && boundIdentity.token === identity.token
-        && boundIdentity.refreshToken === identity.refreshToken;
+        && boundIdentity.sessionInstanceID === identity.sessionInstanceID;
       if (!sameSession) {
         removeHandoff("Phiên đăng nhập đã thay đổi. Vui lòng chọn lại hũ từ trang Hũ.");
         return;
@@ -215,9 +216,10 @@ function FinanceAssistantConversation({ ownerID, masked, handoff }: { ownerID: s
       setHasOlder(history.length === 50);
       setRunStatus("Đang xử lý…");
       await followAdvisorRun(result.run_id, event => {
+        if (!sessionStillCurrent()) return;
         if (event.type === "run.started" || event.type === "run.progress") setRunStatus("Đang xử lý…");
         if (event.type === "run.failed" || event.type === "run.cancelled" || event.type === "run.interrupted") setRunStatus("Trợ lý chưa hoàn tất câu trả lời.");
-      }, activeController.signal);
+      }, activeController.signal, identity);
       if (!sessionStillCurrent()) return;
       const completed = await fetchAdvisorMessages(result.conversation_id);
       if (!sessionStillCurrent()) return;

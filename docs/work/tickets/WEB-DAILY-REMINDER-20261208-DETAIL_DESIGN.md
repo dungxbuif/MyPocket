@@ -214,7 +214,7 @@ and iOS-Safari-tab states show actionable copy and never promise exact arrival.
 Evidence: [client ticket](WEB-DAILY-REMINDER-CLIENT-20261208.md),
 [VALIDATION_MATRIX](../VALIDATION_MATRIX.md),
 [account Settings spec](../../design/pages/account-settings/README.md).
-Helper 6/6, service-worker 5/5 and real Chromium 9/9 (375/1440 px, including the
+Helper 6/6, service-worker 5/5 and real Chromium 10/10 (375/1440 px, including the
 CDP Push case) pass, plus `check:design`, `test:design`, `typecheck` and `build`.
 
 Deferred and still open: production VAPID secret provisioning, real

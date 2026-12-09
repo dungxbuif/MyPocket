@@ -404,6 +404,12 @@ async function logoutSettled() { return pendingLogout ? await pendingLogout : fa
 function seedOwnerScopedMarker(ownerID) { writeOwnerScopedJSON("daily-reminder-fixture", { ownerID }, ownerID); return true; }
 function ownerScopedKeys() { return listOwnerScopedKeys(); }
 function switchSession(ownerID) { writeSession(sessionFor(ownerID)); return true; }
+function replaceSameOwnerSession() {
+  const session = JSON.parse(localStorage.getItem("mypocket.auth.session.v1") || "null");
+  if (!session) return false;
+  localStorage.setItem("mypocket.auth.session.v1", JSON.stringify({ ...session, token: "token-owner-a-new-login", refreshToken: "refresh-owner-a-new-login", sessionInstanceID: crypto.randomUUID() }));
+  return true;
+}
 function rotateAccessToken() {
   const session = JSON.parse(localStorage.getItem("mypocket.auth.session.v1") || "null");
   if (!session) return false;
@@ -423,7 +429,7 @@ window.__h = {
   clickSwitch, switchState, setTime, clickButton, clickButtonContains, requestLines, consoleEntries,
   pushedKeys, unsubscribeCount, permissionRequests, subscriptionActive, snapshot, text, sessionOwner, logout, markStatus,
   setPermission, setIOS, disablePushManager, setServiceWorkerAvailable, statusText, refresh,
-  startLogout, logoutSettled, seedOwnerScopedMarker, ownerScopedKeys, switchSession, rotateAccessToken,
+  startLogout, logoutSettled, seedOwnerScopedMarker, ownerScopedKeys, switchSession, replaceSameOwnerSession, rotateAccessToken,
 };
 `;
 
@@ -735,6 +741,21 @@ test("access-token refresh during revocation remains in the departing logout lin
     assert.equal(await evaluate("window.__h.resolveKind('owner-a', 'revoke')"), 1);
     assert.equal(await evaluate("window.__h.logoutSettled()"), true, "refresh keeps the same logout lineage");
     assert.equal(await evaluate("window.__h.sessionOwner()"), null, "the refreshed departing session is cleared");
+  });
+});
+
+test("a same-owner replacement login in another tab survives the old logout", { timeout: 300_000 }, async () => {
+  await withBrowser(async () => {
+    await mountOwner("owner-a");
+    assert.equal(await evaluate("window.__h.clickSwitch()"), true);
+    await waitFor(async () => (await evaluate("window.__h.switchState()"))?.checked === true, "reminder enabled before same-owner replacement");
+    await evaluate("window.__h.gate('owner-a', 'revoke')");
+    assert.equal(await evaluate("window.__h.startLogout()"), true);
+    await waitForPending("owner-a", "revoke");
+    assert.equal(await evaluate("window.__h.replaceSameOwnerSession()"), true);
+    assert.equal(await evaluate("window.__h.resolveKind('owner-a', 'revoke')"), 1);
+    assert.equal(await evaluate("window.__h.logoutSettled()"), false, "old logout detects a new login instance");
+    assert.equal(await evaluate("window.__h.sessionOwner()"), "owner-a", "new same-owner login remains signed in");
   });
 });
 

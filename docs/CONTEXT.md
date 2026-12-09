@@ -32,7 +32,17 @@ navigation.
 The `money-web` router ID is the catch-all for `money.dungxbuif.com`; the
 separate hostname `money-web.dungxbuif.com` is not declared. Authenticated
 deployed-host UAT and remaining parity-matrix rows are open. Browser reminder
-client work remains blocked in Draft MR !17 and is excluded from this tag.
+client work is integrated on the local parity branch; Draft MR !17 and this
+client are excluded from the production tag.
+
+The local parity branch now lets the web Advisor resume replay-only SSE after
+a bound access-token 401 refresh, while a client-only login instance fences
+owner switch, logout and same-owner re-login. The Hũ handoff survives token
+rotation in the same login. Deterministic service checks pass 7/7; Chromium
+SSE checks pass 2/2 and Hũ handoff passes 13/13. The new tests are wired into
+protected app-specific CI, but protected CI, configured-provider and deployed
+host acceptance have not run for this branch. See
+[detail design](work/tickets/WEB-ADVISOR-SSE-REFRESH-20261209-DETAIL_DESIGN.md).
 
 Manual transaction–jar assignment now has a disposable real-API acceptance
 (`npm run test:transaction-jar-real-api`, 1/1). At 375 px the existing Quick Add
@@ -80,7 +90,7 @@ capability-gated switch, permission-on-click, subscribe → register → enable
 ordering, account-local time save, disable/revoke-all with local unsubscribe,
 logout/owner-switch privacy fencing with bounded explicit revocation, and
 generic `/sw.js` push/click handlers. Focused source/worker tests pass 11/11
-and real headless Chromium passes 9/9,
+and real headless Chromium passes 10/10,
 including the previously unstable `ServiceWorker.deliverPushMessage` case. See
 [client ticket](work/tickets/WEB-DAILY-REMINDER-CLIENT-20261208.md). Production
 VAPID/worker provisioning, real supported-device OS push delivery and deployed

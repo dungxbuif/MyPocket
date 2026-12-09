@@ -89,7 +89,7 @@ Implemented and independently reviewed on the local web branch:
   schema or release flow changed; the server still validates month, active jar
   and owner.
 
-Verification: `cd app && npm run test:jar-assistant-handoff` (12/12) is a
+Verification: `cd app && npm run test:jar-assistant-handoff` (13/13) is a
 real-root Chromium acceptance that first went RED on the missing jar action. It
 covers 375 px and 1440 px visible action → exact route → editable prompt +
 indicator → exactly one async POST carrying `jar_context`; hidden parts are not

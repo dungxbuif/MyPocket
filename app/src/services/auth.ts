@@ -35,7 +35,16 @@ export type AuthSession = {
   expiresAt: string;
   refreshToken: string;
   refreshExpiresAt: string;
+  /**
+   * Client-only fence for one login instance. It is created when a login is
+   * accepted, survives access-token rotation, and is never sent to the server.
+   * A new login (even for the same owner) and logout both end the instance.
+   */
+  sessionInstanceID: string;
 };
+
+/** A login write cannot choose its own instance id; `writeSession` assigns one. */
+export type AuthSessionWrite = Omit<AuthSession, "sessionInstanceID">;
 
 /**
  * How long a user-initiated logout waits for device-scoped server revocation
@@ -118,6 +127,22 @@ function readRawSession(): string | null {
   }
 }
 
+function newSessionInstanceID(): string {
+  const cryptoApi = globalThis.crypto;
+  if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
+    return cryptoApi.randomUUID();
+  }
+  return `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+}
+
+function persistRawSession(session: AuthSession): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.AUTH_SESSION, JSON.stringify(session));
+  } catch {
+    // Storage unavailable: keep the caller's in-memory login working.
+  }
+}
+
 function removeRawSession(): void {
   try {
     localStorage.removeItem(STORAGE_KEYS.AUTH_SESSION);
@@ -149,16 +174,25 @@ export function readSession(): AuthSession | null {
     purgeAllOwnerScopes();
     return null;
   }
-  return {
+  const existingInstanceID = typeof parsed.sessionInstanceID === "string" ? parsed.sessionInstanceID.trim() : "";
+  const sessionInstanceID = existingInstanceID || newSessionInstanceID();
+  const session: AuthSession = {
     token: parsed.token,
     user: parsed.user as UserProfile,
     expiresAt: typeof parsed.expiresAt === "string" ? parsed.expiresAt : "",
     refreshToken: typeof parsed.refreshToken === "string" ? parsed.refreshToken : "",
     refreshExpiresAt: typeof parsed.refreshExpiresAt === "string" ? parsed.refreshExpiresAt : "",
+    sessionInstanceID,
   };
+  if (!existingInstanceID) {
+    // Older stored sessions predate the fence. Upgrade in place so every later
+    // read (and an access-token refresh copying the stored session) keeps it.
+    persistRawSession(session);
+  }
+  return session;
 }
 
-export function writeSession(session: AuthSession): void {
+export function writeSession(session: AuthSessionWrite): void {
   sessionWriteGeneration += 1;
   const previousSession = readSession();
   const previousOwnerID = previousSession?.user.id ?? "";
@@ -178,11 +212,17 @@ export function writeSession(session: AuthSession): void {
     // attributed safely, so start the new login clean.
     purgeAllOwnerScopes();
   }
-  try {
-    localStorage.setItem(STORAGE_KEYS.AUTH_SESSION, JSON.stringify(session));
-  } catch {
-    // Storage unavailable: keep the caller's in-memory login working.
-  }
+  // Every accepted login starts a new client-only instance, including a
+  // same-owner re-login. An access-token refresh does not call this function
+  // and copies the stored session instead, preserving the instance.
+  persistRawSession({
+    token: session.token,
+    user: session.user,
+    expiresAt: session.expiresAt,
+    refreshToken: session.refreshToken,
+    refreshExpiresAt: session.refreshExpiresAt,
+    sessionInstanceID: newSessionInstanceID(),
+  });
 }
 
 export function clearSession(): void {
@@ -232,7 +272,8 @@ export async function logoutSession(timeoutMs: number = SESSION_REVOCATION_TIMEO
   await waitWithinBound(pending, controller, Math.max(0, Math.trunc(timeoutMs)));
   // The DELETE may refresh an expired access token while keeping this owner.
   // That refreshed session still belongs to the logout being completed.
-  if (sessionWriteGeneration !== departingGeneration || readSession()?.user.id !== departing.user.id) return false;
+  const current = readSession();
+  if (sessionWriteGeneration !== departingGeneration || current?.sessionInstanceID !== departing.sessionInstanceID) return false;
   removeRawSession();
   purgeAllOwnerScopes();
   return true;

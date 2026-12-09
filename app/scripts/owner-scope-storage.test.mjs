@@ -125,9 +125,12 @@ try {
   // 7. Same-owner re-login keeps the conversation pointer (safe bootstrap).
   storage.clear();
   auth.writeSession(sessionOutput(OWNER_A));
+  const firstLoginInstance = auth.readSession()?.sessionInstanceID;
+  assert.ok(firstLoginInstance, "login receives a client-only instance id");
   writeOwnerScopedString(KIND, "conversation-a", OWNER_A, { origin: ORIGIN_A });
   auth.writeSession(sessionOutput(OWNER_A, "rotated-token"));
   assert.equal(auth.readSession()?.token, "rotated-token");
+  assert.notEqual(auth.readSession()?.sessionInstanceID, firstLoginInstance, "a same-owner re-login is a new instance");
   assert.equal(readOwnerScopedString(KIND, OWNER_A, { origin: ORIGIN_A }), "conversation-a");
   console.log("owner-scope: same-owner re-login preserves pointer");
 
@@ -136,6 +139,15 @@ try {
   assert.equal(auth.readSession(), null);
   assert.deepEqual(listOwnerScopedKeys(), []);
   console.log("owner-scope: logout purges session + scoped data");
+
+  // Older stored sessions gain one stable instance id in place; a later token
+  // refresh copies that id rather than inventing another login.
+  storage.setItem("mypocket.auth.session.v1", JSON.stringify(sessionOutput(OWNER_A)));
+  const legacyInstance = auth.readSession()?.sessionInstanceID;
+  assert.ok(legacyInstance, "legacy session receives an instance id");
+  assert.equal(auth.readSession()?.sessionInstanceID, legacyInstance, "the upgraded id is stable across reads");
+  assert.equal(JSON.parse(storage.getItem("mypocket.auth.session.v1")).sessionInstanceID, legacyInstance);
+  console.log("owner-scope: legacy auth session receives one stable instance id");
 
   // 9. Malformed session cannot leave another owner's pointer readable.
   storage.clear();

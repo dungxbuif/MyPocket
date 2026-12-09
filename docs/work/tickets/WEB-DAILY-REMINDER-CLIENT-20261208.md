@@ -45,10 +45,11 @@ Checks that pass:
   browser capability, VAPID decoding, subscription serialization, copy and
   shared-base source guard.
 - `cd app && node --test --test-concurrency=1 scripts/daily-reminder-ui.test.mjs`:
-  9/9 real headless Chromium cases — enable/register-before-enable/save/disable/
+  10/10 real headless Chromium cases — enable/register-before-enable/save/disable/
   revoke-all at 375/1440 px; denied and unsupported/iOS tab; registration
-  failure; held-DELETE logout, offline timeout, replacement session, token
-  refresh; A→B handoff; real `/sw.js` `deliverPushMessage` generic copy.
+  failure; held-DELETE logout, offline timeout, replacement session (including
+  same-owner another-tab login), token refresh; A→B handoff; real `/sw.js`
+  `deliverPushMessage` generic copy.
 - `cd app && npm run check:design`, `npm run test:design`, `npm run typecheck`
   and `npm run build` pass; `node --test scripts/settings-export.test.mjs`
   passes 17/17 after its reminder assertion was updated.

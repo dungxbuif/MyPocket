@@ -293,8 +293,8 @@ insert.
 
 The web `/jars` action **Phân loại bằng Trợ lý** opens `/assistant` with only
 `month` and `jar_id` in search. `services/assistantHandoff.ts` keeps an
-owner/session binding in `sessionStorage` (owner plus access/refresh token
-lineage); `router.tsx` validates the search shape and a direct Assistant visit or
+owner/session binding in `sessionStorage` (owner plus client-only login
+instance ID, stable through token refresh); `router.tsx` validates the search shape and a direct Assistant visit or
 forged URL without that binding has no handoff.
 
 When bound, the panel paints a dismissible **Ngữ cảnh Hũ** status card using
@@ -309,21 +309,40 @@ With privacy masking on, the indicator uses generic copy (`Nội dung chi tiết
 được ẩn.`) and never reveals a jar name, amount or note.
 
 On send, `submitAdvisorMessageAsync` carries `jar_context: {month, jar_id}`
-exactly once under the captured owner/token lineage; a normal message omits it.
+exactly once under the captured owner/login instance; a normal message omits it.
 After success the panel replaces the URL with `/assistant` so reload does not
 resend, and hidden `jar_context` / `report_context` message parts are filtered
 before rendering. A pre-submit reload restores the bound handoff (indicator +
 prompt) but never sends. The existing real-API sync `jar_context` fallback path
 remains the server-side confirmation.
 
-Proof: `cd app && npm run test:jar-assistant-handoff` (12/12, real root router,
+Proof: `cd app && npm run test:jar-assistant-handoff` (13/13, real root router,
 only `window.fetch` stubbed) first went RED on the missing jar action. It covers
 375 px and 1440 px, one async POST with the exact context, hidden-part
 exclusion, success/reload with no duplicate POST, normal-message omission,
 privacy copy, malformed/unbound direct URLs, inactive-jar clearing, pre-submit
-reload restore, and owner-switch/same-owner re-login fences before and during
+reload restore, same-login token rotation across reload, and owner-switch/same-owner re-login fences before and during
 submit. `npm run test:assistant-jar-real-api` (1/1, real `jar_context` fallback
 card) and `npm run test:jars-real-api` (1/1) still pass, along with
 `test:ai-advisor-jar-assignment` (9/9), `test:ai-advisor`, `check:design`,
 `test:design`, `typecheck`, `build` and `git diff --check`. Authenticated
 deployed-host UAT remains open.
+
+## Web Advisor SSE after access-token expiry — 2026-12-09
+
+An accepted async run uses replay-only `GET /runs/{id}/events?after_seq=N`.
+When an expired token returns 401 before the SSE body is read, the web client
+refreshes the bound session once, retries that cursor, and continues with the
+same client-only login instance. The panel then reads persisted final messages.
+Logout, owner switch and same-owner re-login stop the old run before delivering
+events; an ordinary token rotation does not clear the run or Hũ context.
+The error state remains truthful if refresh or the network fails, and the user
+can reload persisted history before submitting again. The backend and public
+SSE envelope do not change.
+
+Local proof: `node scripts/ai-advisor-sse-refresh.test.mjs` passes 7/7 after a
+7/7 RED baseline; Chromium
+`node --test --test-concurrency=1 scripts/ai-advisor-sse-refresh-ui.test.mjs`
+passes 2/2 child cases at 375 px. Auth refresh 6/6, Hũ handoff 13/13,
+jar assignment 9/9, design/typecheck/build pass. Configured-provider and
+deployed-host UAT remain open. [Detail design](../../../work/tickets/WEB-ADVISOR-SSE-REFRESH-20261209-DETAIL_DESIGN.md).
