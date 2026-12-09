@@ -112,7 +112,9 @@ func (r *TransactionPostgresRepository) Create(transaction *entity.Transaction) 
 			return err
 		}
 		transaction.IncludedInReports = includedInReports
-		return nil
+		// A reminder instant saved with the new row starts its delivery job in
+		// the same transaction; a missing or past instant stores without a job.
+		return syncTransactionReminderJob(tx, transaction.OwnerID, transaction.ID, transaction.RemindAt, transaction.Version, time.Now().UTC())
 	})
 }
 
@@ -814,7 +816,16 @@ func (r *TransactionPostgresRepository) UpdateWithVersion(ownerID, id string, ex
 		if result.RowsAffected == 0 {
 			return transactionrepo.ErrTransactionVersionConflict
 		}
-		return tx.Where("id = ? AND owner_id = ?", id, ownerID).First(&updated).Error
+		if err := tx.Where("id = ? AND owner_id = ?", id, ownerID).First(&updated).Error; err != nil {
+			return err
+		}
+		// Only an explicit remind_at write resynchronizes the queue. An edit
+		// that omits the field preserves the current job untouched, and a
+		// replay never reaches this code through the mutation receipt.
+		if _, ok := updates["remind_at"]; ok {
+			return syncTransactionReminderJob(tx, ownerID, id, updated.RemindAt, updated.Version, time.Now().UTC())
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err

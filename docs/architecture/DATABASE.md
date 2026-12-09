@@ -53,6 +53,7 @@ referenced user data; restore from a database backup is the recovery path.
 | `000055` | Adds owner-scoped borrowing/lending obligations and principal-repayment links. | Additive tables and indexes only; existing transactions are not rewritten. Composite owner foreign keys and one-debt-per-transaction uniqueness reject cross-owner or duplicate links. |
 | `000056` | Adds optional owner-wallet scope to Travel Mode events and supports multiple active events. | Additive nullable scope; existing events remain all-wallet and deleting a wallet clears only the scope. |
 | `000057` | Adds owner-scoped links from newly-created portfolio trades to generated wallet principal/fee transactions. | Additive link table and composite owner FKs; old portfolio trades remain portfolio-only and ordinary linked-row mutations are guarded. |
+| `000064` | Adds the per-transaction Web Push reminder queue with one active job per ordinary transaction and one target per active browser subscription. | Additive tables and indexes only; no historical `remind_at` is backfilled and no financial row is rewritten. The queue stores only instant/revision/delivery state. |
 
 The dedicated native fixture database on local55434 is verified version `32`, `dirty=false`;
 the stage-v1 baseline and later additive migrations own the complete schema.

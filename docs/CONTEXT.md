@@ -24,14 +24,25 @@ updated: 2026-12-10
 
 ## Ordinary transaction detail fields — local web, 2026-12-10
 
-The next independent parity design is
-[per-transaction Web Push](work/tickets/WEB-TRANSACTION-REMINDER-20261210-DETAIL_DESIGN.md)
-with proposed [ADR-033](decisions/ADR-033-transaction-reminder-web-push.md).
-It reuses registered owner browsers and the VAPID sender but requires a
-separate transaction/revision queue, worker, capability gate and fixed generic
-service-worker notification. Design only; no reminder delivery code or public
-behavior changed. The blocked PWA bootstrap work owns the same service-worker
-file, so those edits must wait for its design review.
+The per-transaction Web Push design is now executing by slice.
+[ADR-033](decisions/ADR-033-transaction-reminder-web-push.md) stays proposed
+until its whole boundary is verified. The **backend persistence slice** is
+implemented locally: migration `000064_transaction_reminders` adds the
+owner/transaction queue tables (`transaction_reminder_jobs` with one active
+job per transaction via a partial unique index, `transaction_reminder_targets`
+per active browser subscription), the transaction repository synchronizes the
+job inside the create/versioned-update transaction, deletion cancels via the
+transaction FK, replays never reach the writer and unchanged reminder edits
+preserve the job. RED→GREEN migration/repository tests and the full backend
+suite (17/17) pass on a disposable PostgreSQL fixture; no worker delivery,
+capability API, web UI or service-worker change landed, and no historical
+`remind_at` is backfilled. Review added a missing-queue fail-closed test;
+the focused repository suite is 8/8 and the full Go suite passes on schema 64.
+Migration 64 must precede this backend or a transaction write fails.
+The worker claim/revalidate/lease/retry slice,
+capability/client slice and the blocked PWA service-worker work remain next.
+The blocked PWA bootstrap work still owns `app/public/sw.js`, so those edits
+must wait for its design review.
 
 Disposable real API UI acceptance is blocked under Rule 10 after five
 test/fix cycles. The test drove create and one edit through real Chromium,

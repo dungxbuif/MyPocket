@@ -16,16 +16,36 @@ shared_fields:
 updated: 2026-12-10
 ---
 
+## Per-transaction reminder backend persistence — local, 2026-12-10
+
+Migration `000064_transaction_reminders` and the transaction repository sync
+are implemented (backend persistence slice of the
+[reminder design](tickets/WEB-TRANSACTION-REMINDER-20261210-DETAIL_DESIGN.md),
+[ADR-033](../decisions/ADR-033-transaction-reminder-web-push.md)). No worker
+delivery, capability API, web UI or service-worker change is claimed. The
+queue is one active job per ordinary transaction, synchronized inside the
+same database transaction as the financial write; deletion cancels through
+the transaction FK. No historical future `remind_at` is backfilled.
+
+| Gate | Result |
+| --- | --- |
+| `cd backend && TEST_DATABASE_URL=<disposable migrated fixture> go test ./migrations -run 'TestMigrationHistory\|TestTransactionReminder' -count=1` | RED first (000064 missing from order/history and both contract files), then PASS: migration history guard updated to head 000064, owner-scope/bounded-state/no-display-content content contract, and a real PostgreSQL up/down run proving the one-active-job partial unique index, state/attempt checks, target uniqueness and scoped rollback. |
+| `cd backend && TEST_DATABASE_URL=<disposable migrated fixture> go test ./internal/infrastructure/repository -run 'TestTransactionReminder' -count=1` | RED 7/7 first (no queue behavior). After implementation, a review regression gave RED on a missing queue table in the clear path; removing error tolerance made the suite PASS 8/8. Covers future create, idempotent replay, omitted write, reschedule/clear/past instant, delete, owner isolation and missing-schema fail-closed. |
+| `cd backend && TEST_DATABASE_URL=<disposable migrated fixture> go test -p 1 ./... -count=1` | PASS all packages (exit 0) on the disposable PostgreSQL 16 fixture migrated to version 64 after the missing-schema correction, including repository, migrations, worker, controller and usecase packages. |
+| `cd backend && go vet ./...` and `gofmt` on touched files | PASS. |
+| Remaining | Worker claim/revalidate/lease-fence/retry/revocation slice (design item 2, claim/target materialization), capability API, web editor control, service-worker payload parser, real-device browser OS delivery and deployed-host UAT. |
+
 ## Web ordinary transaction details — local, 2026-12-10
 
-Per-transaction browser reminder: **DESIGN ONLY**. Native scheduler, Go
+Per-transaction browser reminder audit: **DESIGN ONLY at audit time**. Native scheduler, Go
 `remind_at` storage, existing daily Web Push boundary and service-worker
 handler were inspected with OpenCode DeepSeek V4.1 Flash. The
 [delivery design](tickets/WEB-TRANSACTION-REMINDER-20261210-DETAIL_DESIGN.md)
 and proposed [ADR-033](../decisions/ADR-033-transaction-reminder-web-push.md)
 specify separate transaction/revision jobs, owner-bound targets, cancellation,
-capability gating and OS delivery tests. No implementation, test PASS or UAT
-is claimed from this audit.
+capability gating and OS delivery tests. The separate backend persistence
+slice above is now local; no worker delivery, UI, test push or UAT is claimed
+from the audit.
 
 Disposable real API UI acceptance: **FAIL/BLOCKED**, `cd app && npm run
 test:transaction-details-real-api`, five test/fix cycles under Rule 10. The

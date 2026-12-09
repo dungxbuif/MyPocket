@@ -55,3 +55,8 @@ reschedule, delete and provider-accepted cancellation race need explicit
 tests. Production parity remains unproven until a supported browser receives
 an OS notification with the tab closed. This ADR is proposed; acceptance
 follows implementation and verification of its boundary.
+
+The local persistence slice requires migration `000064` before its backend
+image. A missing queue table fails a financial write rather than storing a
+reminder that cannot be queued. The protected app/ops release pipeline must
+apply the declared migration before deploying the new API digest.

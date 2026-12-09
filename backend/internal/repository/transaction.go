@@ -27,6 +27,7 @@ var (
 	ErrTransactionVersionConflict    = errors.New("transaction version conflict")
 	ErrTransactionObligationConflict = errors.New("transaction change would invalidate obligation repayment")
 	ErrTransactionPortfolioConflict  = errors.New("transaction is linked to a portfolio trade")
+	ErrTransactionReminderInvalid    = errors.New("transaction reminder write is invalid")
 )
 
 type TransferUpdate struct {

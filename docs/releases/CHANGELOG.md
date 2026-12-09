@@ -10,6 +10,30 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: per-transaction reminder queue persistence — 2026-12-10
+
+- Migration `000064_transaction_reminders` adds the durable per-transaction
+  Web Push reminder queue: `transaction_reminder_jobs` holds at most one
+  open job per ordinary transaction (owner/transaction-scope, reminder
+  revision, absolute instant, lease/attempt/state columns) and
+  `transaction_reminder_targets` holds one row per job and active browser
+  subscription. The queue stores no note, category, wallet or other display
+  content. Existing `remind_at` values are not backfilled, so no
+  native-only reminder reaches a browser without a new write.
+- The Go transaction repository now synchronizes the job inside the same
+  database transaction as create and versioned update: a future instant
+  schedules exactly one job, an edit omitting `remind_at` preserves the
+  current job, a replayed mutative receipt never reaches the writer, a
+  reschedule/clear/past instant cancels the active job and its retryable
+  targets, and deleting the transaction removes its jobs with it. Migration
+  `000064` must precede this backend; a missing queue table fails the write.
+- Focused RED→GREEN PostgreSQL migration/repository tests, including a
+  missing-queue fail-closed regression, and the full backend suite pass on a
+  disposable fixture; no worker
+  delivery, capability API, web UI or service-worker change is included.
+  This is not a production release. See
+  [ADR-033](../decisions/ADR-033-transaction-reminder-web-push.md).
+
 ## Unreleased: ordinary transaction people and place on web — 2026-12-10
 
 - The web ordinary transaction form now lets the owner enter **Với** and

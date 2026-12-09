@@ -23,8 +23,12 @@ updated: 2026-12-10
 The [per-transaction browser reminder design](tickets/WEB-TRANSACTION-REMINDER-20261210-DETAIL_DESIGN.md)
 and proposed [ADR-033](../decisions/ADR-033-transaction-reminder-web-push.md)
 map the native local alert to a separate Web Push queue keyed by transaction
-and revision. Backend persistence/sender, client capability/editor, and worker
-payload/device acceptance remain implementation slices. This work is
+and revision. The **backend persistence slice** is implemented locally:
+migration `000064` plus atomic transaction-repository job sync with
+RED→GREEN and full backend suite proof on a disposable fixture
+([validation matrix](VALIDATION_MATRIX.md)). The worker claim/delivery slice,
+capability/client slice, service-worker payload and device acceptance remain
+implementation slices. This work is
 independent of the blocked real-API detail repeat-edit gate, except the final
 browser editor acceptance must resolve that gate first.
 

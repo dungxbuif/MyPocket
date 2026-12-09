@@ -99,6 +99,38 @@ worker's heartbeat is fresh, so a configured secret alone cannot advertise
 delivery. Claims, targets and preferences are separate so the due calculation
 stays pure and testable.
 
+## Per-transaction reminder queue — migration 000064
+
+See [ADR-033](../decisions/ADR-033-transaction-reminder-web-push.md).
+`transaction_reminder_jobs` is the durable due queue for one ordinary
+transaction reminder. It is owner-scoped (`owner_id` FK `user` `ON DELETE
+CASCADE`) and bound to its financial row (`transaction_id` FK `transactions`
+`ON DELETE CASCADE`), so a delete removes the job in the same statement.
+`reminder_revision` records the transaction version the reminder was
+scheduled from, `remind_at` stores the absolute instant, and the state
+columns mirror the daily queue contract: `state` (`pending`, `processing`,
+`retry`, `sent`, `failed`, `expired`, `cancelled`), `attempts`,
+`available_at`, `lease_until`, `sent_at` and a bounded `last_error`. The
+partial unique index
+`transaction_reminder_jobs_transaction_active_unique` allows at most one
+open job per transaction: reschedule/clear cancels the previous job inside
+the financial write transaction before a new job may exist. The rows store no
+ledger field, note or display text; only the instant and delivery state
+exist. The transaction repository synchronizes this queue inside create and
+versioned update; an edit omitting `remind_at` preserves the current job, a
+replayed mutative receipt never reaches the writer, and a same-instant
+re-apply cannot reset attempts or reopen a terminal delivery. Rows with a
+past or null `remind_at` get no job. No pre-migration `remind_at` is
+backfilled.
+
+`transaction_reminder_targets` has primary key `(job_id, subscription_id)`
+with both FKs `ON DELETE CASCADE` to jobs and
+`web_push_subscriptions`. Per-browser `state` (`pending`, `retry`, `sent`,
+`revoked`, `failed`, `cancelled`), `attempts`, `available_at`, `sent_at` and
+bounded `last_error` target exactly one browser per job, so a retry never
+re-alerts a destination that already accepted the push. The worker-facing
+claim/revalidate/lease-fence contracts are a separate slice.
+
 ## Field Ownership
 
 - Human owns data ownership and migration approval.

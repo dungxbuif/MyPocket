@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: WEB-TRANSACTION-REMINDER-20261210
-status: ready
+status: in_progress
 owner: shared
 updated: 2026-12-10
 source: WEB-MOBILE-PARITY-20261208
@@ -113,6 +113,15 @@ availability before offering a writable control.
 
 ## Verification and delivery gates
 
+Review correction before accepting persistence: a missing queue table must
+fail the financial write and roll back. PostgreSQL aborts the open transaction
+after a missing-relation error; swallowing the returned error cannot provide a
+successful compatibility mode. The migration-before-app release contract
+already requires schema `000064` before this code runs. Add a real PostgreSQL
+regression that observes an error from queue synchronization under a search
+path without the table, then remove the missing-table tolerance. This is a
+backend rollout invariant; it does not change the public transaction API.
+
 - RED/GREEN Go tests: migration up/down, write/job atomicity and replay, owner
   isolation, reschedule/clear/delete cancellation, prior instant, concurrent
   `SKIP LOCKED` claims, expired lease and stale finish, target revocation,
@@ -148,3 +157,42 @@ their own Rule 10 budgets. Reconcile requirements, architecture, operations,
 OpenAPI, screen spec, public guide and agent-readable reference, parity matrix,
 validation matrix, context, backlog and changelog as each slice lands. No
 public documentation changes are needed for this design-only step.
+
+## Slice record — backend persistence (local, 2026-12-10)
+
+Backend persistence slice only. TDD against one disposable PostgreSQL 16
+fixture (`postgres:16-alpine`, unique port, fresh schema migrated `000001..000064`):
+
+- RED: `TEST_DATABASE_URL=... go test ./migrations -run 'TestMigrationHistory|TestTransactionReminder'`
+  failed with `current release migration 000064 is missing` and missing-file
+  errors; `... go test ./internal/infrastructure/repository -run 'TestTransactionReminder'`
+  failed 7/7 (queue behavior absent; `relation "transaction_reminder_jobs" does not exist`).
+- GREEN: `go run ./cmd/migrate up` reached `version: 64 dirty: false`; the two
+  suites above PASS (migration history/content/up-down on real PostgreSQL,
+  repository behavior 7/7). Review then added a missing-queue fail-closed
+  regression. Its first future-instant version passed for the wrong reason
+  (a second statement surfaced the aborted transaction); the clear path gave
+  the expected RED because the helper swallowed the first missing-relation
+  error. After removing that tolerance, the focused repository suite PASS
+  8/8 and migration suite PASS.
+- Adjacent: `TEST_DATABASE_URL=... go test -p 1 ./... -count=1` PASS all
+  packages (exit 0) after the review correction; `go vet ./...` clean;
+  `gofmt` applied to the touched files.
+- Fix/test cycles used: 5 (the initial three involved two test-harness defects — an inverted
+  expected-failure branch and GORM's sticky session error shadowing later
+  statements — plus one fixture capacity raise `max_connections=600`; the
+  final two established the missing-queue RED and verified the fail-closed
+  correction). Stop further fixes to this slice under Rule 10; the worker is
+  a separate implementation slice.
+- Scope kept: migration `000064` up/down, entity/queue types, repository sync
+  inside `Create`/`UpdateWithVersion`, FK-cascade delete cancellation, focused
+  RED/GREEN tests, `migrations_test.go` guard updates and
+  [DATABASE](../../architecture/DATABASE.md)/[ERD](../../architecture/ERD.md)/
+  [migration README](../../../backend/migrations/README.md) reconciliation.
+  Claim/target materialization for the worker (claim, revalidate, lease-fenced
+  finish, retry/revocation) is untouched and stays in the worker slice; so are
+  the capability API, web editor and service-worker parser.
+- Rollout invariant: schema `000064` must precede this backend; a missing queue
+  table fails the financial write instead of silently storing an undeliverable
+  reminder. A provider-accepted push before cancellation cannot be retracted
+  (ADR-033 limit, worker slice documents it).

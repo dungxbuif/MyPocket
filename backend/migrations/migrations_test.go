@@ -3,11 +3,16 @@ package migrations_test
 import (
 	"embed"
 	"fmt"
+	"os"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
 )
 
 // Keep this test next to the SQL so a release cannot silently omit a newly
@@ -54,16 +59,16 @@ func TestMigrationHistoryIsOrderedAndHasCurrentRolloutFiles(t *testing.T) {
 		}
 	}
 
-	for _, version := range []int{35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63} {
+	for _, version := range []int{35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64} {
 		if _, ok := versions[version]; !ok {
 			t.Fatalf("current release migration %06d is missing", version)
 		}
 	}
-	if got := ordered[len(ordered)-1]; got != 63 {
-		t.Fatalf("latest migration=%06d, want 000063", got)
+	if got := ordered[len(ordered)-1]; got != 64 {
+		t.Fatalf("latest migration=%06d, want 000064", got)
 	}
 
-	for _, version := range []int{36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63} {
+	for _, version := range []int{36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64} {
 		name := fmt.Sprintf("%06d_", version)
 		foundDown := false
 		for _, entry := range entries {
@@ -281,6 +286,170 @@ func TestWebPushDeliveryQueueMigrationIsOwnerScopedAndLeasable(t *testing.T) {
 		if !strings.Contains(downSQL, "DROP TABLE IF EXISTS "+table) {
 			t.Errorf("000063 down migration does not drop %s", table)
 		}
+	}
+}
+
+func TestTransactionReminderMigrationIsOwnerScopedAndRevisionKeyed(t *testing.T) {
+	up, err := migrationFiles.ReadFile("000064_transaction_reminders.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	down, err := migrationFiles.ReadFile("000064_transaction_reminders.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql, downSQL := strings.ToUpper(string(up)), strings.ToUpper(string(down))
+	for _, required := range []string{
+		`OWNER_ID TEXT NOT NULL REFERENCES "USER"(ID) ON DELETE CASCADE`,
+		`TRANSACTION_ID TEXT NOT NULL REFERENCES TRANSACTIONS(ID) ON DELETE CASCADE`,
+		`SUBSCRIPTION_ID TEXT NOT NULL REFERENCES WEB_PUSH_SUBSCRIPTIONS(ID) ON DELETE CASCADE`,
+		"REMINDER_REVISION BIGINT NOT NULL",
+		"CONSTRAINT TRANSACTION_REMINDER_JOBS_REVISION_CHECK CHECK (REMINDER_REVISION >= 1)",
+		"STATE IN ('PENDING', 'PROCESSING', 'RETRY', 'SENT', 'FAILED', 'EXPIRED', 'CANCELLED')",
+		"STATE IN ('PENDING', 'RETRY', 'SENT', 'REVOKED', 'FAILED', 'CANCELLED')",
+		"TRANSACTION_REMINDER_JOBS_TRANSACTION_ACTIVE_UNIQUE",
+		"TRANSACTION_REMINDER_JOBS_READY_IDX",
+		"TRANSACTION_REMINDER_TARGETS_READY_IDX",
+		"LEASE_UNTIL TIMESTAMPTZ",
+		"ATTEMPTS INTEGER NOT NULL DEFAULT 0",
+		"PRIMARY KEY (JOB_ID, SUBSCRIPTION_ID)",
+	} {
+		if !strings.Contains(sql, required) {
+			t.Errorf("000064_transaction_reminders.up.sql missing reminder queue contract %q", required)
+		}
+	}
+	// The queue stores no financial or display content; only the instant,
+	// revision and delivery state exist. The service worker builds copy later.
+	for _, forbidden := range []string{"AMOUNT", "TITLE", "NOTE", "PAYLOAD", "LOCATION", "WITH_PEOPLE"} {
+		if strings.Contains(sql, forbidden) {
+			t.Errorf("000064_transaction_reminders.up.sql must not store reminder display content %q", forbidden)
+		}
+	}
+	for _, table := range []string{"TRANSACTION_REMINDER_TARGETS", "TRANSACTION_REMINDER_JOBS"} {
+		if !strings.Contains(downSQL, "DROP TABLE IF EXISTS "+table) {
+			t.Errorf("000064 down migration does not drop %s", table)
+		}
+	}
+	for _, forbidden := range []string{"DROP TABLE TRANSACTIONS", "DROP TABLE WEB_PUSH_SUBSCRIPTIONS", "ALTER TABLE TRANSACTIONS"} {
+		if strings.Contains(downSQL, forbidden) {
+			t.Errorf("000064 down migration must not touch shared tables: found %q", forbidden)
+		}
+	}
+}
+
+func TestTransactionReminderMigrationUpAndDownRunOnDisposablePostgres(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("requires disposable PostgreSQL TEST_DATABASE_URL")
+	}
+	if os.Getenv("APP_ENV") == "production" {
+		t.Skip("refuses to run transaction-reminder migration tests in production")
+	}
+	database, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := "transaction_reminder_migration_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	err = database.Connection(func(connection *gorm.DB) error {
+		quotedSchema := `"` + schema + `"`
+		if err := connection.Exec("CREATE SCHEMA " + quotedSchema).Error; err != nil {
+			return err
+		}
+		defer connection.Exec("DROP SCHEMA " + quotedSchema + " CASCADE")
+		if err := connection.Exec("SET search_path TO " + quotedSchema).Error; err != nil {
+			return err
+		}
+		up, readErr := migrationFiles.ReadFile("000064_transaction_reminders.up.sql")
+		if readErr != nil {
+			return readErr
+		}
+		down, readErr := migrationFiles.ReadFile("000064_transaction_reminders.down.sql")
+		if readErr != nil {
+			return readErr
+		}
+		for _, statement := range []string{
+			`CREATE TABLE "user" (id text PRIMARY KEY)`,
+			`CREATE TABLE transactions (
+				id text PRIMARY KEY,
+				owner_id text NOT NULL,
+				version bigint NOT NULL DEFAULT 1,
+				remind_at timestamptz
+			)`,
+			`CREATE TABLE web_push_subscriptions (
+				id text PRIMARY KEY,
+				owner_id text NOT NULL,
+				revoked_at timestamptz
+			)`,
+			`INSERT INTO "user" (id) VALUES ('reminder-owner')`,
+			`INSERT INTO transactions (id, owner_id) VALUES ('reminder-tx', 'reminder-owner')`,
+			`INSERT INTO web_push_subscriptions (id, owner_id) VALUES ('reminder-sub', 'reminder-owner')`,
+		} {
+			if err := connection.Exec(statement).Error; err != nil {
+				return err
+			}
+		}
+		if err := connection.Exec(string(up)).Error; err != nil {
+			return err
+		}
+		// The unique active-job-per-transaction partial index is load bearing:
+		// a reschedule inserts the replacement only after cancelling the
+		// previous job, and a double insert must be impossible. Expected
+		// statements run on a fresh session: one error on the shared
+		// connection is sticky and would shadow later results.
+		execExpectingError := func(query string, args ...any) error {
+			return connection.Session(&gorm.Session{NewDB: true}).Exec(query, args...).Error
+		}
+		insert := func(id string) error {
+			return execExpectingError(`
+				INSERT INTO transaction_reminder_jobs
+					(id, owner_id, transaction_id, reminder_revision, remind_at)
+				VALUES (?, 'reminder-owner', 'reminder-tx', 1, '2035-06-01T01:00:00Z')`, id)
+		}
+		if err := insert("job-1"); err != nil {
+			return err
+		}
+		if err := insert("job-2"); err == nil {
+			return &migrationAssertionError{message: "second active job for one transaction must be rejected"}
+		}
+		if err := execExpectingError(
+			`UPDATE transaction_reminder_jobs SET state = 'mailed' WHERE id = 'job-1'`); err == nil {
+			return &migrationAssertionError{message: "invalid job state must be rejected"}
+		}
+		// Targets bind one row per job and subscription and keep their own
+		// bounded state.
+		if err := execExpectingError(
+			`INSERT INTO transaction_reminder_targets (job_id, subscription_id) VALUES ('job-1', 'reminder-sub')`); err != nil {
+			return err
+		}
+		if err := execExpectingError(
+			`INSERT INTO transaction_reminder_targets (job_id, subscription_id) VALUES ('job-1', 'reminder-sub')`); err == nil {
+			return &migrationAssertionError{message: "duplicate target for one job and subscription must be rejected"}
+		}
+		if err := connection.Exec(string(down)).Error; err != nil {
+			return err
+		}
+		for _, table := range []string{"transaction_reminder_jobs", "transaction_reminder_targets"} {
+			var remaining int64
+			if err := connection.Raw("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = ?", table).Scan(&remaining).Error; err != nil {
+				return err
+			}
+			if remaining != 0 {
+				return &migrationAssertionError{message: table + " was not removed by the down migration"}
+			}
+		}
+		for _, table := range []string{"transactions", "web_push_subscriptions"} {
+			var remaining int64
+			if err := connection.Raw("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = ?", table).Scan(&remaining).Error; err != nil {
+				return err
+			}
+			if remaining != 1 {
+				return &migrationAssertionError{message: table + " must survive the down migration"}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
