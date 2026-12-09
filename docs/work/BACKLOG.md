@@ -69,6 +69,7 @@ a real 404 cross-owner PATCH. `test:transaction-jars`, `check:design`,
 deployed-host transaction UAT remains open.
 
 [Plan](../superpowers/plans/2026-12-08-mypocket-web-port.md) ·
+[Reports month ticket](tickets/WEB-REPORTS-MONTH-PICKER-20261208-DETAIL_DESIGN.md) ·
 [mobile matrix](tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md) ·
 [offline audit](tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md).
 Implemented locally: obligations, credit ledger, notifications, bank import
@@ -208,6 +209,13 @@ December totals/categories/jar, the inclusive `01/12/2026 – 31/12/2026`
 account-timezone range, one note PUT/DELETE with API/SQL/reload readback,
 dirty month-change cancel/confirm, fresh-document owner-B isolation and
 375 px/1440 px layout. Authenticated deployed-host Months UAT remains open.
+Reports owner/month/wallet isolation passes 15/15 Chromium checks on macOS,
+including the first transition render, late A report/Insider/wallet responses,
+B wallet scope and error state at 375 px, desktop and 1440 px widths. Month
+navigation now matches native: accessible previous/next controls, account-local
+future limit, `/reports?month=YYYY-MM` reload/deep link/Back, exact
+month/owner/wallet requests, abandoned-month suppression and malformed/future
+resolution. Deployed-host Reports UAT remains open.
 Reports real-API acceptance now passes (`npm run test:reports-real-api`, 1/1)
 against a disposable Go API/PostgreSQL/Redis/Vite/Chromium stack at 375 px and
 1440 px. With the browser clock at the `Asia/Ho_Chi_Minh` month boundary and
@@ -220,9 +228,8 @@ owner-A wallets; selecting the primary wallet scoped both APIs and repainted
 only that wallet's totals/category/Insider rows. A deep-link reload restored
 the aggregate with no stale filter; 1440 px passed without overflow. A fresh
 owner-B document painted only B's real values, B's cross-owner monthly report
-was a real 404, and B's A-wallet Insider returned no rows. No product source
-changed. Reports owner/month/wallet isolation still passes 7/7 Chromium checks
-on macOS and root Linux. Authenticated deployed-host Reports UAT remains open.
+was a real 404, and B's A-wallet Insider returned no rows. Authenticated
+deployed-host Reports UAT remains open.
 Credit owner-switch Chromium checks pass 5/5 at 375 px and desktop. A late
 owner-A delete previously reloaded A's statement with B's token; the wallet
 panel now discards save/delete completions after unmount. Disposable real Go

@@ -1,5 +1,40 @@
 # Reports and Money Insider page contract
 
+## Web month navigation — 2026-12-08
+
+The web Reports page now matches the native `MPReportPeriodPicker` period
+control. `ReportPeriodPicker` (a molecule reusing `BaseButton`, `Text` and the
+shared month helpers) renders `Kỳ báo cáo` / `Tháng MM/YYYY`, with accessible
+`Tháng trước` and `Tháng sau` buttons. It sits above the wallet selector and
+report body and stays visible during loading, error and empty states. `Tháng sau`
+is disabled at the account-local current month.
+
+`FinancePrototypePage` owns `/reports?month=YYYY-MM`: it reads the search param
+through `reportMonthFromSearch` and passes `requestedMonth` + `onMonthChange`
+into `ReportsPanel`. The panel owns resolution and fetching. An absent,
+malformed, or future month resolves to the account-local current month without
+requesting the invalid period; the future limit also holds if the account
+timezone changes. Reload, a deep link and browser Back all restore the URL
+month. Direct mounts without `onMonthChange` (the owner-switch harness) remain
+uncontrolled with an internal fallback month.
+
+Month navigation reuses the existing exact `owner/month/wallet` snapshot gate:
+a new month paints its own loading state immediately, late report/Insider
+responses from the abandoned month cannot repaint the selected month, and the
+error/retry state preserves the selected month. Wallet selection and owner
+switches keep their existing reset and privacy behavior. No endpoint, schema,
+report arithmetic, cache or persistence changed.
+
+Proof: `npm run test:reports-owner-switch` adds Chromium cases and passes 15/15
+on macOS. Before implementation the new cases failed, first at `Reports must
+render previous and next month controls`. They prove distinct monthly
+report/Insider totals, exact request month and owner/wallet scope, URL +
+reload + deep link + Back, malformed/future resolution, abandoned-month
+suppression, owner isolation on a URL month, and 375 px/1440 px layout. The
+existing owner-isolation assertions are unchanged. `npm run check:design`,
+`npm run test:design` and `npm run build` pass. Deployed-host authenticated UAT
+remains open.
+
 ## Web real-API browser acceptance — 2026-12-08
 
 `npm run test:reports-real-api` builds a disposable PostgreSQL/Redis/Go
@@ -29,8 +64,7 @@ never A's money, category/wallet names or IDs. B's monthly report with A's
 wallet returned a real 404, B's Insider with A's wallet returned no A rows, and
 every request carried the active owner's Bearer. The whole run recorded no
 fatal console error, uncaught exception or token/password in URLs, console or
-captured API output. The month-picker candidate in Draft MR !34 is deliberately
-not exercised. Same-instance first-frame ownership remains covered by
+captured API output. Same-instance first-frame ownership remains covered by
 `npm run test:reports-owner-switch`; authenticated deployed-host `/reports` UAT
 remains open.
 

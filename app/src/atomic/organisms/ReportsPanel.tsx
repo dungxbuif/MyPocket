@@ -12,6 +12,8 @@ import { fetchMoneyInsider, type InsiderSummary } from "../../services/insider";
 import { fetchMonthlyReport, type MonthlyReport } from "../../services/monthlyReports";
 import { fetchWallets, type Wallet } from "../../services/wallets";
 import { WalletScopeSelector } from "../molecules/WalletScopeSelector";
+import { ReportPeriodPicker } from "../molecules/ReportPeriodPicker";
+import { reportMonthLabel, resolveReportMonth } from "../../services/reportPeriod";
 
 type ReportScope = { ownerID: string; month: string; walletID: string };
 type ReportSnapshot = { scope: ReportScope; report: MonthlyReport; insider: InsiderSummary | null; wallets: Wallet[] };
@@ -21,9 +23,19 @@ function scopeKeyOf(scope: ReportScope) {
   return `${scope.ownerID}\u0000${scope.month}\u0000${scope.walletID}`;
 }
 
-export function ReportsPanel({ ownerID, masked }: { ownerID: string; masked: boolean }) {
+export function ReportsPanel({ ownerID, masked, requestedMonth, onMonthChange }: {
+  ownerID: string;
+  masked: boolean;
+  requestedMonth?: string;
+  onMonthChange?: (month: string) => void;
+}) {
   const timezone = useAccountTimezone();
-  const month = accountMonthKey(new Date(), timezone);
+  const currentMonth = accountMonthKey(new Date(), timezone);
+  // Direct mounts (the owner-switch harness) stay uncontrolled; the Reports
+  // route passes the URL month and owns navigation. Both resolve invalid or
+  // future values to the account-local current month.
+  const [fallbackMonth, setFallbackMonth] = useState<string | null>(null);
+  const month = resolveReportMonth(onMonthChange ? requestedMonth : fallbackMonth ?? undefined, currentMonth);
   const [snapshot, setSnapshot] = useState<ReportSnapshot | null>(null);
   // The selected wallet belongs to one authenticated owner. Keeping the owner
   // beside it means a prop-only owner switch reads an empty scope immediately,
@@ -40,6 +52,11 @@ export function ReportsPanel({ ownerID, masked }: { ownerID: string; masked: boo
   // commit instead of the previous owner's report, Insider or wallet rows.
   const scoped = snapshot && scopeKeyOf(snapshot.scope) === scopeKey ? snapshot : null;
   const status = loadState.scopeKey === scopeKey ? loadState.state : "loading";
+  const selectMonth = (next: string) => {
+    if (next > currentMonth) return;
+    if (onMonthChange) onMonthChange(next);
+    else setFallbackMonth(next);
+  };
 
   useEffect(() => {
     setWalletScope(current => current.ownerID === ownerID ? current : { ownerID, walletID: "" });
@@ -73,16 +90,18 @@ export function ReportsPanel({ ownerID, masked }: { ownerID: string; masked: boo
     return () => { cancelled = true; };
   }, [ownerID, month, retry, walletID]);
 
-  if (status === "loading") return <StatusMessage>Đang tải báo cáo tháng...</StatusMessage>;
-  if (status === "error" || !scoped || !scoped.report) return <div className="space-y-2"><StatusMessage tone="danger">Không thể tải báo cáo từ dữ liệu thật.</StatusMessage><BaseButton variant="ghost" onClick={() => setRetry(value => value + 1)}>Thử lại</BaseButton></div>;
+  let content;
+  if (status === "loading") content = <StatusMessage>Đang tải báo cáo tháng...</StatusMessage>;
+  else if (status === "error" || !scoped || !scoped.report) content = <div className="space-y-2"><StatusMessage tone="danger">Không thể tải báo cáo từ dữ liệu thật.</StatusMessage><BaseButton variant="ghost" onClick={() => setRetry(value => value + 1)}>Thử lại</BaseButton></div>;
+  else {
   const { report, insider, wallets } = scoped;
   const max = Math.max(report.totals.income, report.totals.expense, 1);
   const bars = [Math.round(report.totals.income / max * 100), Math.round(report.totals.expense / max * 100)];
   const trend = report.series.map(point => ({ day: point.from.slice(0, 10) || point.label, income: point.income, expense: point.expense }));
-  return <>
+  content = <>
     <WalletScopeSelector wallets={wallets} selectedID={walletID || null} onSelect={id => setWalletScope({ ownerID, walletID: id ?? "" })} />
     <SurfaceCard padding="md">
-      <SectionTitle title="Tổng quan báo cáo" action={month} />
+      <SectionTitle title="Tổng quan báo cáo" action={reportMonthLabel(month)} />
       <BaseBarChart values={bars} dangerFrom={1} label="Thu và chi trong tháng" />
       <div className="mt-4 grid grid-cols-3 gap-2 text-center">
         <Metric label="Chi tiêu" amount={report.totals.expense} tone="danger" masked={masked} />
@@ -91,7 +110,7 @@ export function ReportsPanel({ ownerID, masked }: { ownerID: string; masked: boo
       </div>
     </SurfaceCard>
     <SurfaceCard padding="md">
-      <SectionTitle title="Xu hướng chi tiêu" action={month} />
+      <SectionTitle title="Xu hướng chi tiêu" action={reportMonthLabel(month)} />
       <BaseTrendChart points={trend} />
     </SurfaceCard>
     <SurfaceCard padding="md">
@@ -104,6 +123,11 @@ export function ReportsPanel({ ownerID, masked }: { ownerID: string; masked: boo
       <Text size="xs" tone="secondary" className="mt-3">Số liệu được tính lại từ ledger theo múi giờ tài khoản; giao dịch chuyển ví và điều chỉnh số dư luôn bị loại khỏi tổng.</Text>
     </SurfaceCard>
     {insider ? <InsiderCard value={insider} masked={masked} /> : null}
+  </>;
+  }
+  return <>
+    <ReportPeriodPicker month={month} currentMonth={currentMonth} onChange={selectMonth} />
+    {content}
   </>;
 }
 
