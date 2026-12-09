@@ -202,3 +202,36 @@ document showed no A data, and cross-owner history/confirm requests returned
 synthetic credentials. Only `create_transaction` has this real-API/browser
 checkpoint; the six sibling actions, configured FPT provider and authenticated
 deployed-host UAT remain open.
+
+### Six-action real-API continuation — design before implementation, 2026-12-10
+
+Extend the disposable acceptance to the remaining persisted actions without
+inserting proposals in SQL or stubbing browser HTTP. Each scenario must seed
+owner data through the supported API, have the loopback provider call the
+required read tool for a fresh snapshot, then call its `propose_*` tool and
+return final text. Inspect the persisted pending part and verify one browser
+confirm with the original action binding/Bearer. Assert both the observed
+first response and API/read-only SQL state, replay with no second write,
+applied reload, and owner-B 404/isolation. Keep the existing create proof
+green. A shared harness may be extracted if that reduces duplication without
+changing the router or product behavior.
+
+| Action | Required read before proposal | First response | Persisted effect to prove |
+| --- | --- | --- | --- |
+| `update_transaction` | `get_transaction`, plus referenced wallet/category as needed | 200 transaction | Same row at version +1, proposed fields, no extra row |
+| `delete_transaction` | `get_transaction` | 204 empty | Only selected ordinary row removed; replay remains applied |
+| `recategorize_transaction` | `get_transaction`, `get_category` | 200 transaction | Same row at version +1, only category changed |
+| `transfer_wallet` | `get_wallet_balances` for both wallets | 201 pair | Two opposite rows with one transfer ID, equal amount, excluded from reports |
+| `create_category` | No read when no references are proposed | 201 category | One owner category at version 1; no financial row |
+| `update_category` | `get_category`; referenced wallets if used | 200 category | Same category at version +1, exact intended scope/parent/icon |
+
+DeepSeek's read-only cross-layer review found two possible destructive
+omission contracts before this acceptance: `update_transaction` with omitted
+`occurred_at`/`note` appears to set time to now and clear note, while its card
+does not show those changes; `update_category` with omitted `wallet_ids`,
+`parent_id` or `icon_key` appears to clear links/parent and reset icon. The
+next tests must reproduce the actual effects before a product fix. Their
+resolution is an API/proposal semantics decision and cannot be inferred from a
+passing fixture. Propose-time validation of ordinary row kind, transfer
+receipt shape and transient-confirm failure behavior are separate review
+findings; do not claim them resolved by the happy-path acceptance.
