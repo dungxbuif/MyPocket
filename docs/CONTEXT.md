@@ -22,6 +22,18 @@ shared_fields:
 updated: 2026-12-10
 ---
 
+## Ordinary transaction detail fields — local web, 2026-12-10
+
+Web Quick Add/editor now reads `with`, `location_label` and `remind_at` from
+ordinary transactions. A fresh owner/session-bound `transaction_details_v1`
+capability unlocks edits to **Với** and **Địa điểm**; absent/offline capability
+keeps them read-only. Frozen create/update bodies, outbox validation, receipt
+echo checks and pending projection now preserve the fields. `remind_at` is
+read-only on web: browser per-transaction delivery remains an open parity gap.
+Local Chromium/pure tests pass 11/11 and the existing Go detail/capability
+contract passes; real API UI and deployed-host UAT remain open. See the
+[detail design](work/tickets/WEB-TRANSACTION-DETAILS-20261210-DETAIL_DESIGN.md).
+
 ## Travel Mode visible web parity — local, 2026-12-10
 
 The `/account/travel` panel now shows owner-bound wallet-scoped trips in
@@ -29,7 +41,7 @@ active, ended and completed groups, with icon editing, server trip ledger,
 masked totals, completion and reopening. PATCH clear semantics match the Go
 handler; a client UUID survives an ambiguous create retry, including an edited
 draft. Local Chromium 7/7, pure wire contract, Go Travel handler, TypeScript,
-design and build gates pass. Manual existing-transaction link, offline Travel
+design and build gates pass. Offline Travel
 writes, real API UI and authenticated deployed-host UAT remain open. The
 [Travel design](work/tickets/WEB-TRAVEL-VISIBLE-PARITY-20261210-DETAIL_DESIGN.md)
 records the scope and acceptance limits.
@@ -51,8 +63,8 @@ resource; a replay returns `status:applied`. Both are accepted only with the
 appropriate resource/status proof, while `rejected` and foreign-owner resources
 cannot claim success. Local real-Chromium fixture passes 12/12, adjacent jar
 card 9/9, design 7/7 and build. Provider-backed generation and authenticated
-deployed-host UAT remain open. Native transaction detail fields, Travel manual
-link/offline support and other Assistant proposal cards remain parity gaps.
+deployed-host UAT remain open. Web per-transaction reminder delivery, Travel
+offline support and other Assistant proposal cards remain parity gaps.
 
 ## MyPocket web offline ledger parity — local continuation, 2026-12-10
 

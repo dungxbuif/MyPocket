@@ -15,9 +15,14 @@ export type OfflineSyncOperation = (typeof OFFLINE_SYNC_OPERATIONS)[number];
 export const OFFLINE_SYNC_MUTATION_OPERATIONS = ["transaction.update", "transaction.delete"] as const;
 export type OfflineSyncMutationOperation = (typeof OFFLINE_SYNC_MUTATION_OPERATIONS)[number];
 
+/** Server feature flag that unlocks the ordinary transaction detail fields. */
+export const TRANSACTION_DETAILS_FEATURE = "transaction_details_v1";
+
 export type SyncCapabilitySession = {
   ownerId: string;
   token: string;
+  /** Present for browser sessions; a re-login can replace the same token. */
+  sessionInstanceID?: string;
 };
 
 export type SyncCapabilitiesPayload = {
@@ -31,6 +36,11 @@ export type SyncCapabilitiesPayload = {
   clientIds: boolean;
   /** Server implements Mutation-Contract 2 versioned writes. */
   versionedWrites: boolean;
+  /**
+   * Advertised feature flags (e.g. `transaction_details_v1`). An older server
+   * omits the list, which means no feature is supported — never malformed.
+   */
+  features: string[];
 };
 
 export type SyncCapabilityFailureReason =
@@ -163,6 +173,16 @@ export function parseSyncCapabilities(body: unknown): SyncCapabilityParseResult 
   if (data.versioned_writes !== undefined && typeof data.versioned_writes !== "boolean") {
     return { ok: false, reason: "malformed" };
   }
+  // `features` gates optional field slices like transaction details. Following
+  // the `client_ids`/`versioned_writes` precedent: absent means no optional
+  // feature is supported, while a present-but-retyped list is malformed.
+  let features: string[] = [];
+  if (data.features !== undefined) {
+    if (!Array.isArray(data.features) || !data.features.every((feature) => typeof feature === "string")) {
+      return { ok: false, reason: "malformed" };
+    }
+    features = data.features as string[];
+  }
 
   return {
     ok: true,
@@ -176,8 +196,109 @@ export function parseSyncCapabilities(body: unknown): SyncCapabilityParseResult 
         typeof data.transaction_create_context === "string" ? data.transaction_create_context : undefined,
       clientIds: data.client_ids === true,
       versionedWrites: data.versioned_writes === true,
+      features,
     },
   };
+}
+
+/** True only when the server explicitly advertises the transaction details feature. */
+export function transactionDetailsAdvertised(features: readonly string[] | undefined): boolean {
+  return Array.isArray(features) && (features as readonly string[]).includes(TRANSACTION_DETAILS_FEATURE);
+}
+
+export type TransactionDetailsCapabilityOptions = {
+  getSession?: () => SyncCapabilitySession | null;
+  fetchImpl?: typeof fetch;
+};
+
+export type TransactionDetailsCapabilityResult =
+  | { allowed: true; ownerId: string }
+  | {
+      allowed: false;
+      reason:
+        | "auth_unavailable"
+        | "session_changed"
+        | "network_error"
+        | "not_supported"
+        | "http_error"
+        | "malformed"
+        | "disabled"
+        | "unsupported_version"
+        | "unsupported_contract"
+        | "transaction_details_unsupported";
+    };
+
+/**
+ * Fresh authenticated read proving the server advertises
+ * `transaction_details_v1` for the current owner. Answers are never cached and
+ * fail closed: an absent/omitted feature list, an offline probe, a malformed
+ * payload or a session that swapped owners mid-read can never unlock the detail
+ * fields. A late answer under a replaced session is discarded (owner/session
+ * fence on both the fetch and the body read).
+ */
+export async function readTransactionDetailsCapability(
+  options: TransactionDetailsCapabilityOptions = {},
+): Promise<TransactionDetailsCapabilityResult> {
+  const getSession = options.getSession ?? (() => {
+    const current = readSession();
+    return current?.user.id && current.token
+      ? { ownerId: current.user.id, token: current.token, sessionInstanceID: current.sessionInstanceID }
+      : null;
+  });
+  const session = safeSession(getSession);
+  if (!session) {
+    return { allowed: false, reason: "auth_unavailable" };
+  }
+
+  const fetchImpl = options.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
+  let response: Response;
+  try {
+    response = await fetchImpl(`${APP_CONFIG.API_BASE_URL}${SYNC_CAPABILITIES_PATH}`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${session.token}`,
+        "Cache-Control": "no-store",
+        Pragma: "no-cache",
+      },
+      credentials: "include",
+      cache: "no-store",
+      redirect: "follow",
+    });
+  } catch {
+    return { allowed: false, reason: "network_error" };
+  }
+
+  // The owner/token that started this read must still be the current one.
+  const afterFetch = safeSession(getSession);
+  if (!afterFetch || afterFetch.ownerId !== session.ownerId || afterFetch.token !== session.token || afterFetch.sessionInstanceID !== session.sessionInstanceID) {
+    return { allowed: false, reason: "session_changed" };
+  }
+
+  if (response.status === 404) {
+    return { allowed: false, reason: "not_supported" };
+  }
+  if (!response.ok) {
+    return { allowed: false, reason: "http_error" };
+  }
+
+  const body = await readBody(response);
+  const afterBody = safeSession(getSession);
+  if (!afterBody || afterBody.ownerId !== session.ownerId || afterBody.token !== session.token || afterBody.sessionInstanceID !== session.sessionInstanceID) {
+    return { allowed: false, reason: "session_changed" };
+  }
+
+  const parsed = parseJson(body);
+  if (parsed === undefined) {
+    return { allowed: false, reason: "malformed" };
+  }
+  const capabilities = parseSyncCapabilities(parsed);
+  if (!capabilities.ok) {
+    return { allowed: false, reason: capabilities.reason };
+  }
+  if (!transactionDetailsAdvertised(capabilities.capabilities.features)) {
+    return { allowed: false, reason: "transaction_details_unsupported" };
+  }
+  return { allowed: true, ownerId: session.ownerId };
 }
 
 /** Operation-level check. Transfer deliberately ignores the transaction travel context. */

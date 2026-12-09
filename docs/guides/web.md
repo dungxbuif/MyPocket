@@ -22,6 +22,31 @@ và nhóm chỉ lọc các giao dịch đã tải trong ví và kỳ đang chọ
 không xóa dữ liệu. **Xuất dữ liệu:** vào Tài khoản → Cài đặt → Xuất dữ liệu để
 tải CSV; hãy giữ tệp ở nơi riêng tư vì nó chứa giao dịch của tài khoản.
 
+## Người và địa điểm của giao dịch
+
+Trong bản web đang phát triển, khi máy chủ hỗ trợ thông tin chi tiết, mở
+**Thêm chi tiết** trong biểu mẫu thu/chi để ghi **Với** (các tên ngăn bằng dấu
+phẩy hoặc xuống dòng) và **Địa điểm**. Có thể ghi tối đa 10 người, mỗi tên tối
+đa 80 ký tự Unicode; địa điểm tối đa 200 ký tự. Khi sửa, để nguyên giá trị sẽ
+giữ dữ liệu cũ; xóa nội dung rồi lưu sẽ gỡ trường đó. **Sao chép** giao dịch
+giữ người và địa điểm, nhưng không sao chép giờ nhắc. Nếu máy chủ chưa báo hỗ
+trợ hoặc không kiểm tra được khi mất mạng, web chỉ cho xem giá trị hiện có và
+vẫn giữ chúng khi lưu các trường khác.
+
+Giờ **Nhắc nhở** do iPhone đặt được hiển thị để tham khảo. Web chưa cho đặt hay
+gửi nhắc theo từng giao dịch; cài đặt nhắc chi tiêu hằng ngày là chức năng
+khác. Luồng người/địa điểm đã qua kiểm thử trình duyệt cục bộ; nghiệm thu có
+đăng nhập trên host và thử với API thật còn mở.
+
+Tham chiếu cho AI agent: `GET /api/v1/sync/capabilities` phải có
+`features: ["transaction_details_v1", ...]` trước khi web cho sửa chi tiết.
+Giao dịch thường dùng `with: string[]` (tối đa 10 tên, mỗi tên tối đa 80 Unicode
+scalars), `location_label: string|null` (tối đa 200 scalars), và
+`remind_at: RFC3339|null` chỉ đọc trên web. Khi PATCH, bỏ qua key nghĩa là giữ
+giá trị cũ; `with: []` và `location_label: ""` xóa đúng trường. Web không ghi
+`remind_at`, kể cả null. Outbox và mutation receipt kiểm chứng các detail key
+đã ghi trước khi báo giao dịch được xác nhận.
+
 ## Theo dõi chuyến đi bằng Travel Mode
 
 Trong bản web đang phát triển, mở **Tài khoản → Travel Mode** để tạo một chuyến,

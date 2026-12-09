@@ -20,6 +20,14 @@ updated: 2026-12-10
 
 ## Offline transaction continuation — 2026-12-10
 
+The [web transaction detail design](tickets/WEB-TRANSACTION-DETAILS-20261210-DETAIL_DESIGN.md)
+now has a local **Với**/**Địa điểm** implementation through form, offline
+outbox, receipt and pending ledger projection. Chromium/pure contracts pass
+11/11. A native-set `remind_at` is read-only on web; a per-transaction browser
+sender, real API UI and authenticated host UAT remain. The daily reminder
+Web Push sender is a different one-per-owner/day workflow and cannot establish
+this parity.
+
 Current-source parity audit found three user-visible gaps beyond deployed UAT:
 native transaction details (`Với`, `Địa điểm`, per-transaction reminder) are
 absent from the web form/model; Travel web lacked wallet scope, complete/reopen,

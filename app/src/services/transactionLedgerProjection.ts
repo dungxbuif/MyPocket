@@ -96,6 +96,24 @@ function frozenUpdateOverlay(body: Readonly<Record<string, unknown>>): Partial<T
   overlay.jar_id = body.jar_id === undefined ? null : (body.jar_id as string | null);
   // An update body without a note clears the note, exactly like the frozen wire body.
   overlay.note = nonEmptyText(body.note);
+  // S1 detail writes (`transaction_details_v1`): key presence is the write
+  // signal — an omitted key preserves the stored value. The writes are
+  // validated as one atomic group, so a malformed detail body overlays nothing
+  // instead of half. `remind_at` is never a web field and fails the whole
+  // overlay fail-closed.
+  if (Object.prototype.hasOwnProperty.call(body, "remind_at")) return null;
+  const wroteWith = Object.prototype.hasOwnProperty.call(body, "with");
+  const wroteLocation = Object.prototype.hasOwnProperty.call(body, "location_label");
+  if (wroteWith) {
+    const people = body.with;
+    if (!Array.isArray(people) || !people.every((name) => typeof name === "string")) return null;
+    overlay.with = people;
+  }
+  if (wroteLocation) {
+    const location = body.location_label;
+    if (typeof location !== "string") return null;
+    overlay.location_label = location.trim() === "" ? null : location;
+  }
   return overlay;
 }
 
@@ -149,6 +167,20 @@ export function projectTransactionLedger(
         version: intent.state === "applied" && "serverVersion" in intent
           ? safeVersion(intent.serverVersion) ?? 1 : 1,
       };
+      // S1 detail writes carried by the create body, validated as one group: a
+      // malformed shape drops the whole detail project, never half of it. A
+      // web create never carries a reminder.
+      if (Object.prototype.hasOwnProperty.call(body, "remind_at")) continue;
+      const people = body.with;
+      const location = body.location_label;
+      if (people !== undefined) {
+        if (!Array.isArray(people) || !people.every((name) => typeof name === "string")) continue;
+        row.with = people;
+      }
+      if (location !== undefined) {
+        if (typeof location !== "string") continue;
+        row.location_label = location.trim() === "" ? null : location;
+      }
       rows.push(row);
       addDelta(balanceDeltas, walletId, balanceEffect(row));
       if (intent.state !== "applied") pendingIds.add(id);

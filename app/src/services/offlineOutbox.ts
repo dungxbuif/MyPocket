@@ -18,6 +18,11 @@
  * is no Keychain-equivalent at-rest encryption.
  */
 import { resolveStorageOrigin } from "./ownerScopedStorage";
+import {
+  MAX_TRANSACTION_PEOPLE,
+  MAX_TRANSACTION_PERSON_RUNES,
+  MAX_TRANSACTION_LOCATION_RUNES,
+} from "./transactions";
 
 export const OFFLINE_OUTBOX_OPERATIONS = [
   "transaction.create",
@@ -312,6 +317,42 @@ function positiveVersion(value: unknown): number {
 }
 
 /**
+ * Frozen ordinary `transaction.create` / `transaction.update` detail contract
+ * for the `transaction_details_v1` fields: `with` must already be the fully
+ * normalized people list (trimmed, collapsed-whitespace, nonempty,
+ * case-insensitively unique names within the 10/80 limits) and `location_label`
+ * must already be trimmed text within 200 runes. Key presence is the write
+ * signal: an empty array/empty text clears, an omitted key preserves.
+ * `remind_at` is never a web field, so even a null occurrence is rejected —
+ * the web cannot claim a reminder on any wire body.
+ */
+export function validateFrozenTransactionDetailBody(body: Record<string, unknown>): void {
+  if (Object.prototype.hasOwnProperty.call(body, "remind_at")) invalid("remind_at is not a web field");
+  const people = body.with;
+  if (people !== undefined) {
+    if (!Array.isArray(people)) invalid("with must be an array of names");
+    if (people.length > MAX_TRANSACTION_PEOPLE) invalid("with exceeds the people limit");
+    const seen = new Set<string>();
+    for (const name of people) {
+      if (typeof name !== "string" || name === "") invalid("a person name must be a nonempty string");
+      if (name !== name.trim() || name !== name.split(/\s+/).filter((part) => part !== "").join(" ")) {
+        invalid("a person name must already be normalized");
+      }
+      if (Array.from(name).length > MAX_TRANSACTION_PERSON_RUNES) invalid("a person name exceeds the length limit");
+      const folded = name.toLowerCase();
+      if (seen.has(folded)) invalid("person names must be case-insensitively unique");
+      seen.add(folded);
+    }
+  }
+  const location = body.location_label;
+  if (location !== undefined) {
+    if (typeof location !== "string") invalid("location_label must be a string");
+    if (location !== location.trim()) invalid("location_label must already be trimmed");
+    if (Array.from(location).length > MAX_TRANSACTION_LOCATION_RUNES) invalid("location_label exceeds the length limit");
+  }
+}
+
+/**
  * Full ordinary `transaction.create` body contract, shared by enqueue and the
  * unsent-create rewrite so an edited draft can never be weaker than a fresh
  * one. Only the shape is checked here; wrapping key/travel policy is frozen
@@ -329,6 +370,7 @@ function validateOrdinaryCreateBody(body: Record<string, unknown>): void {
   if (!Object.prototype.hasOwnProperty.call(body, "travel_event_id")) invalid("travel_event_id must be explicit");
   if (body.travel_event_id !== null && !identifier(body.travel_event_id)) invalid("travel_event_id");
   if (typeof body.included_in_reports !== "boolean") invalid("included_in_reports");
+  validateFrozenTransactionDetailBody(body);
 }
 
 function prepareIntent(intent: OfflineOutboxIntent, now: number, ownerId: string, origin: string): PreparedIntent {
@@ -374,6 +416,7 @@ function prepareIntent(intent: OfflineOutboxIntent, now: number, ownerId: string
     // versioned travel route instead of being silently ignored.
     if (Object.prototype.hasOwnProperty.call(body, "travel_event_id")) invalid("travel is not editable through this patch");
     if (Object.prototype.hasOwnProperty.call(body, "auto_link_travel")) invalid("auto_link_travel is create-only");
+    validateFrozenTransactionDetailBody(body);
   } else {
     // transaction.delete: the target lives in the row; only the version is body.
     if (!identifier(intent.targetId)) invalid("target id");

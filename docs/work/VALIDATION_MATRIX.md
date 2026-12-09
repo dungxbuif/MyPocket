@@ -16,6 +16,16 @@ shared_fields:
 updated: 2026-12-10
 ---
 
+## Web ordinary transaction details — local, 2026-12-10
+
+| Gate | Result |
+| --- | --- |
+| `cd app && npm run test:transaction-details` | RED on missing contract/UI, then PASS 11/11 (10 pure + one real Chromium Quick Add/IndexedDB suite). Covers normalization 10/80/200, capability gate, create/edit/clear/duplicate, outbox receipt echo, pending projection and owner/session fences. Browser HTTP is a fixture. |
+| `cd backend && go test ./internal/controller/http -run 'TestTransactionDetails|TestSyncCapabilities' -count=1` | PASS on the existing Go detail and capability contract. |
+| Adjacent web tests | PASS: transactions, offline outbox/receipts/projection/runtime/cache, Quick Add form/queue/root, transaction search and Travel manual link. `node --test scripts/quick-add-idempotency.test.mjs` passes 8/8 after its stale direct edit/delete source assertion was removed. `test:settings-export` remains 16/17 due to a localStorage assertion, reproduced without this slice; it is not counted as green. |
+| TypeScript, `check:design`, `test:design`, build, diff check | PASS locally after the same-owner session fence review. |
+| Remaining | Disposable real Go/PostgreSQL/Chromium readback, authenticated deployed-host UAT and actual per-transaction browser reminder delivery. |
+
 ## Web Travel manual link — local, 2026-12-10
 
 | Gate | Result |

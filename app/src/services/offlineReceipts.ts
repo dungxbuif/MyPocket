@@ -55,6 +55,10 @@ type FrozenTransaction = {
   jarId: string | null;
   travelEventId: string | null;
   includedInReports: boolean;
+  /** Effective people the server must have stored ([] when the create wrote none). */
+  expectedWith: string[];
+  /** Effective place the server must have stored (null when the create wrote none). */
+  expectedLocation: string | null;
 };
 
 type FrozenTransfer = {
@@ -132,7 +136,49 @@ type FrozenUpdate = {
   jarId: string | null;
   note: string | null;
   includedInReports: boolean;
+  /** True when the frozen PATCH wrote `with`; the echoed list must then match. */
+  withWritten: boolean;
+  withWrite: string[];
+  /** True when the frozen PATCH wrote `location_label`; the echoed value must then match. */
+  locationWritten: boolean;
+  locationWrite: string | null;
 };
+
+/** Shape-checks a frozen `transaction_details_v1` write; undefined = absent, null = malformed. */
+function frozenDetailWrites(body: Record<string, unknown>): { with?: string[]; location?: string | null } | null {
+  if (Object.prototype.hasOwnProperty.call(body, "remind_at")) return null;
+  const writes: { with?: string[]; location?: string | null } = {};
+  if (Object.prototype.hasOwnProperty.call(body, "with")) {
+    const people = body.with;
+    if (!Array.isArray(people) || !people.every((name) => typeof name === "string")) return null;
+    writes.with = people as string[];
+  }
+  if (Object.prototype.hasOwnProperty.call(body, "location_label")) {
+    const location = body.location_label;
+    if (typeof location !== "string") return null;
+    writes.location = location.trim() === "" ? null : location;
+  }
+  return writes;
+}
+
+/** The `with` list a response row effectively carries (Go omits it when empty). */
+function echoedPeople(row: Record<string, unknown>): string[] | null {
+  const value = row.with;
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || !value.every((name) => typeof name === "string")) return null;
+  return value as string[];
+}
+
+/** The place a response row effectively carries (Go omits it when null). */
+function echoedLocation(row: Record<string, unknown>): string | null | undefined {
+  const value = row.location_label;
+  if (value === undefined || value === null) return null;
+  return typeof value === "string" ? value : undefined;
+}
+
+function samePeople(left: readonly string[], right: readonly unknown[]): boolean {
+  return left.length === right.length && left.every((name, index) => name === right[index]);
+}
 
 type FrozenDelete = {
   kind: "delete";
@@ -207,6 +253,10 @@ function freezeMutation(intent: unknown): FrozenMutation | null {
     ) {
       return null;
     }
+    // Ordinary PATCH detail writes are optional, but a frozen `remind_at` —
+    // even a null one — is never a web field and fails the intent.
+    const detailWrites = frozenDetailWrites(body);
+    if (detailWrites === null) return null;
     return {
       kind: "update",
       ownerId: intent.ownerId,
@@ -221,6 +271,10 @@ function freezeMutation(intent: unknown): FrozenMutation | null {
       jarId,
       note,
       includedInReports: body.included_in_reports,
+      withWritten: Object.prototype.hasOwnProperty.call(detailWrites, "with"),
+      withWrite: detailWrites.with ?? [],
+      locationWritten: Object.prototype.hasOwnProperty.call(detailWrites, "location"),
+      locationWrite: detailWrites.location ?? null,
     };
   }
 
@@ -297,6 +351,21 @@ function validateUpdateData(
   ) {
     return { ok: false, reason: "invalid_resource" };
   }
+  // Only the detail keys this PATCH wrote are constrained: an omitted key
+  // preserved the stored value (including a native-set reminder), so only a
+  // dropped or altered echo of an explicit write keeps the edit retryable.
+  if (intent.withWritten) {
+    const echoedWith = echoedPeople(row);
+    if (echoedWith === null || !samePeople(intent.withWrite, echoedWith)) {
+      return { ok: false, reason: "invalid_resource" };
+    }
+  }
+  if (intent.locationWritten) {
+    const echoedRowLocation = echoedLocation(row);
+    if (echoedRowLocation === undefined || echoedRowLocation !== intent.locationWrite) {
+      return { ok: false, reason: "invalid_resource" };
+    }
+  }
   return { ok: true, resourceIds: [intent.targetId] };
 }
 
@@ -336,6 +405,10 @@ function freezeIntent(intent: unknown): FrozenIntent | null {
     // Replay must never re-apply travel defaults: the frozen body proves the
     // explicit trip/no-trip choice made when the owner saved the draft.
     if (body.auto_link_travel !== false) return null;
+    // A web create never writes a reminder and never carries detail write keys
+    // in any other shape; `remind_at` in the frozen body fails the intent.
+    const detailWrites = frozenDetailWrites(body);
+    if (detailWrites === null) return null;
     const walletId = requiredIdentifier(body.wallet_id);
     const type = body.type === "income" || body.type === "expense" ? body.type : null;
     const amount = positiveInteger(body.amount);
@@ -368,6 +441,9 @@ function freezeIntent(intent: unknown): FrozenIntent | null {
       jarId,
       travelEventId,
       includedInReports: body.included_in_reports,
+      // Absent keys mean the server default: empty people, no place.
+      expectedWith: detailWrites.with ?? [],
+      expectedLocation: detailWrites.location ?? null,
     };
   }
 
@@ -438,6 +514,15 @@ function validateTransactionRows(rows: unknown[], intent: FrozenTransaction): st
   ) {
     return null;
   }
+  // A web create never writes a reminder, so an echoed `remind_at` cannot be
+  // proof of this apply: the row would carry a field the web never froze.
+  if (row.remind_at !== undefined && row.remind_at !== null) return null;
+  // The details the server actually stored must echo the frozen writes; the
+  // Go contract omits `with` when empty and `location_label` when null.
+  const echoedWith = echoedPeople(row);
+  if (echoedWith === null || !samePeople(intent.expectedWith, echoedWith)) return null;
+  const echoedRowLocation = echoedLocation(row);
+  if (echoedRowLocation === undefined || echoedRowLocation !== intent.expectedLocation) return null;
   return [row.id as string];
 }
 

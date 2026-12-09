@@ -10,6 +10,19 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: ordinary transaction people and place on web — 2026-12-10
+
+- The web ordinary transaction form now lets the owner enter **Với** and
+  **Địa điểm** when the server advertises `transaction_details_v1`. Create,
+  edit, clear and duplicate carry these fields through the offline queue; a
+  receipt must echo the written values before the app marks a write applied.
+  Without a current capability proof, stored values remain read-only and are
+  preserved when other fields are saved. A native-created reminder time is
+  visible but cannot be set or delivered by web yet.
+- Local Chromium/pure contracts 11/11 and Go detail/capability contract pass;
+  TypeScript, design and build gates pass. Real API and authenticated host UAT
+  remain open. This is not a production release.
+
 ## Unreleased: link an existing transaction to Travel — 2026-12-10
 
 - Fresh, server-confirmed ordinary income/expense rows now have a separate

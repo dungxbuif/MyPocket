@@ -35,17 +35,23 @@ import {
   buildQuickAddTransactionDeleteBody,
   buildQuickAddTransactionUpdateBody,
   buildQuickAddTransferBody,
+  buildTransactionDetailWrites,
   categoryAppliesToTransaction,
   classifyQuickAddCreateState,
   defaultTravelEventID,
   freshTransactionIdempotencyKey,
   nextTransactionCreateIntent,
+  normalizeTransactionPeople,
+  transactionDetailsDraftFromTransaction,
+  transactionDetailsValidation,
   type QuickAddCreateCategory,
   type Transaction,
+  type TransactionDetailWrites,
   type TransactionInput,
   type TransactionType,
   type TransferInput,
 } from "../../services/transactions";
+import { readTransactionDetailsCapability } from "../../services/syncCapabilities";
 
 type EditorState = TransactionFormState;
 
@@ -111,6 +117,7 @@ const COPY = {
   travelLinkConflict: "Không thể cập nhật liên kết chuyến vì giao dịch đã thay đổi ở nơi khác. Hãy đóng trình sửa, tải lại sổ giao dịch rồi mở lại trước khi thử.",
   travelLinkAuth: "Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại rồi mở lại trình sửa.",
   travelLinkRejected: "Không thể cập nhật liên kết chuyến. Hãy kiểm tra lại rồi thử lại.",
+  detailsUnsupported: "Máy chủ hiện chưa cho phép web sửa mục Với và Địa điểm. Giá trị hiện tại được giữ nguyên khi lưu.",
 } as const;
 
 function localDateTimeValue(value: Date, timezone: string): string {
@@ -145,7 +152,7 @@ function enqueueErrorMessage(error: unknown): string {
 
 function initialState(transaction: Transaction | undefined, timezone: string): EditorState {
   if (!transaction) {
-    return { type: "expense", amount: "", walletID: "", categoryID: "", jarID: "", occurredAt: localDateTimeValue(new Date(), timezone), note: "", includedInReports: true, travelEventID: "" };
+    return { type: "expense", amount: "", walletID: "", categoryID: "", jarID: "", occurredAt: localDateTimeValue(new Date(), timezone), note: "", includedInReports: true, travelEventID: "", people: "", location: "" };
   }
   return {
     type: transaction.type === "income" || transaction.type === "expense" ? transaction.type : "expense",
@@ -157,6 +164,11 @@ function initialState(transaction: Transaction | undefined, timezone: string): E
     note: transaction.note ?? "",
     includedInReports: transaction.included_in_reports,
     travelEventID: transaction.travel_event_id ?? "",
+    // WEB-TRANSACTION-DETAILS-20261210: With/Địa điểm follow the edited row (or
+    // a duplicated source) into the draft, but the native reminder never does —
+    // it is a read-only fact of an existing row only.
+    people: (transaction.with ?? []).join(", "),
+    location: transaction.location_label ?? "",
   };
 }
 
@@ -205,6 +217,12 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
   const [travelKnown, setTravelKnown] = useState(false);
   const [queueCategory, setQueueCategory] = useState<QuickAddCreateCategory | null>(null);
   const [queueOperation, setQueueOperation] = useState<QuickAddOfflineOperation | null>(null);
+  // WEB-TRANSACTION-DETAILS-20261210: the With/Địa điểm fields stay read-only
+  // until a fresh authenticated capabilities read proves
+  // `transaction_details_v1` for the owner that opened this sheet. Any missing,
+  // malformed, stale or fenced answer keeps them read-only ("unproven").
+  const [detailCapability, setDetailCapability] = useState<"unproven" | "editable" | "readonly">("unproven");
+  const detailCapabilitySessionRef = useRef("");
   // Creates, edits and deletes all carry a durable frozen identity below.
   const cacheRef = useRef<QuickAddReadCache | null>(null);
   const runtimeRef = useRef<QuickAddOfflineRuntime | null>(null);
@@ -379,6 +397,30 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
     runtime?.close().catch(() => undefined);
   }, []);
 
+  // One fresh transaction-details capability probe per mount. The read fails
+  // closed by itself (session fence on fetch and body read); this effect also
+  // drops any answer that lands after unmount or an owner switch, so a late
+  // response under a different owner can never unlock the detail fields.
+  useEffect(() => {
+    let cancelled = false;
+    const ownerID = currentOwnerID();
+    const sessionInstanceID = readSession()?.sessionInstanceID ?? "";
+    if (!ownerID) {
+      setDetailCapability("readonly");
+      return;
+    }
+    void readTransactionDetailsCapability().then((result) => {
+      if (cancelled || currentOwnerID() !== ownerID || readSession()?.sessionInstanceID !== sessionInstanceID) return;
+      detailCapabilitySessionRef.current = result.allowed ? sessionInstanceID : "";
+      setDetailCapability(result.allowed ? "editable" : "readonly");
+    }).catch(() => {
+      if (cancelled || currentOwnerID() !== ownerID || readSession()?.sessionInstanceID !== sessionInstanceID) return;
+      detailCapabilitySessionRef.current = "";
+      setDetailCapability("readonly");
+    });
+    return () => { cancelled = true; detailCapabilitySessionRef.current = ""; };
+  }, []);
+
   const applicableCategories = useMemo(
     () => categories.filter((category) => categoryAppliesToTransaction(category, state.type, state.walletID, wallets.find(wallet => wallet.id === state.walletID)?.type)),
     [categories, state.type, state.walletID, wallets],
@@ -427,7 +469,9 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
       || (state.jarID ?? "") !== (baseline.jarID ?? "")
       || state.occurredAt !== baseline.occurredAt
       || state.note !== baseline.note
-      || state.includedInReports !== baseline.includedInReports;
+      || state.includedInReports !== baseline.includedInReports
+      || (state.people ?? "") !== (baseline.people ?? "")
+      || (state.location ?? "") !== (baseline.location ?? "");
   }, [transaction, timezone, state]);
 
   // The keyed, online-only travel apply. One attempt keeps its frozen
@@ -661,14 +705,14 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
     await reportQueuedReceipt(runtime, receipt);
   };
 
-  const submitQueuedCreateEdit = async (input: TransactionInput): Promise<void> => {
+  const submitQueuedCreateEdit = async (input: TransactionInput, detailWrites: TransactionDetailWrites | undefined): Promise<void> => {
     if (!transaction || !offlineCreateRowID) return;
     const opened = await openOwnedRuntime();
     if (!opened) return;
     const { runtime } = opened;
     const parent = await runtime.getCreateRow(offlineCreateRowID);
     if (!parent || parent.body.id !== transaction.id) { setError(COPY.intentConflict); return; }
-    const patch = buildQuickAddTransactionUpdateBody(input, 1);
+    const patch = buildQuickAddTransactionUpdateBody(input, 1, detailWrites);
     if (isProvablyUnsentCreate(parent)) {
       // The sender has never claimed this key. Keep the original client ID and
       // frozen travel choice while replacing the ordinary fields in one write.
@@ -737,6 +781,21 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
       setError("Hũ đã gỡ khỏi tháng này. Hãy bỏ chọn hoặc chọn một hũ đang hoạt động cho tháng giao dịch.");
       return;
     }
+    // Detail writes exist only under a proved `transaction_details_v1`
+    // capability; client validation mirrors native 10/80/200 copy and stops
+    // before any network or queue write.
+    if (detailCapability === "editable" && readSession()?.sessionInstanceID !== detailCapabilitySessionRef.current) {
+      setError(COPY.authChanged);
+      return;
+    }
+    const detailEditable = detailCapability === "editable";
+    const detailNames = normalizeTransactionPeople(state.people ?? "");
+    const detailLocation = state.location ?? "";
+    const detailDraft = { people: state.people ?? "", location: detailLocation };
+    if (detailEditable) {
+      const detailError = transactionDetailsValidation(detailNames, detailLocation);
+      if (detailError) { setError(detailError); return; }
+    }
     const input: TransactionInput = {
       wallet_id: state.walletID,
       category_id: state.categoryID,
@@ -748,13 +807,25 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
       included_in_reports: state.includedInReports,
       travel_event_id: state.travelEventID || null,
     };
+    if (detailEditable) {
+      input.with = detailNames.length > 0 ? detailNames : undefined;
+      input.location_label = detailLocation;
+    }
+    // Edit semantics: write only what differs from the opened row so an
+    // untouched key is preserved by omission while a clear sends an explicit
+    // empty array/empty text. Without the capability every value is preserved.
+    const detailWrites = buildTransactionDetailWrites(
+      detailDraft,
+      transaction ? transactionDetailsDraftFromTransaction(transaction) : null,
+      detailEditable,
+    );
     try {
       setSaving(true);
       setError("");
       setQueueCategory(null);
       if (transaction) {
         if (offlineCreateRowID) {
-          await submitQueuedCreateEdit(input);
+          await submitQueuedCreateEdit(input, detailWrites);
           return;
         }
         if (!Number.isSafeInteger(transaction.version) || transaction.version <= 0) {
@@ -763,7 +834,10 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
         }
         // Ordinary PATCH excludes travel; the form does not expose a travel edit
         // for an existing row, so no unsupported change is silently dropped.
-        const payload = buildQuickAddTransactionUpdateBody(input, transaction.version);
+        // S1 detail writes spread on top: key presence is the wire signal, so
+        // an untouched field is preserved by omission while a clear carries an
+        // explicit empty array / empty text.
+        const payload = { ...buildQuickAddTransactionUpdateBody(input, transaction.version), ...(detailWrites ?? {}) };
         await submitMutationThroughRuntime("transaction.update", transaction.id, payload);
         return;
       }
@@ -870,7 +944,7 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
       {!dataFresh && lastKnownAt !== null ? <StatusMessage>{`${COPY.lastKnownPrefix}${formatLastKnown(lastKnownAt)}${COPY.lastKnownSuffix}`}</StatusMessage> : null}
       {loading ? <StatusMessage>{COPY.loading}</StatusMessage> : null}
       {!loading && wallets.length === 0 ? <StatusMessage variant="plain">{COPY.noWallet}</StatusMessage> : null}
-      {mode === "transfer" && !transaction ? <TransferFields state={transferState} onChange={changeTransferState} wallets={wallets} disabled={fieldsDisabled} /> : <TransactionFields state={state} onChange={changeState} wallets={wallets} categories={categories} jars={jarOptions} travel={!transaction ? { events: travelOptions, value: state.travelEventID ?? "", onChange: changeTravel, hint: travelHint } : undefined} disabled={fieldsDisabled} />}
+      {mode === "transfer" && !transaction ? <TransferFields state={transferState} onChange={changeTransferState} wallets={wallets} disabled={fieldsDisabled} /> : <TransactionFields state={state} onChange={changeState} wallets={wallets} categories={categories} jars={jarOptions} travel={!transaction ? { events: travelOptions, value: state.travelEventID ?? "", onChange: changeTravel, hint: travelHint } : undefined} details={{ editable: detailCapability === "editable" && readSession()?.sessionInstanceID === detailCapabilitySessionRef.current, remindAt: transaction?.remind_at ?? null, timezone, gatedNotice: COPY.detailsUnsupported }} disabled={fieldsDisabled} />}
       {transaction && travelLinkEligible && mode === "transaction" ? (
         <SurfaceCard tone="form" padding="md">
           <div className="space-y-3">

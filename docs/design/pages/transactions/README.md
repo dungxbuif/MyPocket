@@ -1,5 +1,20 @@
 # Transactions — list and basic income/expense editor
 
+## Web detail fields — implemented locally 2026-12-10
+
+The [web detail design](../../../work/tickets/WEB-TRANSACTION-DETAILS-20261210-DETAIL_DESIGN.md)
+maps native **Với** and **Địa điểm** to the existing `TransactionFields`
+**Thêm chi tiết** section: `SurfaceCard`, `FormField`, `BaseTextInput`,
+`BaseButton` and `StatusMessage`. The form opens this section for existing
+rows with values, uses the server `transaction_details_v1` capability,
+preserves fields by omission on untouched edit, and clears with `[]`/`null`.
+Create, duplicate, frozen outbox body, receipt and pending projection now
+agree in the local implementation. `remind_at` is shown as a read-only
+account-local fact until per-transaction browser delivery exists; editing
+ordinary fields preserves it by omission. Missing/invalid capability keeps
+people/place read-only and retains their stored values. Local Chromium and
+pure contracts pass 11/11; live API UI and host UAT remain open.
+
 ## Existing-row Travel link parity — implemented locally 2026-12-10
 
 The web transaction editor selects a trip for a new ordinary transaction. The

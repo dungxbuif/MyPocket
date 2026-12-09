@@ -227,7 +227,7 @@ test("commit-then-lost-response transfer retry replays exactly one pair with the
   assert.deepEqual(replayed.map(row => row.wallet_id), [transferInput.source_wallet_id, transferInput.destination_wallet_id]);
 });
 
-test("QuickAddSheet reuses a pending keyed intent and distinguishes queued from verified", async () => {
+test("QuickAddSheet reuses a pending keyed create intent and distinguishes queued from verified", async () => {
   const source = await readFile(new URL("../src/atomic/organisms/QuickAddSheet.tsx", import.meta.url), "utf8");
 
   assert.match(source, /runtime\.findReusableIntent\(\{ operation, body \}\)/);
@@ -239,8 +239,4 @@ test("QuickAddSheet reuses a pending keyed intent and distinguishes queued from 
   assert.match(source, /setQueueCategory\(category\)/);
   assert.doesNotMatch(source, /await createTransaction\(|await createTransfer\(/);
 
-  // Edit/delete remain online-only and unkeyed.
-  assert.match(source, /await updateTransaction\(transaction\.id, input\)/);
-  assert.match(source, /await deleteTransaction\(transaction\.id\)/);
-  assert.doesNotMatch(source, /updateTransaction\([^)]*Idempotency-Key/);
 });

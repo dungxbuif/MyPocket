@@ -28,6 +28,16 @@ export type Transaction = {
   updated_at: string;
   /** Monotonic per-row version for Mutation-Contract 2 edits/deletes. */
   version: number;
+  /** S1 detail: people ("Với"). Absent means no people; never sent to transfers/adjustments/credit rows. */
+  with?: string[];
+  /** S1 detail: place label ("Địa điểm"). Absent/null means none. */
+  location_label?: string | null;
+  /**
+   * S1 detail: reminder instant, set only by the native app. Read-only on web:
+   * the web has no verified per-transaction browser delivery, so a web edit
+   * always preserves it by omission and never writes it.
+   */
+  remind_at?: string | null;
 };
 
 export type TransactionInput = {
@@ -40,6 +50,14 @@ export type TransactionInput = {
   note?: string;
   included_in_reports: boolean;
   travel_event_id?: string | null;
+  /**
+   * S1 detail writes. The server preserves an omitted key and replaces a
+   * present one: an empty array clears "Với", empty/whitespace text clears
+   * "Địa điểm". The web never sends `remind_at`; only a native edit may change
+   * or clear it.
+   */
+  with?: string[];
+  location_label?: string;
 };
 
 export type TransferInput = {
@@ -160,6 +178,10 @@ export function buildQuickAddTransactionBody(
     auto_link_travel: false,
   };
   if (note) body.note = note;
+  // S1 details: a create sends only the nonblank values; the server stores
+  // empty people/null place by default. remind_at is never a web field.
+  if (Array.isArray(input.with) && input.with.length > 0) body.with = input.with.slice();
+  if (input.location_label && input.location_label.trim() !== "") body.location_label = input.location_label.trim();
   return body;
 }
 
@@ -168,10 +190,15 @@ export function buildQuickAddTransactionBody(
  * the outbox row and the version is the exact server version the edit was based
  * on. Travel is deliberately excluded: this slice never pretends an ordinary
  * PATCH changed a travel link.
+ *
+ * S1 details: only changed detail keys ride the PATCH (omission preserves the
+ * stored value; an explicit empty list/empty text clears it). The web never
+ * writes `remind_at`, so a reminder set on native is preserved untouched.
  */
 export function buildQuickAddTransactionUpdateBody(
   input: TransactionInput,
   expectedVersion: number,
+  detailWrites?: TransactionDetailWrites,
 ): Record<string, unknown> {
   const note = input.note?.trim() ?? "";
   const body: Record<string, unknown> = {
@@ -185,6 +212,12 @@ export function buildQuickAddTransactionUpdateBody(
     expected_version: expectedVersion,
   };
   if (note) body.note = note;
+  // S1 details: key presence is the write signal — an omitted key preserves the
+  // stored value, an explicit empty array/empty text clears it.
+  if (detailWrites) {
+    if (Object.prototype.hasOwnProperty.call(detailWrites, "with")) body.with = detailWrites.with;
+    if (Object.prototype.hasOwnProperty.call(detailWrites, "location_label")) body.location_label = detailWrites.location_label;
+  }
   return body;
 }
 
@@ -192,6 +225,109 @@ export function buildQuickAddTransactionUpdateBody(
 export function buildQuickAddTransactionDeleteBody(expectedVersion: number): Record<string, unknown> {
   return { expected_version: expectedVersion };
 }
+
+/**
+ * S1 transaction detail limits, shared by native `TransactionDetailsDraft` and
+ * the server's `transaction_details.go` contract under capability
+ * `transaction_details_v1`.
+ */
+export const MAX_TRANSACTION_PEOPLE = 10;
+export const MAX_TRANSACTION_PERSON_RUNES = 80;
+export const MAX_TRANSACTION_LOCATION_RUNES = 200;
+
+/** Unicode scalar count — the same measure the server validates. */
+function runeCount(value: string): number {
+  return Array.from(value).length;
+}
+
+/** Full-width whitespace collapse per name, exactly like native's names rule. */
+function collapseNameSpaces(value: string): string {
+  return value.split(/\s+/).filter((part) => part !== "").join(" ");
+}
+
+/**
+ * "Với" input normalization, mirroring native `TransactionDetailsDraft.names`:
+ * comma/newline separated names, inner whitespace collapsed, blanks dropped and
+ * case-insensitive duplicates removed (the first spelling wins).
+ */
+export function normalizeTransactionPeople(input: string): string[] {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const piece of input.split(",").flatMap((chunk) => chunk.split(/[\n\r\u2028\u2029]/))) {
+    const name = collapseNameSpaces(piece);
+    if (name === "") continue;
+    const folded = name.toLowerCase();
+    if (seen.has(folded)) continue;
+    seen.add(folded);
+    names.push(name);
+  }
+  return names;
+}
+
+/** "Địa điểm" is trimmed; interior spacing is preserved verbatim. */
+export function trimmedTransactionLocation(input: string): string {
+  return input.trim();
+}
+
+/** Native product copy for the 10/80/200 limits; null means the draft is valid. */
+export function transactionDetailsValidation(names: readonly string[], location: string): string | null {
+  if (names.length > MAX_TRANSACTION_PEOPLE) return `Mục Với tối đa ${MAX_TRANSACTION_PEOPLE} người.`;
+  if (names.some((name) => runeCount(name) > MAX_TRANSACTION_PERSON_RUNES)) return `Mỗi tên tối đa ${MAX_TRANSACTION_PERSON_RUNES} ký tự.`;
+  if (runeCount(trimmedTransactionLocation(location)) > MAX_TRANSACTION_LOCATION_RUNES) return `Địa điểm tối đa ${MAX_TRANSACTION_LOCATION_RUNES} ký tự.`;
+  return null;
+}
+
+/** How the editor holds "Với" (comma separated) and "Địa điểm" (trimmed forms). */
+export type TransactionDetailsDraft = { people: string; location: string };
+
+/** The detail draft drawn from a server row; absent values stay empty. */
+export function transactionDetailsDraftFromTransaction(
+  row: Pick<Transaction, "with" | "location_label"> | null | undefined,
+): TransactionDetailsDraft {
+  return {
+    people: (row?.with ?? []).join(", "),
+    location: row?.location_label ?? "",
+  };
+}
+
+export type TransactionDetailWrites = { with?: string[]; location_label?: string };
+
+function sameNames(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((name, index) => name === right[index]);
+}
+
+/**
+ * Native `TransactionDetailsDraft.apply(to:original:)` semantics for the web:
+ * write only what differs from `original` (`null` creates, so only nonblank
+ * values are sent), so an untouched field is preserved by omission while a
+ * clear sends an explicit empty list / empty text. Without a verified
+ * `transaction_details_v1` capability the fields are read-only and every value
+ * is preserved by writing nothing. The web never writes `remind_at`.
+ */
+export function buildTransactionDetailWrites(
+  draft: TransactionDetailsDraft,
+  original: TransactionDetailsDraft | null,
+  editable: boolean,
+): TransactionDetailWrites | undefined {
+  if (!editable) return undefined;
+  const names = normalizeTransactionPeople(draft.people);
+  const before = original ?? { people: "", location: "" };
+  const beforeNames = normalizeTransactionPeople(before.people);
+  const beforeLocation = trimmedTransactionLocation(before.location);
+  const location = trimmedTransactionLocation(draft.location);
+  const writes: TransactionDetailWrites = {};
+  let touched = false;
+  if (!sameNames(names, beforeNames)) {
+    writes.with = names;
+    touched = true;
+  }
+  if (location !== beforeLocation) {
+    writes.location_label = location;
+    touched = true;
+  }
+  return touched ? writes : undefined;
+}
+
 export function buildQuickAddTransferBody(input: TransferInput): Record<string, unknown> {
   const note = input.note?.trim() ?? "";
   const body: Record<string, unknown> = {
