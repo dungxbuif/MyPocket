@@ -177,6 +177,10 @@ func (r *qualityFinanceReader) ReadBundle(_ context.Context, owner string, queri
 			viewKind = "wallet_balances"
 			view = map[string]any{"items": []any{map[string]any{"id": "11111111-1111-4111-8111-111111111111", "name": "Synthetic wallet", "balance": int64(100000)}}}
 		}
+		if query.Kind == "get_category" {
+			viewKind = "category_detail"
+			view = map[string]any{"id": "22222222-2222-4222-8222-222222222222", "name": "Synthetic expense", "kind": "expense", "version": int64(1), "editable": true, "is_active": true}
+		}
 		if query.Kind == "search_transactions" {
 			viewKind = "transaction_search"
 		}
@@ -381,7 +385,8 @@ func TestAdvisorQualityProposalIsReviewOnly(t *testing.T) {
 	reader := &qualityFinanceReader{}
 	provider := &scriptedAdvisorProvider{responses: []usecase.AdvisorResponse{
 		qualityToolResponse("wallet-1", "get_wallet_balances", `{}`),
-		qualityToolResponse("proposal-1", "propose_create_transaction", `{"wallet_id":"11111111-1111-4111-8111-111111111111","type":"expense","amount":50000,"occurred_at":"2026-09-22T10:00:00+07:00","included_in_reports":true}`),
+		qualityToolResponse("category-1", "get_category", `{"category_id":"22222222-2222-4222-8222-222222222222"}`),
+		qualityToolResponse("proposal-1", "propose_create_transaction", `{"wallet_id":"11111111-1111-4111-8111-111111111111","category_id":"22222222-2222-4222-8222-222222222222","type":"expense","amount":50000,"occurred_at":"2026-09-22T10:00:00+07:00","included_in_reports":true}`),
 		qualityFinalResponse("Đã tạo đề xuất để bạn kiểm tra và xác nhận."),
 	}}
 	orchestrator := usecase.NewAdvisorOrchestrator(provider, usecase.NewAdvisorToolRegistry(usecase.NewFinanceQueryService(reader)))
@@ -389,10 +394,10 @@ func TestAdvisorQualityProposalIsReviewOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(answer.Results) != 2 || answer.Results[1].Status != fixture.ExpectedStatus || answer.Results[1].ViewKind != fixture.ExpectedView {
+	if len(answer.Results) != 3 || answer.Results[2].Status != fixture.ExpectedStatus || answer.Results[2].ViewKind != fixture.ExpectedView {
 		t.Fatalf("unexpected proposal result: %+v", answer.Results)
 	}
-	if reader.readCount != 1 || reader.writeCount != 0 {
+	if reader.readCount != 2 || reader.writeCount != 0 {
 		t.Fatalf("proposal crossed finance boundary: reads=%d writes=%d", reader.readCount, reader.writeCount)
 	}
 	if !hasAdvisorPart(usecase.BuildAdvisorParts(answer), "transaction_confirmation") {

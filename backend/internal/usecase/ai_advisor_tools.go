@@ -900,7 +900,10 @@ func validateTransactionProposal(a transactionCreateProposalArgs) error {
 			return ErrAdvisorToolInvalid
 		}
 	}
-	if a.CategoryID != nil && !validID(*a.CategoryID) {
+	// The canonical transaction handler rejects a create/update without a
+	// category with HTTP 400, so the proposal must carry a real category UUID
+	// or its confirmation can never execute.
+	if a.CategoryID == nil || !validID(*a.CategoryID) {
 		return ErrAdvisorToolInvalid
 	}
 	if a.Note != nil && len(*a.Note) > 1024 {
@@ -920,7 +923,7 @@ type transactionCreateProposalTool struct{}
 
 func (t *transactionCreateProposalTool) Name() string { return "propose_create_transaction" }
 func (t *transactionCreateProposalTool) Definition() ToolDefinition {
-	return readDefinition(t.Name(), "Prepare one owner-scoped income or expense transaction for explicit review; never write directly", transactionProposalProperties(), []string{"wallet_id", "type", "amount"})
+	return readDefinition(t.Name(), "Prepare one owner-scoped income or expense transaction with its required category_id for explicit review; occurred_at may be omitted to use the current time. Never write directly", transactionProposalProperties(), []string{"wallet_id", "category_id", "type", "amount"})
 }
 func (t *transactionCreateProposalTool) Execute(_ context.Context, _ Principal, raw json.RawMessage) (entity.FinanceResult, error) {
 	var a transactionCreateProposalArgs
@@ -941,7 +944,7 @@ func (t *transactionUpdateProposalTool) Definition() ToolDefinition {
 	p := transactionProposalProperties()
 	p["transaction_id"] = map[string]any{"type": "string", "format": "uuid"}
 	p["expected_version"] = map[string]any{"type": "integer", "minimum": 1}
-	return readDefinition(t.Name(), "Prepare an owner-scoped transaction edit for review; transfer and credit rows remain on their dedicated flows", p, []string{"transaction_id", "wallet_id", "type", "amount", "expected_version"})
+	return readDefinition(t.Name(), "Prepare an owner-scoped transaction edit with its required category_id for review; occurred_at may be omitted to use the current time, and transfer/credit rows remain on their dedicated flows", p, []string{"transaction_id", "wallet_id", "category_id", "type", "amount", "expected_version"})
 }
 func (t *transactionUpdateProposalTool) Execute(_ context.Context, _ Principal, raw json.RawMessage) (entity.FinanceResult, error) {
 	var a transactionUpdateProposalArgs

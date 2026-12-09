@@ -762,6 +762,15 @@ func validateAdvisorActionPatch(actionID string, patch map[string]any) error {
 		if strings.TrimSpace(key) == "" || !fields[key] {
 			return contract.ErrAdvisorEntryInvalid
 		}
+		if key == "category_id" && (actionID == "create_transaction" || actionID == "update_transaction" || actionID == "recategorize_transaction") {
+			categoryID, ok := value.(string)
+			if !ok {
+				return contract.ErrAdvisorEntryInvalid
+			}
+			if _, err := uuid.Parse(strings.TrimSpace(categoryID)); err != nil {
+				return contract.ErrAdvisorEntryInvalid
+			}
+		}
 		if value == nil {
 			continue
 		}

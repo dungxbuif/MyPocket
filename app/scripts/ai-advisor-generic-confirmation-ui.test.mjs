@@ -29,7 +29,12 @@
 //      category proof requires owner evidence, every alias sends the exact
 //      persisted confirm body under the captured owner Bearer, long unbroken
 //      names/notes wrap at 375 px, and no direct financial write ever leaves
-//      the browser.
+//      the browser;
+//   7. the canonical correction: TransactionHandler.validateTransactionInput
+//      returns HTTP 400 when category_id is absent, so the proposal tools
+//      require a category UUID on create/update and the web card keeps an
+//      older malformed proposal visible but read-only with its own
+//      explanation instead of promising a confirmation that cannot execute.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawn } from "node:child_process";
@@ -133,12 +138,13 @@ const VIEWS = {
   transfer: { action_id: "act-transfer", action: "transfer_wallet", conversation_id: "conv-1", generation: 2, status: "pending", source_wallet_id: W_A, destination_wallet_id: W_B, amount: 200000, occurred_at: "2026-12-07T01:00:00Z", note: "Chuyển tiết kiệm" },
   "cat-create": { action_id: "act-cat-create", action: "create_category", conversation_id: "conv-1", generation: 2, status: "pending", name: "Sở thích", kind: "expense" },
   "cat-update": { action_id: "act-cat-update", action: "update_category", conversation_id: "conv-1", generation: 2, status: "pending", category_id: CAT_OTHER, name: "Giải trí", kind: "expense", expected_version: 2 },
-  // Tool-valid minimal shapes from the Go proposal schemas: category_id is
-  // optional on create/update, occurred_at is optional on create/update and
-  // transfer (the persisted view carries an empty string), and a category
-  // proposal may propose kind:"debt".
-  "create-minimal": { action_id: "act-create-minimal", action: "create_transaction", conversation_id: "conv-1", generation: 2, status: "pending", wallet_id: W_A, type: "expense", amount: 900000, occurred_at: "", note: "" },
-  "update-noon": { action_id: "act-update-noon", action: "update_transaction", conversation_id: "conv-1", generation: 2, status: "pending", transaction_id: TXN_ID, wallet_id: W_A, type: "expense", amount: 50000, occurred_at: "", included_in_reports: true, expected_version: 1 },
+  // Tool-valid minimal shapes from the Go proposal schemas: the canonical
+  // transaction handler requires category_id on create/update (handled at
+  // ledger write time), occurred_at stays optional on create/update and
+  // transfer (the persisted view carries an empty string when the server
+  // defaults it to now), and a category proposal may propose kind:"debt".
+  "create-minimal": { action_id: "act-create-minimal", action: "create_transaction", conversation_id: "conv-1", generation: 2, status: "pending", wallet_id: W_A, category_id: CAT_FOOD, type: "expense", amount: 900000, occurred_at: "", note: "" },
+  "update-noon": { action_id: "act-update-noon", action: "update_transaction", conversation_id: "conv-1", generation: 2, status: "pending", transaction_id: TXN_ID, wallet_id: W_A, category_id: CAT_FOOD, type: "expense", amount: 50000, occurred_at: "", included_in_reports: true, expected_version: 1 },
   "transfer-noon": { action_id: "act-transfer-noon", action: "transfer_wallet", conversation_id: "conv-1", generation: 2, status: "pending", source_wallet_id: W_A, destination_wallet_id: W_B, amount: 120000, occurred_at: "", note: "" },
   "cat-debt": { action_id: "act-cat-debt", action: "create_category", conversation_id: "conv-1", generation: 2, status: "pending", name: "Vay mẹ", kind: "debt" },
   "cat-create-long": { action_id: "act-cat-create-long", action: "create_category", conversation_id: "conv-1", generation: 2, status: "pending", name: LONG_NAME, kind: "expense" },
@@ -218,6 +224,9 @@ function currentView() {
   if (viewState === "unbound") { const copy = { ...base }; delete copy.action_id; copy.generation = 0; return copy; }
   if (viewState === "invalid-action") return { ...base, action: "ledger_burn" };
   if (viewState === "invalid-fields") return { ...base, amount: 0, wallet_id: "", category_id: "" };
+  // An older persisted proposal can predate the canonical requirement that a
+  // create/update names a category; it stays visible, read-only and explained.
+  if (viewState === "missing-category") { const copy = { ...base }; delete copy.category_id; return copy; }
   if (viewState === "long-note") return { ...base, note: LONG_NOTE };
   return base;
 }
@@ -252,7 +261,7 @@ function mutationMeta(operation, key, resources) {
 function firstDispatchResponse() {
   const owner = state.foreignOwner ? "owner-b" : "owner-a";
   if (kind() === "create") return json({ data: { id: "45454545-4545-4545-8545-454545454545", owner_id: owner, wallet_id: W_A, category_id: CAT_FOOD, type: "expense", amount: 35000, occurred_at: "2026-12-05T08:30:00Z", note: "Cà phê sáng", included_in_reports: true }, meta: mutationMeta("transaction.create", "act-create") }, 201);
-  if (kind() === "create-minimal") return json({ data: { id: "49494949-4949-4549-8549-494949494949", owner_id: owner, wallet_id: W_A, category_id: null, type: "expense", amount: 900000, occurred_at: SERVER_NOW, note: null, included_in_reports: true }, meta: mutationMeta("transaction.create", "act-create-minimal") }, 201);
+  if (kind() === "create-minimal") return json({ data: { id: "49494949-4949-4549-8549-494949494949", owner_id: owner, wallet_id: W_A, category_id: CAT_FOOD, type: "expense", amount: 900000, occurred_at: SERVER_NOW, note: null, included_in_reports: true }, meta: mutationMeta("transaction.create", "act-create-minimal") }, 201);
   if (kind() === "update") return json({ data: { id: TXN_ID, owner_id: owner, wallet_id: W_A, category_id: CAT_FOOD, type: "expense", amount: 50000, occurred_at: "2026-12-06T02:00:00Z", note: "Sửa tiền", included_in_reports: true, version: 2 }, meta: mutationMeta("transaction.update", "act-update", [{ id: TXN_ID, version: 2 }]) }, 200);
   if (kind() === "update-noon") return json({ data: { id: TXN_ID, owner_id: owner, wallet_id: W_A, category_id: CAT_FOOD, type: "expense", amount: 50000, occurred_at: SERVER_NOW, note: null, included_in_reports: true, version: 2 }, meta: mutationMeta("transaction.update", "act-update-noon", [{ id: TXN_ID, version: 2 }]) }, 200);
   if (kind() === "recategorize") return json({ data: { id: TXN_ID, owner_id: owner, wallet_id: W_A, category_id: CAT_OTHER, type: "expense", amount: 40000, occurred_at: "2026-12-05T08:30:00Z", note: null, included_in_reports: true, version: 4 }, meta: mutationMeta("transaction.update", "act-recat", [{ id: TXN_ID, version: 4 }]) }, 200);
@@ -622,12 +631,12 @@ test("every alias confirm sends exactly the persisted body under the captured ow
   });
 });
 
-test("a proposal-optional occurred_at stays actionable: minimal create, absent-date update and transfer omit the date row and accept the server-defaulted resource", { timeout: 300_000 }, async () => {
+test("a proposal-optional occurred_at stays actionable: minimal create with its required category, absent-date update and transfer omit the date row and accept the server-defaulted resource", { timeout: 300_000 }, async () => {
   await withBrowser("/assistant?kind=create-minimal&mode=resource", async (port) => {
     await waitForText("Giao dịch mới", "the minimal tool-valid create card");
     const minimal = await text();
     assert.doesNotMatch(minimal, /Thời điểm/, "no date row when no instant was proposed");
-    assert.doesNotMatch(minimal, /Danh mục đã chọn/, "no category row when none was proposed");
+    assert.match(minimal, /Danh mục đã chọn/, "the required category row is painted");
     assert.match(minimal, /900\.000/, "the minimal amount is painted");
     assert.equal(await evaluate("window.__h.clickText('Xác nhận thêm giao dịch')"), true);
     await waitForText("Đã thực hiện sau khi bạn xác nhận.", "the server-defaulted resource proves the minimal create");
@@ -791,6 +800,21 @@ test("malformed or unbound proposals are read-only without a live confirmation c
     await waitForText("Đề xuất chưa đủ dữ liệu để xác nhận.", "the malformed-fields explanation");
     assert.equal(await evaluate("window.__h.hasConfirmButton()"), false, "a malformed proposal has no confirm control");
     assert.equal((await actions()).length, 0, "a malformed proposal sends nothing");
+
+    // The canonical transaction handler rejects a create/update without a
+    // category with HTTP 400, so an older persisted proposal missing it stays
+    // visible with its own explanation and never offers a confirm that would
+    // certainly fail.
+    await goto(port, "/assistant?kind=create&state=missing-category");
+    await waitForText("Đề xuất thiếu danh mục bắt buộc", "the missing-required-category create explanation");
+    assert.match(await text(), /Hãy yêu cầu trợ lý tạo đề xuất có danh mục\./, "the explanation directs the owner back to the assistant");
+    assert.equal(await evaluate("window.__h.hasConfirmButton()"), false, "a category-less create has no confirm control");
+    assert.equal((await actions()).length, 0, "a category-less create sends nothing");
+
+    await goto(port, "/assistant?kind=update&state=missing-category");
+    await waitForText("Đề xuất thiếu danh mục bắt buộc", "the missing-required-category update explanation");
+    assert.equal(await evaluate("window.__h.hasConfirmButton()"), false, "a category-less update has no confirm control");
+    assert.equal((await actions()).length, 0, "a category-less update sends nothing");
 
     await goto(port, "/assistant?state=unbound");
     await waitForText("chưa có liên kết hành động", "the missing-binding explanation");

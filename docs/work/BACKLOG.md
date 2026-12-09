@@ -84,6 +84,14 @@ coverage passes 17/17; adjacent Jar 9/9, Budget 12/12, TypeScript, design and
 build gates pass. Provider-backed generation, real-API acceptance and
 authenticated deployed-host UAT remain open.
 
+Canonical Assistant transaction category correction: the model tool schema,
+tool validator, web card and action-replacement validator now require a
+category UUID for transaction create/update, matching the transaction handler;
+recategorize replacement cannot erase its category. Older malformed cards are
+read-only with guidance. Go and Chromium regressions pass locally. The
+disposable real-API/browser acceptance described in the generic confirmation
+design remains the next gate.
+
 The [Travel visible parity design](tickets/WEB-TRAVEL-VISIBLE-PARITY-20261210-DETAIL_DESIGN.md)
 now has a local implementation: wallet/icon editor, three lifecycle groups,
 trip ledger, masked totals and complete/reopen. Real Chromium 7/7, pure wire

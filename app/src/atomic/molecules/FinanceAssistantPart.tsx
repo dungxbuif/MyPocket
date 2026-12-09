@@ -692,13 +692,16 @@ function decodedGenericProposal(view: UnknownRecord): GenericProposal | null {
   };
   const expectedVersion = numberValue(view.expected_version);
   const ownsVersion = expectedVersion !== null && expectedVersion >= 1;
-  // The Go proposal tools allow smaller tool-valid shapes this card must not
-  // reject: category_id is optional on transaction create/update, occurred_at
-  // is optional on create/update/transfer (the canonical handler defaults an
-  // omitted instant to now), and a category kind may be "debt".
+  // The Go proposal tools keep smaller tool-valid shapes actionable here:
+  // occurred_at is optional on create/update/transfer (the canonical handler
+  // defaults an omitted instant to now) and a category kind may be "debt".
+  // The canonical transaction handler requires category_id on create/update,
+  // so this card requires it too and never offers a confirm it cannot
+  // execute.
   const instantOptional = proposal.occurredAt === "" || rfc3339Instant(proposal.occurredAt);
   const categoryKindOk = proposal.typeRaw === "income" || proposal.typeRaw === "expense" || proposal.typeRaw === "debt";
   const ordinaryTransactionFields = !!proposal.walletID
+    && !!proposal.categoryID
     && (proposal.typeRaw === "income" || proposal.typeRaw === "expense")
     && proposal.amount !== null
     && proposal.amount > 0
@@ -810,9 +813,24 @@ function genericProposalRows(proposal: GenericProposal, masked: boolean): { labe
   return rows;
 }
 
+/** The canonical transaction handler rejects a create/update without a
+ *  category with HTTP 400, so an older persisted proposal missing that
+ *  required field gets its own readable explanation instead of a generic
+ *  malformed message; it never promises a working confirmation. */
+function missingRequiredCategoryExplanation(view: UnknownRecord): string {
+  const action = stringValue(view.action).trim();
+  if (action !== "create_transaction" && action !== "update_transaction") return "";
+  if (stringValue(view.category_id).trim()) return "";
+  const wallet = stringValue(view.wallet_id).trim();
+  const type = stringValue(view.type).trim();
+  const amount = numberValue(view.amount);
+  if (!wallet || type !== "income" && type !== "expense" || amount === null || amount <= 0) return "";
+  return "Đề xuất thiếu danh mục bắt buộc nên không thể xác nhận. Hãy yêu cầu trợ lý tạo đề xuất có danh mục.";
+}
+
 function GenericActionConfirmation({ view, masked, ownerID }: { view: UnknownRecord; masked: boolean; ownerID: string }) {
   const proposal = decodedGenericProposal(view);
-  if (!proposal) return <SurfaceCard tone="danger" padding="sm"><Text tone="danger">Đề xuất chưa đủ dữ liệu để xác nhận.</Text></SurfaceCard>;
+  if (!proposal) return <SurfaceCard tone="danger" padding="sm"><Text tone="danger">{missingRequiredCategoryExplanation(view) || "Đề xuất chưa đủ dữ liệu để xác nhận."}</Text></SurfaceCard>;
   return <GenericActionConfirmationCard view={view} proposal={proposal} masked={masked} ownerID={ownerID} />;
 }
 

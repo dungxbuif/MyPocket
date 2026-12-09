@@ -15,8 +15,8 @@ Native `AssistantCardType` maps seven persisted proposal aliases to three
 confirmation cards: transaction create/update/delete/recategorize, wallet
 transfer, and category create/update. `AssistantActionProposal` shows the exact
 proposed fields and asks for an explicit confirm through the existing action
-endpoint. Web `FinanceAssistantPart` currently falls through to unsupported
-copy for all seven aliases. This is a user-visible function gap in [parity row
+endpoint. Before the local implementation, web `FinanceAssistantPart` fell
+through to unsupported copy for all seven aliases. This was a user-visible function gap in [parity row
 17](WEB-MOBILE-PARITY-20261208-MATRIX.md), independent of the blocked
 transaction-reminder sender. Native source:
 `mobile-ios/MyPocketIOS/Features/Assistant/AssistantViews.swift` at
@@ -103,8 +103,8 @@ authenticated deployed-host UAT remain open.
 ## Independent contract review correction — 2026-12-10
 
 DeepSeek read-only review against the Go tool schemas found valid proposal
-shapes missing from the fixture: `category_id` is optional for transaction
-create/update; `occurred_at` is optional for transaction create/update and
+shapes missing from the fixture: the proposal tool schema currently treats
+`category_id` as optional for transaction create/update; `occurred_at` is optional for transaction create/update and
 transfer. The canonical handler defaults an omitted instant to
 now. Category `kind=debt` is supported. The web card must leave these proposals
 actionable, omit absent date rows, and skip date matching when no instant was
@@ -117,3 +117,70 @@ long-text cases fail before the fix and pass after it. The final 17/17 suite
 also checks all seven aliases' confirm body/Bearer, no direct financial write,
 owner proof, and failed dispatch followed by terminal rejected replay. This is
 still synthetic HTTP evidence, with the acceptance limits above.
+
+## Canonical transaction category correction — 2026-12-10
+
+Real-handler inspection before the disposable acceptance found a cross-layer
+contract defect: `validateTransactionInput` returns HTTP 400 when
+`category_id` is absent, while `propose_create_transaction` and
+`propose_update_transaction` advertise and accept its absence. The web card
+therefore offers confirmation for a proposal that the canonical handler cannot
+execute. Correct the tool definitions and validators to require a real
+category UUID for both actions; keep `occurred_at` optional. Make the web card
+read-only if that required category is absent and update its fixture. The
+public guide must describe category as required. Existing persisted malformed
+proposals may remain visible with an explanation, but must not promise a
+working confirmation. Run Go tool tests and web focused/adjacent/design/build
+gates after this change. This supersedes the earlier claim that an absent
+category is a confirmable transaction proposal.
+
+The replacement path calls `validateAdvisorActionPatch` for both
+model-produced `revise_pending_proposal` and HTTP action replacement. Its
+generic null allowance can remove the newly required transaction category.
+Reject null, empty and non-UUID `category_id` patches for transaction
+create/update/recategorize in that shared validator, while retaining valid category
+changes. Verify the validator directly and preserve nullable categories for
+other actions such as budgets.
+
+Local correction evidence: Go tool schema and validator tests went RED for
+missing `category_id`, then the full usecase package, vet, Go build and web
+17/17 passed after the fix. The web missing-category card was independently
+RED before its guard and GREEN after; adjacent Jar 9/9 and Budget 12/12,
+TypeScript, design and build passed. The shared action-patch validator also
+went RED on null/empty/non-UUID category patches for transaction
+create/update/recategorize and GREEN after the targeted guard; repository
+package tests passed. Budget's nullable category patch remained valid.
+The whole-backend gate then exposed a stale quality-evaluation fixture that
+called the create tool without a category; update it to read a category
+snapshot and propose the required UUID, preserving its no-write assertion.
+
+## Disposable real-API acceptance plan — 2026-12-10
+
+The next gate will start a uniquely named PostgreSQL database, loopback Redis,
+the real Go migration/API binaries, Vite with the root router, and headless
+Chromium, following `app/scripts/assistant-jar-real-api.test.mjs`. It will
+create owner A/B through development auth and create financial seed data only
+through supported HTTP APIs. A loopback OpenAI-compatible provider fixture
+will return deterministic tool calls through the real advisor message API;
+there will be no direct SQL insertion of a proposal or browser HTTP stub.
+The first checkpoint is a persisted `transaction_confirmation` part whose
+view action is `create_transaction`, with the required category and no
+instant; the same harness should
+expand to the six sibling actions after its provider protocol is proven.
+
+The provider fixture uses four sequential OpenAI-compatible responses:
+`get_wallet_balances` and `get_category` to establish in-run snapshots,
+`propose_create_transaction` using the newly created wallet/category UUIDs, then
+non-empty final text. Each response has exactly one `choices` entry and
+JSON-string `function.arguments`. Set `AI_BASE_URL` to loopback `/v1` with
+grounding disabled. The browser checks the canonical persisted part type,
+not the provider tool's internal view kind.
+
+The browser must load the owner-bound persisted card from history, show its
+proposed fields at 375 px without auto-write, send exactly one persisted
+action confirm under owner A's Bearer, and paint success only after the real
+first-dispatch resource. API and read-only SQL must agree on one ledger row,
+its amount/owner, applied action and replay without a second write. A reload
+must show the applied card at 375 and 1440 px. A fresh owner-B document must
+not paint A's card or confirm A's action. Capture no credential in test output
+or URLs; always clean up the disposable database and processes.

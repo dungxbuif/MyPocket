@@ -20,6 +20,12 @@ shared_fields: [status]
 - Local Chromium 17/17, adjacent Jar 9/9 and Budget 12/12, TypeScript, design
   and build pass. This is not yet released; real-API, provider-backed and
   authenticated host acceptance remain open.
+- Follow-up contract correction: transaction create/update proposals now
+  require a category UUID, matching the canonical transaction handler. Older
+  proposals missing a category display an explanation and cannot be confirmed;
+  an omitted time remains valid and defaults on the server. Go tool and web
+  Chromium regressions passed locally. Proposal revisions cannot erase a
+  required transaction category; Budget's nullable category is unaffected.
 
 ## Unreleased: transaction reminder repository send-gate correction — 2026-12-10
 

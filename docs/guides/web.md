@@ -182,8 +182,9 @@ và [kiểm toán offline](../work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md)
 Trong cuộc trò chuyện, Trợ lý có thể đề xuất thêm, sửa, xóa hoặc đổi danh mục
 giao dịch; chuyển tiền giữa hai ví; hoặc thêm, sửa danh mục. Kiểm tra số tiền,
 thời điểm, loại và các ví/danh mục được chọn trên thẻ trước khi bấm **Xác nhận**.
-Thời điểm và danh mục có thể vắng mặt trong một đề xuất giao dịch hợp lệ; nếu
-không có thời điểm, máy chủ dùng thời gian hiện tại. Danh mục có thể thuộc loại
+Thời điểm có thể vắng mặt trong một đề xuất giao dịch hợp lệ; nếu
+không có thời điểm, máy chủ dùng thời gian hiện tại. Giao dịch cần một danh mục
+hợp lệ. Danh mục có thể thuộc loại
 thu, chi hoặc nợ. Thẻ xóa giao dịch có cảnh báo riêng. Không có thay đổi nào được gửi khi chỉ mở
 thẻ. Nếu kết quả chưa rõ, tải lại lịch sử trò chuyện để xem trạng thái mới nhất
 trước khi thử lại. Chức năng này đã qua kiểm thử cục bộ nhưng chưa có trong bản

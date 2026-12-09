@@ -23,6 +23,13 @@ widths, adjacent Jar 9/9 and Budget 12/12, design and build pass locally.
 Configured-provider, real-API and deployed-host acceptance are still open.
 [Decision and cases](../../../work/tickets/WEB-ASSISTANT-GENERIC-CONFIRMATION-20261210-DETAIL_DESIGN.md).
 
+Canonical category correction: transaction create/update proposals require a
+category because the Go transaction handler cannot apply them without one.
+An older persisted card missing that field shows a read-only explanation and
+asks for a new proposal. The `occurred_at` field remains optional; an omitted
+instant is supplied by the server at confirmation. The provider tool schema,
+web card and Chromium fixture were reconciled together.
+
 ## External runtime and channel adapters — candidate 2026-11-10
 
 The native page keeps its current chat shell and rich-part renderer. The header

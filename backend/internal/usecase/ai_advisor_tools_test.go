@@ -87,6 +87,36 @@ func TestAdvisorToolDefinitionsExposeModelParameters(t *testing.T) {
 				t.Errorf("%s must require expected_version", name)
 			}
 		}
+		if name == "propose_create_transaction" || name == "propose_update_transaction" {
+			required, ok := definition.Parameters["required"].([]string)
+			if !ok {
+				t.Fatalf("%s schema must expose required fields, got %#v", name, definition.Parameters["required"])
+			}
+			// The canonical transaction handler rejects a create/update
+			// without a category with HTTP 400, so the advertised schema
+			// must require the same field.
+			mandatory := []string{"wallet_id", "category_id", "type", "amount"}
+			if name == "propose_update_transaction" {
+				mandatory = append([]string{"transaction_id", "expected_version"}, mandatory...)
+			}
+			for _, field := range mandatory {
+				found := false
+				for _, item := range required {
+					if item == field {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Errorf("%s must require %s: the canonical handler cannot confirm a proposal without it", name, field)
+				}
+			}
+			for _, field := range required {
+				if field == "occurred_at" {
+					t.Errorf("%s must keep occurred_at optional (the handler defaults it to now)", name)
+				}
+			}
+		}
 	}
 }
 
@@ -98,8 +128,8 @@ func TestAdvisorWriteProposalsValidateWithoutMutation(t *testing.T) {
 		view    string
 		invalid []string
 	}{
-		{"propose_create_transaction", `{"wallet_id":"11111111-1111-4111-8111-111111111111","category_id":"22222222-2222-4222-8222-222222222222","type":"expense","amount":35000}`, "transaction_creation_proposal", []string{`{"wallet_id":"other","type":"expense","amount":1}`, `{"wallet_id":"11111111-1111-4111-8111-111111111111","type":"adjustment","amount":1}`}},
-		{"propose_update_transaction", `{"transaction_id":"33333333-3333-4333-8333-333333333333","wallet_id":"11111111-1111-4111-8111-111111111111","type":"income","amount":100,"expected_version":1}`, "transaction_update_proposal", []string{`{"transaction_id":"bad","wallet_id":"11111111-1111-4111-8111-111111111111","type":"income","amount":100,"expected_version":1}`, `{"transaction_id":"33333333-3333-4333-8333-333333333333","wallet_id":"11111111-1111-4111-8111-111111111111","type":"income","amount":100}`}},
+		{"propose_create_transaction", `{"wallet_id":"11111111-1111-4111-8111-111111111111","category_id":"22222222-2222-4222-8222-222222222222","type":"expense","amount":35000}`, "transaction_creation_proposal", []string{`{"wallet_id":"other","type":"expense","amount":1}`, `{"wallet_id":"11111111-1111-4111-8111-111111111111","type":"adjustment","amount":1}`, `{"wallet_id":"11111111-1111-4111-8111-111111111111","type":"expense","amount":1}`, `{"wallet_id":"11111111-1111-4111-8111-111111111111","category_id":"food","type":"expense","amount":1}`}},
+		{"propose_update_transaction", `{"transaction_id":"33333333-3333-4333-8333-333333333333","wallet_id":"11111111-1111-4111-8111-111111111111","category_id":"22222222-2222-4222-8222-222222222222","type":"income","amount":100,"expected_version":1}`, "transaction_update_proposal", []string{`{"transaction_id":"bad","wallet_id":"11111111-1111-4111-8111-111111111111","category_id":"22222222-2222-4222-8222-222222222222","type":"income","amount":100,"expected_version":1}`, `{"transaction_id":"33333333-3333-4333-8333-333333333333","wallet_id":"11111111-1111-4111-8111-111111111111","type":"income","amount":100}`, `{"transaction_id":"33333333-3333-4333-8333-333333333333","wallet_id":"11111111-1111-4111-8111-111111111111","category_id":"food","type":"income","amount":100,"expected_version":1}`}},
 		{"propose_delete_transaction", `{"transaction_id":"33333333-3333-4333-8333-333333333333","expected_version":1}`, "transaction_delete_proposal", []string{`{"transaction_id":"bad","expected_version":1}`, `{"transaction_id":"33333333-3333-4333-8333-333333333333"}`}},
 		{"propose_transfer_wallet", `{"source_wallet_id":"11111111-1111-4111-8111-111111111111","destination_wallet_id":"22222222-2222-4222-8222-222222222222","amount":100}`, "wallet_transfer_proposal", []string{`{"source_wallet_id":"11111111-1111-4111-8111-111111111111","destination_wallet_id":"11111111-1111-4111-8111-111111111111","amount":100}`}},
 		{"propose_create_category", `{"name":"Cà phê","kind":"expense","wallet_ids":[]}`, "category_creation_proposal", []string{`{"name":"","kind":"expense"}`, `{"name":"Bad","kind":"unknown"}`}},
@@ -123,6 +153,68 @@ func TestAdvisorWriteProposalsValidateWithoutMutation(t *testing.T) {
 			if _, err := tool.Execute(context.Background(), Principal{OwnerID: "owner-1"}, json.RawMessage(raw)); err == nil {
 				t.Fatalf("%s accepted invalid input %s", tc.name, raw)
 			}
+		}
+	}
+}
+
+// Regression for the cross-layer contract defect found before real-API
+// acceptance: TransactionHandler.validateTransactionInput returns HTTP 400
+// when category_id is absent, so the create/update proposal tools must refuse
+// the same shape instead of persisting a card the canonical handler cannot
+// execute. occurred_at stays optional because the handler defaults an omitted
+// instant to now.
+func TestAdvisorTransactionProposalsRequireCategoryUUID(t *testing.T) {
+	registry := NewAdvisorToolRegistry(NewFinanceQueryService(&financeReaderStub{}))
+	create, ok := registry.Lookup("propose_create_transaction")
+	if !ok {
+		t.Fatal("propose_create_transaction missing")
+	}
+	update, ok := registry.Lookup("propose_update_transaction")
+	if !ok {
+		t.Fatal("propose_update_transaction missing")
+	}
+	walletID := "11111111-1111-4111-8111-111111111111"
+	categoryID := "22222222-2222-4222-8222-222222222222"
+	transactionID := "33333333-3333-4333-8333-333333333333"
+	for _, raw := range []string{
+		`{"wallet_id":"` + walletID + `","type":"expense","amount":35000}`,
+		`{"wallet_id":"` + walletID + `","category_id":null,"type":"expense","amount":35000}`,
+		`{"wallet_id":"` + walletID + `","category_id":"","type":"expense","amount":35000}`,
+		`{"wallet_id":"` + walletID + `","category_id":"food","type":"expense","amount":35000}`,
+	} {
+		if _, err := create.Execute(context.Background(), Principal{OwnerID: "owner-1"}, json.RawMessage(raw)); err == nil {
+			t.Fatalf("a create proposal without a real category UUID must be rejected: %s", raw)
+		}
+	}
+	for _, raw := range []string{
+		`{"transaction_id":"` + transactionID + `","wallet_id":"` + walletID + `","type":"income","amount":100,"expected_version":1}`,
+		`{"transaction_id":"` + transactionID + `","wallet_id":"` + walletID + `","category_id":null,"type":"income","amount":100,"expected_version":1}`,
+		`{"transaction_id":"` + transactionID + `","wallet_id":"` + walletID + `","category_id":"food","type":"income","amount":100,"expected_version":1}`,
+	} {
+		if _, err := update.Execute(context.Background(), Principal{OwnerID: "owner-1"}, json.RawMessage(raw)); err == nil {
+			t.Fatalf("an update proposal without a real category UUID must be rejected: %s", raw)
+		}
+	}
+	// The now-required category never makes the instant required: a proposal
+	// with a category and no occurred_at stays valid and persists the
+	// proposed category on the card the web confirm later dispatches.
+	for _, tc := range []struct {
+		tool AdvisorTool
+		raw  string
+		view string
+	}{
+		{tool: create, raw: `{"wallet_id":"` + walletID + `","category_id":"` + categoryID + `","type":"expense","amount":35000}`, view: "transaction_creation_proposal"},
+		{tool: update, raw: `{"transaction_id":"` + transactionID + `","wallet_id":"` + walletID + `","category_id":"` + categoryID + `","type":"expense","amount":50000,"expected_version":1}`, view: "transaction_update_proposal"},
+	} {
+		result, err := tc.tool.Execute(context.Background(), Principal{OwnerID: "owner-1"}, json.RawMessage(tc.raw))
+		if err != nil || result.Status != "proposed" || result.ViewKind != tc.view {
+			t.Fatalf("a category-bearing proposal without occurred_at must stay valid: result=%+v err=%v", result, err)
+		}
+		var view struct {
+			CategoryID *string `json:"category_id"`
+		}
+		if json.Unmarshal(result.View, &view) != nil || view.CategoryID == nil || *view.CategoryID != categoryID {
+			t.Fatalf("the persisted proposal must carry the proposed category: %s", result.View)
 		}
 	}
 }
