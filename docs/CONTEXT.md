@@ -24,6 +24,15 @@ updated: 2026-12-10
 
 ## Ordinary transaction detail fields — local web, 2026-12-10
 
+The next independent parity design is
+[per-transaction Web Push](work/tickets/WEB-TRANSACTION-REMINDER-20261210-DETAIL_DESIGN.md)
+with proposed [ADR-033](decisions/ADR-033-transaction-reminder-web-push.md).
+It reuses registered owner browsers and the VAPID sender but requires a
+separate transaction/revision queue, worker, capability gate and fixed generic
+service-worker notification. Design only; no reminder delivery code or public
+behavior changed. The blocked PWA bootstrap work owns the same service-worker
+file, so those edits must wait for its design review.
+
 Disposable real API UI acceptance is blocked under Rule 10 after five
 test/fix cycles. The test drove create and one edit through real Chromium,
 Go and PostgreSQL, then the next clear edit hit a version conflict. A likely

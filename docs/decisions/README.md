@@ -2,6 +2,8 @@
 
 This folder stores Architecture Decision Records and other durable technical decisions.
 
+- [ADR-033 — Per-transaction Web Push reminder boundary](ADR-033-transaction-reminder-web-push.md): proposed separate transaction/revision queue reusing owner browser subscriptions, fixed private payload and lease-fenced delivery.
+
 - [ADR-032 — Web Push daily reminder boundary](ADR-032-web-push-daily-reminder.md): owner preference plus browser subscriptions, server-only push secrets, provider allowlist/DNS checks, capability-gated enabling and one claim per owner-local date; sender/UI remain deferred.
 - [ADR-031 — Debt as ledger transaction](ADR-031-debt-as-ledger-transaction.md): new debts move wallet balances; no backfill; accepted 2026-12-02, not implemented.
 - [ADR-030 — External owner-isolated Finance Assistant](ADR-030-external-finance-assistant.md): private Python/LangGraph runtime behind MyPocket auth, channel-isolated transcripts, shared memory and read-only finance access.

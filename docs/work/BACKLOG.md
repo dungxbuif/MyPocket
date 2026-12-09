@@ -20,6 +20,14 @@ updated: 2026-12-10
 
 ## Offline transaction continuation — 2026-12-10
 
+The [per-transaction browser reminder design](tickets/WEB-TRANSACTION-REMINDER-20261210-DETAIL_DESIGN.md)
+and proposed [ADR-033](../decisions/ADR-033-transaction-reminder-web-push.md)
+map the native local alert to a separate Web Push queue keyed by transaction
+and revision. Backend persistence/sender, client capability/editor, and worker
+payload/device acceptance remain implementation slices. This work is
+independent of the blocked real-API detail repeat-edit gate, except the final
+browser editor acceptance must resolve that gate first.
+
 The disposable real API UI gate for **Với**/**Địa điểm** is blocked under
 `AGENTS.md` Rule 10 after five test/fix cycles. Create and one edit reached the
 real Go/PostgreSQL server, but a second edit to clear details returned a

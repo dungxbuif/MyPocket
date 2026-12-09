@@ -18,6 +18,15 @@ updated: 2026-12-10
 
 ## Web ordinary transaction details — local, 2026-12-10
 
+Per-transaction browser reminder: **DESIGN ONLY**. Native scheduler, Go
+`remind_at` storage, existing daily Web Push boundary and service-worker
+handler were inspected with OpenCode DeepSeek V4.1 Flash. The
+[delivery design](tickets/WEB-TRANSACTION-REMINDER-20261210-DETAIL_DESIGN.md)
+and proposed [ADR-033](../decisions/ADR-033-transaction-reminder-web-push.md)
+specify separate transaction/revision jobs, owner-bound targets, cancellation,
+capability gating and OS delivery tests. No implementation, test PASS or UAT
+is claimed from this audit.
+
 Disposable real API UI acceptance: **FAIL/BLOCKED**, `cd app && npm run
 test:transaction-details-real-api`, five test/fix cycles under Rule 10. The
 new uncommitted Chromium/Go/PostgreSQL/Redis gate created a row and applied
