@@ -19,15 +19,16 @@ shared_fields:
   - active_phase
   - active_ticket
   - active_bug
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
-## Root web restoration — live, parity UAT in progress, 2026-12-08
+## Root web restoration — live, parity UAT in progress, 2026-12-09
 
-Protected `prod-0.0.11` passed app pipeline #173 and ops pipeline #174. The
-verified receipt and independent VM100 readback show API/worker/web 1/1 on the
-promoted digests, clean schema 63, and `WEB_PUSH_ENABLED=false` on API/worker.
-Public canonical root, deep links, assets, API health and OpenAPI returned 200.
+Protected `prod-0.0.12` at main commit `2a7f0a78` passed app pipeline #175 and
+ops pipeline #176, including deployment and production verification. The
+receipt pins API/worker and web image digests; public canonical root, Reports
+deep link, assets and API health returned 200. The release adds Reports month
+navigation.
 The `money-web` router ID is the catch-all for `money.dungxbuif.com`; the
 separate hostname `money-web.dungxbuif.com` is not declared. Authenticated
 deployed-host UAT and remaining parity-matrix rows are open. Browser reminder
@@ -63,8 +64,9 @@ the aggregate with no stale filter; 1440 px had no overflow. A fresh owner-B
 document painted only B's real values, B's cross-owner monthly report returned a
 real 404, and B's A-wallet Insider returned no rows. `test:reports-owner-switch`
 (7/7), `check:design`, `test:design` and `build` pass; no product source
-changed. Authenticated deployed-host Reports UAT remains open, and the Draft MR
-!34 month picker stays excluded.
+changed in that test-only slice. MR !34 subsequently merged and shipped in
+`prod-0.0.12`; Reports month navigation now passes 15/15 local Chromium checks.
+Authenticated deployed-host Reports UAT remains open.
 
 Protected `prod-0.0.9` and `prod-0.0.10` app pipelines passed but ops rolled
 back service images. The first attempt safely backed up and migrated schema

@@ -15,20 +15,18 @@ ai_fields:
 shared_fields:
   - queue_items
   - status
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
-## Root web restoration — active, 2026-12-08
+## Root web restoration — active, 2026-12-09
 
-Protected `prod-0.0.11` passed app pipeline #173 and ops pipeline #174. The
-verified receipt and VM100 readback show API/worker/web 1/1 at the promoted
-digests, clean schema 63 and Web Push explicitly disabled on API/worker. Public
-canonical root, deep links, assets, health and OpenAPI returned 200. The
-[release design](tickets/WEB-DAILY-REMINDER-MIGRATION63-RELEASE-DETAIL_DESIGN.md)
-records the schema gate; [release note](../releases/REL-0.0.11-20261208.md)
-records the rollout. Authenticated deployed-host UAT and remaining parity
-matrix rows are next. Browser reminder client Draft MR !17 remains blocked and
-outside main.
+Protected `prod-0.0.12` passed app pipeline #175 and ops pipeline #176 on
+main commit `2a7f0a78`; the receipt pins immutable API/worker/web digests and
+ops passed deployment plus production verification. Public canonical root,
+Reports deep link, assets and health returned 200. Reports month navigation is
+shipped; see [release note](../releases/REL-0.0.12-20261209.md). Authenticated
+deployed-host Reports UAT and remaining parity rows are next. Browser reminder
+client Draft MR !17 remains outside main.
 
 Protected `prod-0.0.8` passed app pipeline #167 and ops pipeline #168. Web,
 API and worker were 1/1 on VM100; the Pi5 edge route served the canonical
