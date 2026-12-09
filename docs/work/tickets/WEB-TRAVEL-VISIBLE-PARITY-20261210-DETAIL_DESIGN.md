@@ -117,6 +117,34 @@ with the same ID; it does not simulate a real committed response loss. The
 owner/session read fence and ledger owner check were added during independent
 review. Real API UI and deployed-host UAT remain open.
 
+## Disposable real-API browser acceptance plan — 2026-12-10
+
+Use a unique PostgreSQL database, loopback Redis, real Go migrations/API,
+Vite's root router and Chromium, following the existing disposable
+`jars-real-api.test.mjs` harness. Do not stub browser HTTP or insert seed rows
+through SQL. Create owner A/B using the development auth fixture, and seed
+wallet/category/ordinary transaction data through supported APIs. Read-only
+SQL may verify the final rows and cleanup must drop only the disposable DB.
+
+At `/account/travel`, use the actual editor and actions to create a scoped
+trip with an icon, edit its context and dates, clear them by sending `""`,
+change wallet scope to all with explicit `wallet_id:null`, and read back each
+field after reload. Assert one browser write per action and the real Go status.
+Open its detail and compare server totals/linked ledger with API and read-only
+SQL. Complete and reopen from the UI: completion deactivates, reopening leaves
+the trip inactive and retains linked transactions/totals. Check active,
+ended and completed grouping, 375/1440 px layout and no fatal console error.
+A fresh owner-B document must paint no A data; B's real cross-owner event,
+ledger and mutation calls return 404 and do not alter A's rows. Keep the
+existing fixture 7/7 and design/build gates green. The real-browser run is a
+local acceptance, not a deployed-host UAT or offline Travel proof.
+
+Do not copy the fixture's `context:null` clear behavior: Go PATCH preserves
+null/omitted context and dates and clears them only with `""`; wallet scope
+uses explicit null to clear. A create's stable client UUID can replay only
+with the same body; a changed body under that UUID returns 409. Manual link,
+offline queue and a live deployed-host owner journey remain separate gates.
+
 ## Risks, alternatives and reconciliation
 
 Rejected: using the current flat list as a “detail” substitute, assuming
