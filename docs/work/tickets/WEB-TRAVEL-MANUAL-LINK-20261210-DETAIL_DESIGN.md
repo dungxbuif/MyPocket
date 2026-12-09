@@ -83,3 +83,6 @@ within the same `sessionInstanceID`; focused Chromium was rerun green. The
 fixture proves a post-commit lost response and keyed replay, but a disposable
 real Go/PostgreSQL/Chromium run and authenticated deployed-host UAT remain open.
 Offline Travel linking is still not implemented.
+The focused existing Go handler/versioned Travel suite passes locally:
+`go test ./internal/controller/http -run
+'TestContractTravelLinkBumpsTheVersionAndReplays|TestTravel' -count=1`.
