@@ -233,6 +233,32 @@ Người dùng hỏi "Gợi ý hũ cho các khoản chi chưa phân bổ tháng 
 
 Giới hạn: tối đa 50 dòng; chỉ chi thường; không đổi mức hũ; không tạo hũ (dùng `propose_create_jar` nếu thiếu). Ghi chú có `#ten-hu` khớp tên hũ (bỏ dấu, chữ thường) được ưu tiên. Xem [JARS-AS-WALLET-CARDS](../../../work/tickets/JARS-AS-WALLET-CARDS-20261103-DETAIL_DESIGN.md).
 
+## Web budget proposal confirmation — implemented locally 2026-12-10
+
+Native `budget_confirmation` from both create/update proposal kinds is a
+reviewable, inert card until explicit confirmation. Web composition uses
+`SurfaceCard`, `Heading`, `Text`, `BaseButton` and `StatusMessage`; it shows
+the name, masked limit, start/end dates and optional wallet/category scope.
+Create and update use distinct labels. Unknown or incomplete action binding
+shows an explanation without a live confirmation control. A persisted applied,
+rejected or unavailable action is read-only. On click, the card captures the
+exact owner/access/refresh token lineage and sends one persisted action
+confirmation with `conversation_id` and `generation`; success requires the
+matching saved budget resource on first dispatch or an `applied` status on
+replay. An HTTP 200 `rejected` status is never success. Loading blocks repeats,
+and a changed session cannot finish
+the previous action or repaint a new owner's transcript. An ambiguous error
+keeps the proposal visible and asks for history reload before retry. The
+browser never writes a budget directly from the card. This contract is
+implemented in `FinanceAssistantPart` and tracked in
+[the design](../../../work/tickets/WEB-ASSISTANT-BUDGET-CONFIRMATION-20261210-DETAIL_DESIGN.md).
+The real-root Chromium fixture passes 12/12, including first-dispatch saved
+resource create/update, applied replay, rejected/unknown response, owner switch,
+same-owner re-login, masking and 375/1440 px layout. The adjacent jar card
+passes 9/9; `check:design`, `test:design`, `build` pass. The fixture uses
+synthetic owners and stubbed HTTP, so deployed-host authenticated UAT remains
+open.
+
 ## Web parity — `jar_assignment_confirmation` (2026-12-09)
 
 The browser Assistant now renders the same card in

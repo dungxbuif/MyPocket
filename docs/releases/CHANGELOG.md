@@ -10,6 +10,17 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: confirm Assistant budget proposals on web — 2026-12-10
+
+- The web Assistant now shows create/update budget proposals with name, masked
+  limit, dates and optional scope. The owner must confirm explicitly; the
+  browser uses the existing persisted action endpoint rather than writing a
+  budget directly. A matching saved-budget response or applied replay shows
+  success; rejected/unknown responses cannot. Session changes fence the action.
+  Local Chromium 12/12, adjacent jar card 9/9 and design/build gates pass.
+  Provider-backed and authenticated deployed-host UAT remain open; this is not
+  a production release.
+
 ## Unreleased: edit an offline-created transaction — 2026-12-10
 
 - A provisional ordinary transaction opens the editor. Before any HTTP send,

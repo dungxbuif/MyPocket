@@ -75,6 +75,8 @@ function normalizeType(type: string): string {
     transaction_search: "transaction_list",
     budget_progress: "budget_status",
     wallet_creation_proposal: "wallet_confirmation",
+    budget_creation_proposal: "budget_confirmation",
+    budget_update_proposal: "budget_confirmation",
   };
   return aliases[type] ?? type;
 }
@@ -122,6 +124,9 @@ export function FinanceAssistantPart({ type, data, masked = false, ownerID = "",
   }
   if (normalizedType === "jar_assignment_confirmation") {
     return <JarAssignmentConfirmation view={view} masked={masked} ownerID={ownerID} />;
+  }
+  if (normalizedType === "budget_confirmation") {
+    return <BudgetConfirmation view={view} masked={masked} ownerID={ownerID} />;
   }
   if (normalizedType === "product_help") {
     const sources = Array.isArray(view.sources) ? view.sources.slice(0, 5).map(record).filter((item): item is UnknownRecord => !!item && typeof item.id === "string" && typeof item.title === "string" && typeof item.excerpt === "string") : [];
@@ -468,6 +473,160 @@ function progress(value: unknown, target: unknown): number {
   if (current === null || limit === null || limit <= 0) return 0;
   return Math.round((current / limit) * 100);
 }
+
+type BudgetProposal = {
+  action: "create_budget" | "update_budget";
+  budgetID: string;
+  name: string;
+  limitAmount: number;
+  walletID: string;
+  categoryID: string;
+  startDate: string;
+  endDate: string;
+};
+
+/** A real calendar date in `YYYY-MM-DD` form that round-trips through UTC,
+ *  mirroring the native `AssistantBudgetProposal` proposal validation. */
+function budgetCalendarDate(value: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : null;
+}
+
+/** Only a well-formed server proposal envelope may render a review card. The
+ *  browser never invents or repairs missing name, limit or date fields. */
+function decodedBudgetProposal(view: UnknownRecord): BudgetProposal | null {
+  const action = stringValue(view.action).trim();
+  if (action !== "create_budget" && action !== "update_budget") return null;
+  const name = stringValue(view.name).trim();
+  const limitAmount = numberValue(view.limit_amount);
+  const startDate = budgetCalendarDate(stringValue(view.start_date).trim());
+  const endDate = budgetCalendarDate(stringValue(view.end_date).trim());
+  if (!name || name.length > 200 || limitAmount === null || limitAmount <= 0 || !startDate || !endDate || endDate < startDate) return null;
+  const budgetID = stringValue(view.budget_id).trim();
+  if (action === "update_budget" && !budgetID) return null;
+  return {
+    action,
+    budgetID,
+    name,
+    limitAmount,
+    walletID: stringValue(view.wallet_id).trim(),
+    categoryID: stringValue(view.category_id).trim(),
+    startDate,
+    endDate,
+  };
+}
+
+/** The first confirm dispatch returns the ordinary budget resource; only a
+ *  later action replay returns `status:"applied"`. Verify every proposed field
+ *  and the captured owner before treating that first resource as success. */
+function savedBudgetMatchesProposal(value: UnknownRecord, proposal: BudgetProposal, ownerID: string): boolean {
+  const id = stringValue(value.id).trim();
+  return !!id && (!proposal.budgetID || id === proposal.budgetID)
+    && stringValue(value.owner_id) === ownerID
+    && stringValue(value.name) === proposal.name
+    && numberValue(value.limit_amount) === proposal.limitAmount
+    && stringValue(value.start_date) === proposal.startDate
+    && stringValue(value.end_date) === proposal.endDate
+    && stringValue(value.wallet_id) === proposal.walletID
+    && stringValue(value.category_id) === proposal.categoryID;
+}
+
+function BudgetConfirmation({ view, masked, ownerID }: { view: UnknownRecord; masked: boolean; ownerID: string }) {
+  const proposal = decodedBudgetProposal(view);
+  if (!proposal) return <SurfaceCard tone="danger" padding="sm"><Text tone="danger">Đề xuất ngân sách chưa đủ dữ liệu để xác nhận.</Text></SurfaceCard>;
+  return <BudgetConfirmationCard view={view} proposal={proposal} masked={masked} ownerID={ownerID} />;
+}
+
+function BudgetConfirmationCard({ view, proposal, masked, ownerID }: { view: UnknownRecord; proposal: BudgetProposal; masked: boolean; ownerID: string }) {
+  const state = jarActionState(view);
+  const isUpdate = proposal.action === "update_budget";
+  const title = isUpdate ? "Đề xuất cập nhật ngân sách" : "Đề xuất tạo ngân sách";
+  const [saving, setSaving] = useState(false);
+  const [applied, setApplied] = useState(false);
+  const [rejected, setRejected] = useState(false);
+  const [error, setError] = useState("");
+  const inFlight = useRef(false);
+  const actionID = jarActionID(view);
+  const context = jarActionContext(view);
+  const isApplied = applied || state === "applied";
+  const readonly = isApplied || rejected || state === "unavailable" || state === "applying";
+
+  const confirm = async (): Promise<void> => {
+    if (saving || inFlight.current || readonly) return;
+    if (!actionID || !context) {
+      setError("Đề xuất ngân sách chưa đủ dữ liệu để xác nhận.");
+      return;
+    }
+    // Bind the whole confirm flow to the session that exists at the first
+    // click: the request Bearer and every post-await check use this snapshot,
+    // so a cross-owner handoff or a same-owner re-login can never finish the
+    // old session's persisted action.
+    const identity = captureSessionIdentity(ownerID);
+    if (!identity) {
+      setError("Phiên đăng nhập đã thay đổi. Vui lòng mở lại cuộc trò chuyện.");
+      return;
+    }
+    const stopIfSessionChanged = (): boolean => {
+      if (sessionIdentityCurrent(identity)) return false;
+      // A same-owner token rotation keeps this card mounted, so explain why
+      // the confirm stopped. A cross-owner handoff unmounted it and must
+      // paint nothing.
+      if (readSession()?.user.id === ownerID) setError("Phiên đăng nhập đã thay đổi. Vui lòng thử lại.");
+      return true;
+    };
+    inFlight.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      const response = await confirmAdvisorAction(actionID, { conversation_id: context.conversationID, generation: context.generation }, identity.token);
+      if (stopIfSessionChanged()) return;
+      const confirmed = record(response) ?? {};
+      const status = stringValue(confirmed.status).trim().toLowerCase();
+      // The first dispatch returns a budget resource; a replay returns an
+      // action status. A rejected/unknown status is never proof of success.
+      if (status !== "applied" && !(status === "" && savedBudgetMatchesProposal(confirmed, proposal, identity.ownerID))) {
+        if (status === "rejected") {
+          setRejected(true);
+        } else {
+          setError(`Đề xuất chưa được áp dụng${status ? ` (trạng thái: ${status})` : ""}. Tải lại lịch sử trò chuyện để xem trạng thái mới nhất.`);
+        }
+        return;
+      }
+      setApplied(true);
+    } catch (caught) {
+      if (stopIfSessionChanged()) return;
+      const detail = caught instanceof Error ? caught.message : "";
+      const guidance = isUpdate
+        ? "Không thể xác nhận cập nhật ngân sách. Thử lại sẽ không tạo ngân sách mới; nếu đề xuất đã áp dụng, tải lại lịch sử để xem kết quả."
+        : "Không thể xác nhận đề xuất ngân sách. Thử lại sẽ không tạo ngân sách mới; nếu đề xuất đã áp dụng, tải lại lịch sử để xem kết quả.";
+      setError(detail ? `${guidance} Chi tiết: ${detail}` : guidance);
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
+    }
+  };
+
+  return <SurfaceCard padding="sm" className="space-y-2" role="group" aria-label={title}>
+    <Heading as="h3" size="field">{title}</Heading>
+    <Text size="micro" tone="secondary">{isUpdate ? "Cập nhật ngân sách" : "Ngân sách mới"}</Text>
+    <Text weight="semibold">{proposal.name}</Text>
+    <div className="rounded-lg bg-row p-2"><Text size="micro" tone="secondary">Giới hạn</Text><Text weight="bold" numeric>{money(proposal.limitAmount, masked)}</Text></div>
+    <Text size="xs" tone="secondary">Thời gian: {proposal.startDate} → {proposal.endDate}</Text>
+    {proposal.walletID ? <Text size="xs" tone="secondary">Phạm vi ví: Ví đã chọn</Text> : null}
+    {proposal.categoryID ? <Text size="xs" tone="secondary">Danh mục: Danh mục đã chọn</Text> : null}
+    {isApplied ? <StatusMessage tone="success">{isUpdate ? "Đã cập nhật ngân sách sau khi bạn xác nhận." : "Đã tạo ngân sách sau khi bạn xác nhận."}</StatusMessage> : null}
+    {rejected ? <StatusMessage tone="danger">Đề xuất đã bị từ chối hoặc không còn hiệu lực. Tải lại lịch sử trò chuyện để xem trạng thái mới nhất.</StatusMessage> : null}
+    {state === "unavailable" && !rejected ? <StatusMessage>Đề xuất này không còn hiệu lực. Hãy yêu cầu trợ lý tạo đề xuất mới.</StatusMessage> : null}
+    {state === "applying" ? <StatusMessage>Đề xuất đang được xử lý.</StatusMessage> : null}
+    {!actionID || !context ? <StatusMessage>Đề xuất ngân sách chưa có liên kết hành động để xác nhận. Hãy yêu cầu trợ lý tạo đề xuất mới.</StatusMessage> : null}
+    {actionID && context && !readonly ? <>
+      {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
+      <BaseButton variant="secondary" size="sm" loading={saving} disabled={saving} onClick={() => void confirm()}>{isUpdate ? "Xác nhận cập nhật ngân sách" : "Xác nhận tạo ngân sách"}</BaseButton>
+    </> : null}
+  </SurfaceCard>;
+}
+
 
 function Metric({ label, value, masked, format = "money" }: { label: string; value: unknown; masked: boolean; format?: "money" | "count" }) {
   return <div className="rounded-lg bg-row p-2"><Text size="micro" tone="secondary">{label}</Text><Text size="sm" weight="bold" numeric>{format === "count" ? count(value, masked) : money(value, masked)}{format === "money" && value !== null ? "" : ""}</Text></div>;

@@ -16,6 +16,16 @@ shared_fields:
 updated: 2026-12-10
 ---
 
+## Web Assistant budget confirmation — local, 2026-12-10
+
+| Gate | Result |
+| --- | --- |
+| `cd app && npm run test:ai-advisor-budget-confirmation` | RED 10/10 before the card (unsupported fallback); a second RED exposed first-dispatch resource rejection. PASS 12/12 after the fix in real Chromium with synthetic owner-scoped HTTP: create/update, masked limit, one click-bound confirm, matching saved-budget resource or applied replay, 200 rejected/unknown, malformed binding, owner switch and same-owner re-login, 375/1440 px. |
+| `cd app && npm run test:ai-advisor-jar-assignment` | PASS 9/9 adjacent card regression. |
+| `cd app && npm run check:design`, `npm run test:design`, `npm run build` | PASS; design tests 7/7 and TypeScript/production Vite build. |
+| Deployed/provider acceptance | OPEN: real persisted budget proposal generation and authenticated deployed-host confirmation have not been exercised. Sibling jar/transaction/transfer/category confirmation cards remain separate parity work. |
+
+
 ## Web offline mutation ledger continuation — local, 2026-12-10
 
 | Gate | Result |

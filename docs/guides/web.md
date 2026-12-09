@@ -22,6 +22,25 @@ và nhóm chỉ lọc các giao dịch đã tải trong ví và kỳ đang chọ
 không xóa dữ liệu. **Xuất dữ liệu:** vào Tài khoản → Cài đặt → Xuất dữ liệu để
 tải CSV; hãy giữ tệp ở nơi riêng tư vì nó chứa giao dịch của tài khoản.
 
+## Đề xuất ngân sách trong Trợ lý
+
+Trong bản web đang phát triển, khi Trợ lý đề xuất tạo hoặc cập nhật ngân sách,
+thẻ **Đề xuất ngân sách** cho bạn xem tên, hạn mức, khoảng ngày và phạm vi ví
+hoặc danh mục trước khi quyết định. Mở thẻ không thay đổi ngân sách. Chỉ nút
+**Xác nhận tạo ngân sách** hoặc **Xác nhận cập nhật ngân sách** mới gửi yêu cầu
+cho máy chủ. Nếu trang báo đề xuất đã bị từ chối hoặc trạng thái chưa rõ, hãy
+tải lại lịch sử Trợ lý để kiểm tra trước khi thử tiếp. Chế độ che số dư cũng
+che hạn mức trên thẻ. Luồng này đã qua kiểm thử trình duyệt cục bộ với dữ liệu
+giả lập; bản production 0.0.12 chưa có và nghiệm thu có đăng nhập trên host
+vẫn còn mở.
+
+Tham chiếu cho AI agent: part `budget_confirmation` (kể cả alias
+`budget_creation_proposal`/`budget_update_proposal`) dùng
+`POST /api/v1/ai/advisor/actions/{action_id}/confirm` với
+`{conversation_id, generation}` từ thẻ đã lưu. Lần xác nhận đầu có thể trả
+resource ngân sách; lần phát lại trả `status:applied`. Không suy ra thành công
+chỉ từ HTTP 200; `status:rejected` là trạng thái không áp dụng.
+
 ## Đề xuất gán hũ trong Trợ lý
 
 Ở bản web đang chuẩn bị phát hành, khi Trợ lý đề xuất gán giao dịch vào hũ, thẻ

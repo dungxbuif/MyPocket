@@ -22,6 +22,18 @@ shared_fields:
 updated: 2026-12-10
 ---
 
+## Assistant budget confirmation parity — local, 2026-12-10
+
+The web Assistant now renders persisted create/update budget proposals as
+reviewable cards and sends the existing confirm action only after a click under
+the captured owner/session. The first backend dispatch returns a saved budget
+resource; a replay returns `status:applied`. Both are accepted only with the
+appropriate resource/status proof, while `rejected` and foreign-owner resources
+cannot claim success. Local real-Chromium fixture passes 12/12, adjacent jar
+card 9/9, design 7/7 and build. Provider-backed generation and authenticated
+deployed-host UAT remain open. Native transaction detail fields, Travel
+lifecycle/ledger and other Assistant proposal cards remain parity gaps.
+
 ## MyPocket web offline ledger parity — local continuation, 2026-12-10
 
 The next PWA full-network bootstrap slice stopped at the repository loop guard

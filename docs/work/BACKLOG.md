@@ -20,10 +20,26 @@ updated: 2026-12-10
 
 ## Offline transaction continuation — 2026-12-10
 
+Current-source parity audit found three user-visible gaps beyond deployed UAT:
+native transaction details (`Với`, `Địa điểm`, per-transaction reminder) are
+absent from the web form/model; Travel web lacks wallet scope, complete/reopen,
+trip ledger and manual link; Assistant web could not confirm persisted budget
+proposals. The budget card is now implemented locally under
+[its design](tickets/WEB-ASSISTANT-BUDGET-CONFIRMATION-20261210-DETAIL_DESIGN.md).
+Chromium 12/12 proves create/update review, first saved-budget response,
+applied replay, rejected result and owner/session fencing. Authenticated host
+UAT and sibling Assistant proposal cards remain open. Transaction detail fields
+and Travel lifecycle need their own implementation designs; a browser OS
+reminder requires a separate delivery decision. The
+2026-12-08 matrix's broad `present` labels are not sufficient proof for these
+subflows.
+
 PWA full-network bootstrap is blocked under `AGENTS.md` Rule 10 after five
-Chromium gate fix/test cycles. The current worker still caches the root without
-all production hashed assets; a new acceptance test and design note are WIP,
-with no service-worker product change. Human/design review must choose a
+Chromium gate fix/test cycles. The committed worker caches the root without
+all production hashed assets; a new acceptance test and design note are WIP.
+An unreviewed `app/public/sw.js` change appeared in the shared worktree after
+the checkpoint; it has not passed this gate or been accepted. Human/design
+review must choose a
 deterministic first-visit/worker-control test probe before resuming this slice.
 See [PWA bootstrap design](tickets/WEB-PWA-FULL-OFFLINE-BOOTSTRAP-20261210-DETAIL_DESIGN.md).
 
