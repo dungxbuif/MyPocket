@@ -123,8 +123,13 @@ unknown status is not. The card masks amounts and fences owner/session changes.
 Real Chromium 17/17, adjacent Jar 9/9 and Budget 12/12, TypeScript, design and
 build pass. A disposable real Go API/browser check now passes 1/1 for the
 persisted `create_transaction` card, one confirm and one ledger row, replay,
-reload and owner isolation. Configured-provider generation, the other six
-real-API actions and authenticated deployed-host UAT remain open. See the
+reload and owner isolation. Configured-provider generation, six-action parity
+and authenticated deployed-host UAT remain open. A second
+disposable six-action run now passes 1/1 for current API behavior but exposes
+unreviewed changes: an update without date/note resets both, and a category
+update without wallet scope/parent/icon clears or resets them. The update
+actions are not parity-accepted; see the
+[omitted-field bug](work/bugs/WEB-ASSISTANT-OMITTED-FIELDS-20261210.md). See the
 [design and evidence](work/tickets/WEB-ASSISTANT-GENERIC-CONFIRMATION-20261210-DETAIL_DESIGN.md).
 
 Follow-up category contract correction: the canonical transaction handler
@@ -135,8 +140,9 @@ replacement validation prevents null/empty/non-UUID category patches for
 transaction create/update/recategorize, while Budget category remains
 nullable. Go tool and repository RED/GREEN checks, web Chromium 17/17,
 adjacent Jar/Budget and design/build pass locally. The first disposable
-real-API/browser check passes for create; sibling actions and host acceptance
-are still open.
+real-API/browser check passes for create and the six sibling flow probes pass
+for current handler behavior. The two update omission defects, configured
+provider and host acceptance are still open.
 
 ## MyPocket web offline ledger parity — local continuation, 2026-12-10
 

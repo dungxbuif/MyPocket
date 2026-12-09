@@ -20,7 +20,8 @@ the observed HTTP 204. An applied replay may show success, while rejected,
 unknown, malformed and unbound proposals do not. In-flight confirmation is
 fenced to the exact login instance. Chromium 17/17 at compact and desktop
 widths, adjacent Jar 9/9 and Budget 12/12, design and build pass locally.
-Configured-provider, real-API and deployed-host acceptance are still open.
+Disposable real-API/browser checks pass for all seven actions with a scripted
+provider. Configured-provider and deployed-host acceptance are still open.
 [Decision and cases](../../../work/tickets/WEB-ASSISTANT-GENERIC-CONFIRMATION-20261210-DETAIL_DESIGN.md).
 
 Canonical category correction: transaction create/update proposals require a
@@ -29,6 +30,13 @@ An older persisted card missing that field shows a read-only explanation and
 asks for a new proposal. The `occurred_at` field remains optional; an omitted
 instant is supplied by the server at confirmation. The provider tool schema,
 web card and Chromium fixture were reconciled together.
+
+Real-API acceptance exposed an unresolved review failure for two update
+cards. An `update_transaction` proposal that omits date/note still resets the
+date to now and clears the note on confirm, although neither change appears
+on the card. An `update_category` proposal that omits wallet scope, parent or
+icon clears/resets those fields without displaying them. These flows are not
+parity-accepted. See the [bug and decision](../../../work/bugs/WEB-ASSISTANT-OMITTED-FIELDS-20261210.md).
 
 ## External runtime and channel adapters — candidate 2026-11-10
 

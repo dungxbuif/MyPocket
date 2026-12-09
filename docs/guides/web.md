@@ -182,8 +182,14 @@ và [kiểm toán offline](../work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md)
 Trong cuộc trò chuyện, Trợ lý có thể đề xuất thêm, sửa, xóa hoặc đổi danh mục
 giao dịch; chuyển tiền giữa hai ví; hoặc thêm, sửa danh mục. Kiểm tra số tiền,
 thời điểm, loại và các ví/danh mục được chọn trên thẻ trước khi bấm **Xác nhận**.
-Thời điểm có thể vắng mặt trong một đề xuất giao dịch hợp lệ; nếu
-không có thời điểm, máy chủ dùng thời gian hiện tại. Giao dịch cần một danh mục
+Thời điểm có thể vắng mặt trong một đề xuất tạo giao dịch hợp lệ; nếu
+không có thời điểm, máy chủ dùng thời gian hiện tại. **Với đề xuất sửa giao
+dịch, chưa nên xác nhận thẻ thiếu thời điểm hoặc ghi chú:** bản đang phát
+triển có thể chuyển ngày sang hiện tại và xóa ghi chú dù thẻ không báo.
+Tương tự, chưa nên xác nhận thẻ sửa danh mục nếu thẻ không cho kiểm tra phạm
+vi ví, danh mục cha và biểu tượng; các giá trị đó có thể bị xóa hoặc đặt lại.
+Chúng tôi đang xử lý [lỗi này](../work/bugs/WEB-ASSISTANT-OMITTED-FIELDS-20261210.md).
+Giao dịch cần một danh mục
 hợp lệ. Danh mục có thể thuộc loại
 thu, chi hoặc nợ. Thẻ xóa giao dịch có cảnh báo riêng. Không có thay đổi nào được gửi khi chỉ mở
 thẻ. Nếu kết quả chưa rõ, tải lại lịch sử trò chuyện để xem trạng thái mới nhất

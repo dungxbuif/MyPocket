@@ -118,6 +118,14 @@ authoritative boundary.
 | `propose_recategorize_transaction` | ordinary transaction UUID, category UUID, and required positive `expected_version` snapshot | validated `transaction_recategorize_proposal`; canonical transaction handler rejects transfer/credit/adjustment rows and stale snapshots |
 | `propose_assign_jar` | `month` (YYYY-MM) and `assignments[]` of `{transaction_id, jar_id (empty = unassign), reason}`, max 50 | `jar_assignment_proposal` card (part `jar_assignment_confirmation`). Server reads each transaction (owner-scoped) and rejects, per row and with a Vietnamese reason, income, wallet-transfer legs, credit rows, adjustments, internal-transfer category, duplicates, unknown/foreign ids and jars without an ACTIVE config in the transaction's account-local month. Each kept row stores the transaction's `expected_version`, note, amount, category name, date and proposed jar. Never writes. |
 
+Known update omission defect, reproduced against the real API on 2026-12-10:
+`propose_update_transaction` with no date/note resets the persisted date to
+server now and clears note at confirm; `propose_update_category` with no
+wallet scope/parent/icon clears the first two and resets icon to `tag`.
+The review card does not display these effects. Do not interpret the table's
+"optional" fields as safe partial-update semantics. See the
+[bug record](../work/bugs/WEB-ASSISTANT-OMITTED-FIELDS-20261210.md).
+
 Wallet proposals require positive target for goal wallets, positive credit limit
 for credit wallets, valid optional calendar dates and statement/due days1–31.
 Native action cards with persisted context require explicit confirmation through

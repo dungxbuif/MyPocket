@@ -82,16 +82,24 @@ records their canonical action endpoint, required first-dispatch resource
 proof, delete 204 proof and owner/session fences. Local real-Chromium
 coverage passes 17/17; adjacent Jar 9/9, Budget 12/12, TypeScript, design and
 build gates pass. A disposable real-API/browser checkpoint now passes 1/1 for
-`create_transaction`; configured FPT-provider generation, real-API checks for
-the six sibling actions and authenticated deployed-host UAT remain open.
+`create_transaction`; configured FPT-provider generation and authenticated
+deployed-host UAT remain open.
+The six-sibling disposable test now also passes 1/1 for the current handler
+responses, but it reproduced two unreviewed mutation defects in update cards.
+Those actions are **not parity-accepted**: a missing date/note on transaction
+update changes both values, and a missing scope/parent/icon on category update
+changes all three. See [omitted-field bug](bugs/WEB-ASSISTANT-OMITTED-FIELDS-20261210.md)
+for the design-review decision. Configured FPT generation and deployed-host
+UAT are still open.
 
 Canonical Assistant transaction category correction: the model tool schema,
 tool validator, web card and action-replacement validator now require a
 category UUID for transaction create/update, matching the transaction handler;
 recategorize replacement cannot erase its category. Older malformed cards are
 read-only with guidance. Go and Chromium regressions pass locally. The
-first disposable real-API/browser acceptance now passes for a category-bound
-`create_transaction` card; the six sibling actions remain the next gate.
+first disposable real-API/browser acceptance passes for a category-bound
+`create_transaction` card. Six sibling flows pass on a scripted provider, with
+the update omission defects above still open.
 
 The [Travel visible parity design](tickets/WEB-TRAVEL-VISIBLE-PARITY-20261210-DETAIL_DESIGN.md)
 now has a local implementation: wallet/icon editor, three lifecycle groups,

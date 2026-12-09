@@ -235,3 +235,22 @@ resolution is an API/proposal semantics decision and cannot be inferred from a
 passing fixture. Propose-time validation of ordinary row kind, transfer
 receipt shape and transient-confirm failure behavior are separate review
 findings; do not claim them resolved by the happy-path acceptance.
+
+### Six-action checkpoint and exposed bug — 2026-12-10
+
+`cd app && node --test scripts/assistant-generic-siblings-real-api.test.mjs`
+passed 1/1 after five test/fix cycles, all in the test harness. The provider
+fixture made 20 sequential turns, including a same-run wallet and category
+read required by `update_transaction`'s reference snapshots. The six
+persisted cards each received one browser confirm: update 200, delete 204,
+recategorize 200, transfer 201, category create 201, category update 200.
+API/read-only SQL proved effects and no replay duplicates; 375/1440 px
+reloads and fresh owner-B 404/isolation passed. The loopback provider is
+scripted, so configured FPT provider and deployed-host UAT remain open.
+
+The same run **reproduced** unreviewed changes on update proposals:
+`update_transaction` moved an omitted instant to now and cleared an omitted
+note; `update_category` cleared omitted wallet links/parent and reset its
+icon. This is a product parity defect, not a test failure. Details and the
+required semantics decision are tracked in
+[WEB-ASSISTANT-OMITTED-FIELDS-20261210](../bugs/WEB-ASSISTANT-OMITTED-FIELDS-20261210.md).
