@@ -16,6 +16,15 @@ shared_fields:
 updated: 2026-12-10
 ---
 
+## Web Travel visible parity — local, 2026-12-10
+
+| Gate | Result |
+| --- | --- |
+| `cd app && npm run test:travel-visible-parity` | RED 7/7 before implementation, then PASS 7/7 real Chromium at 375 px plus pure wire contract. Covers owner-bound grouping, wallet/icon editor, exact clear/null PATCH and readback, masked server ledger, complete/reopen, stable UUID across edited retry, and owner/session mutation fences. Browser HTTP is a fixture, not a live API. |
+| `cd backend && go test ./internal/controller/http -run TestTravel -count=1` | PASS locally on the existing Go handler contract. |
+| `cd app && npx tsc --noEmit`, `npm run check:design`, `npm run test:design`, `npm run build`, `git diff --check` | PASS locally; rerun after independent session-read and create-retry fixes. |
+| Acceptance still open | Disposable real API UI, authenticated deployed-host UAT, manual existing-transaction link and offline Travel writes. The PWA full-network bootstrap has a separate blocked design. |
+
 ## Web Assistant budget confirmation — local, 2026-12-10
 
 | Gate | Result |

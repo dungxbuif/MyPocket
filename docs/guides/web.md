@@ -22,6 +22,31 @@ và nhóm chỉ lọc các giao dịch đã tải trong ví và kỳ đang chọ
 không xóa dữ liệu. **Xuất dữ liệu:** vào Tài khoản → Cài đặt → Xuất dữ liệu để
 tải CSV; hãy giữ tệp ở nơi riêng tư vì nó chứa giao dịch của tài khoản.
 
+## Theo dõi chuyến đi bằng Travel Mode
+
+Trong bản web đang phát triển, mở **Tài khoản → Travel Mode** để tạo một chuyến,
+chọn biểu tượng và phạm vi **Tất cả ví** hoặc một ví. Danh sách chia chuyến đang
+áp dụng, đã kết thúc và đã hoàn tất. Chọn **Chi tiết** để xem giao dịch đã gắn,
+tổng thu và tổng chi; chế độ che số dư cũng che số tiền ở đây. Có thể bật nhiều
+chuyến, nhưng giao dịch mới chỉ tự gắn khi đúng một chuyến đang bật phù hợp với
+ví. **Đánh dấu hoàn tất** dừng tự gắn. **Mở lại** không tự bật chuyến; hãy bấm
+**Bật** nếu muốn áp dụng tiếp. Xóa chuyến chỉ gỡ liên kết, giữ giao dịch và số
+dư. Chỉnh sửa chuyến cần mạng; nếu lưu lỗi, nội dung nhập vẫn ở biểu mẫu để thử
+lại. Web chưa hỗ trợ gắn/gỡ chuyến thủ công cho giao dịch cũ hay lưu thay đổi
+Travel khi offline. Luồng này mới qua kiểm thử trình duyệt cục bộ; nghiệm thu
+có đăng nhập trên host còn mở.
+
+Tham chiếu cho AI agent (web Travel): `GET/POST/PATCH/DELETE
+/api/v1/travel/events`; `GET /api/v1/travel/events/{id}/transactions` trả
+`{event,income_total,expense_total,transactions}`; `POST
+/api/v1/travel/events/{id}/{activate|deactivate|complete|reopen}` đổi trạng
+thái. `wallet_id:null` nghĩa là mọi ví; bỏ qua `wallet_id` trên PATCH nghĩa là
+giữ nguyên. Muốn xóa `context`, `starts_on` hoặc `ends_on` trên PATCH, gửi chuỗi
+rỗng `""` (null hoặc bỏ qua sẽ giữ nguyên). Create có thể mang `id` UUID để
+retry cùng ID; nếu sửa payload sau một phản hồi mất, server có thể trả 409 và
+cần đọc lại danh sách trước khi tạo tiếp. Web hiện gửi Travel trực tuyến, không
+có outbox cho các route này.
+
 ## Đề xuất ngân sách trong Trợ lý
 
 Trong bản web đang phát triển, khi Trợ lý đề xuất tạo hoặc cập nhật ngân sách,

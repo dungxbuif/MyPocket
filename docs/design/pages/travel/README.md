@@ -1,7 +1,36 @@
 # Travel Mode — sự kiện gắn giao dịch
 
 Status: native implemented; owner/device UAT vẫn cần xác nhận.
-Entry: Tài khoản → Travel Mode. Web route cũ chỉ là lịch sử, không còn maintain.
+Entry: Tài khoản → Travel Mode. The native screen remains the visual authority;
+the web `/account/travel` route is active for functional parity under
+[WEB-TRAVEL-VISIBLE-PARITY-20261210](../../../work/tickets/WEB-TRAVEL-VISIBLE-PARITY-20261210-DETAIL_DESIGN.md).
+
+## Web functional parity contract — implemented locally 2026-12-10
+
+`TravelModePanel` composes the existing `SurfaceCard`, `Heading`/`Text`,
+`StatusMessage`, `StatusBadge`, `IconBadge`, `Divider`, `BaseButton`,
+`BaseBottomSheet`, `FormField`, `BaseTextInput` and `BaseSelect` bases. Its
+owner-bound list groups trips as **ĐANG ÁP DỤNG**, **ĐÃ KẾT THÚC** and
+**ĐÃ HOÀN TẤT**; each row shows native-equivalent state, date, spent/count,
+wallet scope and context, then opens a trip detail. Actions remain separate
+buttons, never a clickable wrapper. More than one trip may be active. The
+detail shows server totals, account-local linked ledger and complete/reopen;
+reopening does not reactivate.
+
+The editor offers the eight native icon options and the current owner's wallet
+scope or **Tất cả ví**. A clear on PATCH sends `""` for context/dates, explicit
+`null` for a changed wallet scope to all, and omits untouched optional fields.
+It retains the draft on error and identifies network failure as online-only.
+The root keys the panel by owner; stale list, wallet, ledger or mutation
+responses from a prior owner/session cannot paint or issue a new-owner read.
+Amounts obey the shell privacy mask. Empty/loading/error states are named.
+
+The real Chromium route harness passes 7/7 at 375 px, with owner switching,
+exact PATCH bodies, server ledger, masked totals, completion/reopening and a
+frozen create UUID across an edited retry. The pure wire contract test, Go
+Travel handler test, design gates and build pass locally. Manual linking of an
+existing transaction, offline Travel writes, real API UI acceptance and
+authenticated deployed-host UAT remain open; full native parity is not claimed.
 
 Travel Mode là một chiều ngữ cảnh của giao dịch, không phải loại ví. Màn hình
 dùng `MPSurfaceCard`, `MPButton`, `MPTextField`, `MPTextEditor`,
@@ -17,7 +46,7 @@ Danh sách Task 6 dùng một `MPSurfaceCard(style: .grouped)` với
 `MPGroupedRow` và `MPInsetDivider`. Glyph, badge, nút bật/tắt và overflow action
 đều là shared bases; khoảng cách dùng `MPMetrics`, không có màu, radius, header
 hoặc row clone cục bộ. Hành vi create/edit/delete/activate và timezone không đổi.
-Danh sách chia `ĐANG ÁP DỤNG` và `ĐÃ KẾT THÚC`; mỗi dòng hiển thị phạm vi
+Danh sách chia `ĐANG ÁP DỤNG`, `ĐÃ KẾT THÚC` và `ĐÃ HOÀN TẤT`; mỗi dòng hiển thị phạm vi
 `Tất cả ví` hoặc ví được chọn.
 
 ## Hành vi

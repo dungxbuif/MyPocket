@@ -10,6 +10,17 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: Travel Mode visible web parity — 2026-12-10
+
+- The web Travel screen now groups active, ended and completed trips, edits
+  wallet scope and icon, opens a server-backed trip ledger, masks amounts and
+  completes/reopens a trip. Clearing context/dates uses the server's PATCH
+  contract. A create retry keeps its client UUID even after an edited draft;
+  failures honestly require a network connection.
+- Local Chromium 7/7, pure contract, Go Travel handler, TypeScript, design and
+  build gates pass. Manual link, offline Travel writes, real API UI and
+  authenticated deployed-host UAT remain open. This is not a release.
+
 ## Unreleased: confirm Assistant budget proposals on web — 2026-12-10
 
 - The web Assistant now shows create/update budget proposals with name, masked
