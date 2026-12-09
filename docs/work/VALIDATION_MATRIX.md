@@ -20,6 +20,10 @@ updated: 2026-12-10
 
 | Gate | Result |
 | --- | --- |
+| Never-sent create cancellation | PASS locally: real Chromium IndexedDB outbox 105/105; owner/origin/state/attempt/lease guards and retained cancelled audit. Queue card 6/6; real root-page lifecycle 1/1 verifies confirmation, cancelled state, no POST, logout and owner isolation. Sent create dependencies and provisional create ledger remain OPEN. |
+
+| Gate | Result |
+| --- | --- |
 | Pure pending edit/delete projection | PASS: 15/15 unit cases include exact version, owner, newer base, terminal states, delete removal, balance deltas and immutable rows. |
 | Per-intent queue status | PASS: 5/5 focused component cases include owner filter, terminal controls and malformed body display. |
 | Durable terminal discard | PASS: real Chromium/IndexedDB outbox 80/80, including owner and state guards and retained cancelled audit row. |

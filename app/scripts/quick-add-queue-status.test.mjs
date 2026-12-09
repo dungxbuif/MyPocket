@@ -4,7 +4,8 @@
 // owner-bound outbox rows, the card must additionally show each waiting or
 // terminal `transaction.update` / `transaction.delete` intent with a human
 // action, a safe target hint and distinct state copy. Applied, cancelled,
-// create and foreign-owner rows never appear. Conflict/rejection offers only
+// and foreign-owner rows never appear. An unsent ordinary create may be
+// explicitly cancelled. Conflict/rejection offers only
 // explicit callbacks; the component never retries, rebases or calls the API.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -85,11 +86,11 @@ test("renders owner-matched update/delete intents under the aggregate card", () 
       body: { expected_version: 4 },
       lastErrorCode: "422_VALIDATION",
     }),
-    // Never rendered: terminal success/abandon, foreign owner, create intent.
+    // Never rendered: terminal success/abandon, foreign owner, applied create.
     row({ state: "applied", body: { ...row().body, note: "Đã áp dụng" } }),
     row({ state: "cancelled", targetId: "txn-cccccccccccc", body: { expected_version: 5 } }),
     row({ ownerId: "owner-b", state: "pending", body: { ...row().body, note: "Của người khác" } }),
-    row({ operation: "transaction.create", targetId: null, state: "pending", body: { ...row().body, note: "Tạo mới" } }),
+    row({ operation: "transaction.create", targetId: null, state: "applied", body: { ...row().body, note: "Tạo mới" } }),
   ];
 
   const html = render({
@@ -188,6 +189,31 @@ test("terminal actions are inert callbacks wired to the row, never background wo
   assert.match(source, /onReloadServer\?\.\(\)/, "reload is an explicit callback");
   assert.match(source, /onDiscard\?\.\(row\.rowId\)/, "discard reports the exact row id");
   assert.doesNotMatch(source, /fetch\(|openOfflineOutbox|enqueueMutation|retryNow/);
+});
+
+test("only an owner-matched never-sent create offers explicit cancellation", () => {
+  const unsent = row({ operation: "transaction.create", targetId: null, body: { type: "expense", amount: 18000, note: "Chưa gửi" } });
+  const html = render({
+    snapshot: snapshot({ pending: 3 }),
+    onRetry: () => undefined,
+    rows: [
+      unsent,
+      row({ operation: "transaction.create", targetId: null, state: "blockedAuth", body: { note: "Giữ chưa gửi" } }),
+      row({ operation: "transaction.create", targetId: null, state: "retryWait", attemptCount: 1, body: { note: "Đã thử gửi" } }),
+      row({ operation: "transaction.create", targetId: null, state: "sending", attemptCount: 1, leaseId: "lease", body: { note: "Đang gửi" } }),
+      row({ operation: "transaction.create", targetId: null, state: "pending", leaseExpiresAt: 99, body: { note: "Có hạn thuê" } }),
+      row({ operation: "transaction.create", targetId: null, state: "conflict", attemptCount: 1, body: { note: "Tạo lỗi" } }),
+      row({ operation: "transaction.create", targetId: null, ownerId: "owner-b", body: { note: "Khác chủ" } }),
+    ],
+    onCancelUnsentCreate: () => undefined,
+  });
+  assert.match(html, /Ghi chú: Chưa gửi/);
+  assert.match(html, /Ghi chú: Giữ chưa gửi/);
+  assert.match(html, /Ghi chú: Đã thử gửi/);
+  assert.match(html, /Ghi chú: Đang gửi/);
+  assert.doesNotMatch(html, /Khác chủ/);
+  assert.doesNotMatch(html, /Tạo lỗi|Tải sổ mới|Bỏ yêu cầu/);
+  assert.equal(html.match(/<button[^>]*>Bỏ giao dịch chưa gửi<\/button>/g)?.length, 2);
 });
 
 test.after(async () => {

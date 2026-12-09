@@ -387,6 +387,26 @@ export function FinancePrototypePage() {
     }
   };
 
+  const cancelUnsentCreate = async (rowId: string): Promise<void> => {
+    const ownerId = auth.phase === "authenticated" ? auth.user?.id ?? "" : "";
+    const sessionInstanceID = readSession()?.sessionInstanceID;
+    if (!ownerId || !window.confirm("Bỏ giao dịch chưa gửi? Yêu cầu này sẽ không được gửi lên máy chủ.")) return;
+    let outbox: Awaited<ReturnType<typeof openOfflineOutbox>> | null = null;
+    try {
+      outbox = await openOfflineOutbox({ ownerId });
+      const current = readSession();
+      if (current?.user.id !== ownerId || current.sessionInstanceID !== sessionInstanceID) return;
+      await outbox.cancelUnsentCreate(rowId);
+      if (readSession()?.sessionInstanceID === sessionInstanceID) void queueLifecycleRef.current?.refresh();
+    } catch {
+      // If a send raced the click, the atomic outbox guard leaves the intent
+      // untouched; refresh to show its current state.
+      if (readSession()?.sessionInstanceID === sessionInstanceID) void queueLifecycleRef.current?.refresh();
+    } finally {
+      await outbox?.close().catch(() => undefined);
+    }
+  };
+
   if (isLoggingOut || auth.phase === "checking") {
     return <AuthLoadingScreen />;
   }
@@ -422,7 +442,7 @@ export function FinancePrototypePage() {
         immersive={tab === "assistant"}
         showHeader={tab !== "assistant" && location.pathname !== "/jars" && !location.pathname.startsWith("/months/") && !location.pathname.startsWith("/account/groups") && !location.pathname.startsWith("/account/wallets")}
       >
-        {tab === "assistant" ? null : <QuickAddQueueStatus snapshot={queueSnapshot} rows={ownerQueueRows} onRetry={() => { void queueLifecycleRef.current?.retryNow(); }} onReloadServer={() => { void navigate({ to: "/transactions" }); setTransactionRefresh(value => value + 1); }} onDiscard={rowId => { void discardTerminalMutation(rowId); }} />}
+        {tab === "assistant" ? null : <QuickAddQueueStatus snapshot={queueSnapshot} rows={ownerQueueRows} onRetry={() => { void queueLifecycleRef.current?.retryNow(); }} onReloadServer={() => { void navigate({ to: "/transactions" }); setTransactionRefresh(value => value + 1); }} onDiscard={rowId => { void discardTerminalMutation(rowId); }} onCancelUnsentCreate={rowId => { void cancelUnsentCreate(rowId); }} />}
         {location.pathname === "/" ? <OverviewPanel masked={masked} refreshKey={transactionRefresh} /> : null}
         {location.pathname === "/jars" ? <JarManagementPanel masked={masked} refreshKey={transactionRefresh} /> : null}
         {/\/months\/[^/]+$/.test(location.pathname) ? <MonthDetailPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} month={decodeURIComponent(location.pathname.split("/").at(-1) ?? "")} masked={masked} refreshKey={transactionRefresh} /> : null}

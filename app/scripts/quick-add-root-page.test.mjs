@@ -380,6 +380,18 @@ window.__h = {
       return { conflict: conflict.idempotencyKey, pending: pending.idempotencyKey };
     } finally { await outbox.close(); }
   },
+  async seedUnsentCreate() {
+    const outbox = await openOfflineOutbox({ ownerId: "owner-a" });
+    try {
+      const row = await outbox.enqueue({
+        operation: "transaction.create", idempotencyKey: crypto.randomUUID(),
+        body: { wallet_id: "wallet-a", category_id: "category-a", jar_id: null,
+          type: "expense", amount: 17000, occurred_at: new Date().toISOString(),
+          included_in_reports: true, travel_event_id: null, note: "Tạo chưa gửi" },
+      });
+      return row.idempotencyKey;
+    } finally { await outbox.close(); }
+  },
   async makeRetryReady(key) {
     const db = await openDb(OUTBOX_DB);
     try {
@@ -731,6 +743,7 @@ test("root page quick add offline lifecycle: stored bootstrap, queue card, wake 
     await waitFor(async () => (await evaluate("window.__h.cacheRecord('owner-a','transactions')"))?.data?.length === 0, "authenticated ledger GET to seed the transaction cache");
     await evaluate("window.__h.seedLedgerCache()");
     const seededMutations = await evaluate("window.__h.seedQueueMutations()");
+    const unsentCreateKey = await evaluate("window.__h.seedUnsentCreate()");
     await call("Page.navigate", { url: `http://127.0.0.1:${port}/transactions?net=offline` });
     await waitFor(async () => (await evaluate("typeof window.__h")) === "object", "the offline transactions document");
     await waitFor(() => hasText("Sửa từ sổ lưu ngoại tuyến"), "the cached transaction after offline document reload", 30_000);
@@ -749,6 +762,11 @@ test("root page quick add offline lifecycle: stored bootstrap, queue card, wake 
     await evaluate("window.__h.clickText('Bỏ yêu cầu')");
     await waitFor(async () => (await evaluate(`window.__h.rowState(${JSON.stringify(seededMutations.conflict)})`)) === "cancelled", "the conflicting mutation to be cancelled without an API write");
     await waitFor(async () => !(await hasText("Sửa bị xung đột")), "the discarded conflict to disappear from the active queue card");
+    await waitFor(() => hasText("Tạo chưa gửi"), "the never-sent create in the owner queue");
+    await evaluate("window.__h.clickText('Bỏ giao dịch chưa gửi')");
+    await waitFor(async () => (await evaluate(`window.__h.rowState(${JSON.stringify(unsentCreateKey)})`)) === "cancelled", "the never-sent create to cancel durably");
+    await waitFor(async () => !(await hasText("Tạo chưa gửi")), "the cancelled create to leave the active queue");
+    assert.equal((await config()).creates.length, 0, "cancelling the never-sent create makes no financial POST");
     await evaluate("window.__h.clickText('Tài khoản')");
     await waitFor(() => hasText("Đăng xuất"), "the account panel after cached-ledger use");
     await evaluate("window.__h.clickText('Đăng xuất')");

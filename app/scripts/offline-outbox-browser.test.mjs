@@ -282,6 +282,74 @@ const suite = String.raw`async () => {
   check("same-owner resume claims the oldest blocked row", !!claimE && claimE.row.rowId === rowE.rowId, claimE && claimE.row.rowId);
   await a.settle({ rowId: rowE.rowId, leaseId: claimE.leaseId, outcome: { type: "applied", resourceIds: ["tx-e"] } });
 
+  // Unsent create cancellation: one owner-scoped atomic transition to
+  // cancelled. The audit row keeps the frozen body/key, the sender can never
+  // claim it, and anything sent, attempted, applied or terminal refuses with
+  // no write.
+  const u = await mod.openOfflineOutbox({ ownerId: "owner-ucel", origin: "https://api.example.com/ucel", leaseDurationMs: 60000 });
+  check("cancelUnsentCreate API exists", typeof u.cancelUnsentCreate === "function");
+  if (typeof u.cancelUnsentCreate === "function") {
+    const uKey = crypto.randomUUID();
+    const uBody = Object.assign({}, txBody, { amount: 4242 });
+    const uRow = await u.enqueue({ operation: "transaction.create", idempotencyKey: uKey, body: uBody });
+    const uCancelled = await u.cancelUnsentCreate(uRow.rowId);
+    check("unsent create becomes cancelled", uCancelled.state === "cancelled", uCancelled.state);
+    check("cancelled audit row keeps rowId/key/attempt identity", uCancelled.rowId === uRow.rowId && uCancelled.idempotencyKey === uKey && uCancelled.attemptCount === 0);
+    check("cancelled audit row keeps the frozen body", JSON.stringify(uCancelled.body) === JSON.stringify(uRow.body) && Object.isFrozen(uCancelled.body));
+    check("cancelled audit row clears scheduling fields", uCancelled.leaseId === null && uCancelled.leaseExpiresAt === null && uCancelled.nextAttemptAt === null);
+    const uAfterCancel = await u.list();
+    check("cancelled audit row is retained in the queue", uAfterCancel.length === 1 && uAfterCancel[0].state === "cancelled" && uAfterCancel[0].rowId === uRow.rowId);
+    check("cancelled create is never claimed", (await u.claimNext()) === null);
+    check("cancelled create cannot be cancelled twice", (await codes(() => u.cancelUnsentCreate(uRow.rowId))) === "invalid_state");
+
+    const uRowB = await u.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, uBody, { amount: 1111 }) });
+    const uStranger = await mod.openOfflineOutbox({ ownerId: "owner-stranger", origin: "https://api.example.com/ucel" });
+    check("another owner cannot cancel an unsent create", (await codes(() => uStranger.cancelUnsentCreate(uRowB.rowId))) === "invalid_state");
+    await uStranger.close();
+    const uOtherOrigin = await mod.openOfflineOutbox({ ownerId: "owner-ucel", origin: "https://other.example.com" });
+    check("another origin cannot cancel an unsent create", (await codes(() => uOtherOrigin.cancelUnsentCreate(uRowB.rowId))) === "invalid_state");
+    await uOtherOrigin.close();
+    check("unknown row cannot be cancelled", (await codes(() => u.cancelUnsentCreate("no-such-row"))) === "invalid_state");
+    const uRefusedRow = (await u.list()).find((row) => row.rowId === uRowB.rowId);
+    check("refused cancel leaves the row untouched", uRefusedRow.state === "pending" && uRefusedRow.attemptCount === 0 && uRefusedRow.updatedAt === uRowB.updatedAt && JSON.stringify(uRefusedRow.body) === JSON.stringify(uRowB.body));
+
+    await u.blockForAuth();
+    const uBlockedCancel = await u.cancelUnsentCreate(uRowB.rowId);
+    check("blocked unsent create is cancellable", uBlockedCancel.state === "cancelled" && uBlockedCancel.idempotencyKey === uRowB.idempotencyKey);
+
+    await u.resumeAuth();
+    const uRowC = await u.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, uBody, { amount: 5252 }) });
+    const uClaim = await u.claimNext();
+    check("sending create cannot be cancelled as unsent", !!uClaim && uClaim.row.rowId === uRowC.rowId && (await codes(() => u.cancelUnsentCreate(uRowC.rowId))) === "invalid_state");
+    const uSending = (await u.list()).find((row) => row.rowId === uRowC.rowId);
+    check("refused sending cancel left the lease untouched", uSending.state === "sending" && uSending.leaseId === uClaim.leaseId && uSending.attemptCount === 1);
+
+    await u.settle({ rowId: uRowC.rowId, leaseId: uClaim.leaseId, outcome: { type: "retry", at: base + 90000, errorCode: "timeout" } });
+    check("retried create cannot be cancelled as unsent", (await codes(() => u.cancelUnsentCreate(uRowC.rowId))) === "invalid_state");
+    await u.blockForAuth();
+    check("attempted blocked create cannot be cancelled", (await codes(() => u.cancelUnsentCreate(uRowC.rowId))) === "invalid_state");
+    await u.resumeAuth();
+    const uPendingAttempted = (await u.list()).find((row) => row.rowId === uRowC.rowId);
+    check("resumed attempted create is pending again", uPendingAttempted.state === "pending" && uPendingAttempted.attemptCount === 1);
+    check("attempted pending create cannot be cancelled as unsent", (await codes(() => u.cancelUnsentCreate(uRowC.rowId))) === "invalid_state");
+    const uClaim2 = await u.claimNext();
+    check("resumed attempted create is claimable again", !!uClaim2 && uClaim2.row.rowId === uRowC.rowId && uClaim2.row.attemptCount === 2);
+    await u.settle({ rowId: uRowC.rowId, leaseId: uClaim2.leaseId, outcome: { type: "applied", resourceIds: ["tx-ucel"] } });
+    check("applied create cannot be cancelled as unsent", (await codes(() => u.cancelUnsentCreate(uRowC.rowId))) === "invalid_state");
+
+    const uRowD = await u.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, uBody, { amount: 6363 }) });
+    const uClaimD = await u.claimNext();
+    await u.settle({ rowId: uRowD.rowId, leaseId: uClaimD.leaseId, outcome: { type: "rejected", errorCode: "VALIDATION_ERROR" } });
+    check("rejected create cannot be cancelled as unsent", (await codes(() => u.cancelUnsentCreate(uRowD.rowId))) === "invalid_state");
+
+    const uTransfer = await u.enqueue({ operation: "transfer.create", idempotencyKey: crypto.randomUUID(), body: { source_wallet_id: "w1", destination_wallet_id: "w2", amount: 700, occurred_at: "2026-12-08T03:00:00Z" } });
+    check("transfer.create cannot be cancelled through this API", (await codes(() => u.cancelUnsentCreate(uTransfer.rowId))) === "invalid_state");
+    const uUpdate = await u.enqueue({ operation: "transaction.update", idempotencyKey: crypto.randomUUID(), targetId: "tx-ucel-target", body: updateBody });
+    check("unsent mutation cannot be cancelled through this API", (await codes(() => u.cancelUnsentCreate(uUpdate.rowId))) === "invalid_state");
+    check("kept every owner-ucel audit row", (await u.list()).length === 6);
+  }
+  await u.close();
+
   // Storage failures fail closed: no in-memory or keyless fallback.
   const realOpen = indexedDB.open;
   indexedDB.open = function () { throw new DOMException("denied", "SecurityError"); };

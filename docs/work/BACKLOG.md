@@ -20,6 +20,14 @@ updated: 2026-12-10
 
 ## Offline transaction continuation — 2026-12-10
 
+The next local dependency slice now lets the owner cancel an ordinary create
+from the queue only while it is provably never sent (atomic outbox guard,
+confirmation, retained audit row). Real Chromium IndexedDB 105/105, queue UI
+6/6 and root lifecycle 1/1 pass. Still open: client-generated row IDs,
+provisional create rows in the ledger, edits/deletes after an attempted create,
+and the remaining native parity work. See the
+[dependency design](tickets/WEB-OFFLINE-CREATED-ROW-DEPENDENCIES-20261210-DETAIL_DESIGN.md).
+
 Local web slice: owner-bound per-intent queue UI, exact-version pending
 edit/delete projection over the cached ledger, and confirmed discard of only
 terminal conflicts/rejections are implemented. Still open: dependent writes

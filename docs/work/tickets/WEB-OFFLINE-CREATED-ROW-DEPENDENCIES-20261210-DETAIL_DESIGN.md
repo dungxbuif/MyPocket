@@ -1,0 +1,139 @@
+---
+artifact_type: detail_design
+id: WEB-OFFLINE-CREATED-ROW-DEPENDENCIES-20261210
+status: in_progress
+owner: ai
+updated: 2026-12-10
+source: WEB-MOBILE-PARITY-20261208-MATRIX
+---
+
+# Web offline-created transaction dependencies — detail design
+
+## Problem and authority
+
+The web durable outbox can create an ordinary transaction offline, but that
+create has no stable client row ID in its frozen body. The transaction ledger
+does not project it, and a user cannot safely edit or delete it until a server
+GET returns the row. Native iOS derives a stable row ID from the intent key,
+shows the local row, coalesces an edit/delete into a create only while it is
+provably unsent, and queues a versioned dependent change after any attempt.
+See [offline parity audit](WEB-OFFLINE-PARITY-20261208-AUDIT.md),
+[prior edit/delete design](WEB-OFFLINE-TRANSACTION-EDIT-DELETE-20261209-DETAIL_DESIGN.md),
+`mobile-ios/MyPocketIOS/Core/Offline/{FinancialMutationQueue,OutboxStore,OutboxModels,SyncEngine}.swift`,
+and [transactions screen contract](../../design/pages/transactions/README.md).
+
+## Decision
+
+For a newly queued ordinary `transaction.create`, derive one RFC 4122 UUID
+row ID from the frozen UUID idempotency key and the native `row` role. Persist
+it as `body.id` before the first enqueue. An existing durable create without
+`body.id` retains its historical frozen payload and must never acquire a new
+ID under the same key after an attempt. Its row remains visible in the queue
+but dependent edit/delete must wait for a verified server row. The server
+supports keyed client IDs; `client_ids` remains a mandatory capability gate.
+
+Project an owner-bound waiting create as a clearly provisional row in the
+transaction list, with its client ID and a pending marker. Apply server rows
+and queued intents by identity and exact version; a server row with that ID
+replaces the provisional create after a valid receipt/read. The UI may open
+only a new client-ID create through the ordinary editor. Transfer, adjustment,
+credit, travel and special rows retain their existing editing policies.
+
+For a delete on a queued client-ID create:
+
+1. In one IndexedDB readwrite transaction, if the create is still `pending` or
+   `blockedAuth`, `attemptCount === 0`, and has no active lease, mark it
+   `cancelled`. No DELETE and no create POST follows. The cancelled row remains
+   as an audit record. A subsequent sender claim cannot pick it up.
+2. If the create is `sending`, `retryWait`, `applied`, or has ever been
+   attempted, never cancel it as if unsent. Persist a new dependent
+   `transaction.delete` with a fresh UUID key and the same client target ID.
+   The head create must obtain a verified applied receipt first. Then the
+   delete uses the receipt/server version (initially 1), with
+   `Mutation-Contract: 2` and a fresh authenticated capability check. A failed
+   parent holds the child; a logout holds both for the same owner. The sender
+   never drops an ambiguous create in order to make the delete look complete.
+3. A second dependent mutation for the target is refused until the first
+   resolves. Terminal parent conflict/rejection exposes a joined recovery
+   action; discarding that parent also cancels the dependent child in the same
+   owner-bound transaction. No silent rebase or key reuse for a replacement.
+
+For an update before first send, native rewrites an unsent create in place. The
+web must support that atomically or explicitly keep the provisional row
+read-only; it must not enqueue a PATCH before the parent exists on the server.
+After first attempt, an update follows the same verified-parent dependency and
+receipt-version rule as delete. This design prefers the native coalescing path
+once a keyed-create body rewrite and UI draft are tested together.
+
+## Touched contracts and implementation order
+
+The first independently verifiable slice is **unsent create cancellation from
+the durable queue card**. It needs only an owner-scoped atomic outbox transition
+and an explicit confirmed control, and is safe for historical creates without
+client IDs. It does not claim that the create appeared in the ledger or that a
+sent create was deleted. Client IDs, projection and sent-parent dependencies
+follow with their own real-API proof.
+
+- `app/src/services/transactions.ts`: deterministic client ID derivation and
+  create-body field; no new endpoint or backend schema.
+- `app/src/services/offlineOutbox.ts`: preserve old rows, add atomic unsent
+  cancellation and dependent enqueue/claim gates; retain owner/origin scope,
+  stable keys and CAS lease semantics.
+- `app/src/services/offlineReceipts.ts`, `offlineSender.ts`: verify the returned
+  client ID and version, persist/resolve receipt version for the child, and
+  hold a child while its parent lacks a verified receipt. No keyless fallback.
+- `app/src/services/transactionLedgerProjection.ts`: paint provisional create,
+  then its dependent update/delete without double counting a matching server
+  row. It cannot turn a terminal failure into a confirmed ledger change.
+- `QuickAddSheet`, `TransactionsPanel`, `QuickAddQueueStatus` and root page:
+  expose pending create and delete, distinguish “never sent” cancellation from
+  “sent, delete queued,” and keep owner/session-instance fencing. Compose with
+  `ScreenHeader`, `TransactionItem`, `StatusMessage`, `SurfaceCard`, `Text` and
+  `BaseButton`; no new control styling or clickable wrappers.
+
+## Risks, alternatives and verification
+
+Reject deleting a create from the IndexedDB row unconditionally: the server
+may have committed an attempted POST whose response was lost. Reject a new
+server-generated ID per retry: a later DELETE could target the wrong row and
+duplicate the original write. Reject speculative `expected_version=1` sent
+before the create receipt: a failed or changed create must hold its child.
+
+RED before implementation: real Chromium/IndexedDB cases for unsent create
+cancel (zero writes), sending/retry create followed by delete (one POST then
+one keyed DELETE with version 1), lost create response replay, terminal parent
+hold/discard cascade, cross-owner isolation, restart and duplicate child guard.
+Add a root UI case that queues a create, closes the sheet, sees its provisional
+row, deletes it, and verifies the queue/ledger state after full document
+reload. A disposable Go/PostgreSQL/Redis/Chromium case must read back one
+created-then-deleted row and no live balance effect after an ambiguous first
+POST response. Run focused tests, `check:design`, `test:design`, `typecheck`,
+`build`, and `git diff --check`. Keep deployed-host UAT separate.
+
+Internal reconciliation: this ticket, offline runtime design, transaction
+screen contract, parity matrix, backlog, context, validation matrix and
+changelog. Public reconciliation: human transaction guide and stable Markdown
+offline API reference; update both when the browser flow exists. No release
+tag, migration, or production deployment is part of this work item.
+
+## Known unknowns before implementation
+
+- Confirm the web's create receipt validator currently proves `body.id` when
+  present and how its type encodes resource versions; strengthen if missing.
+- Confirm native UUID derivation bytes and case conversion with a golden
+  vector, rather than relying on a matching-looking UUID.
+- Confirm whether the current sender's FIFO claim already stops at a terminal
+  parent or advances to later independent rows; dependent holds must not block
+  unrelated owner writes.
+
+## First slice implementation and proof — 2026-12-10
+
+`offlineOutbox.cancelUnsentCreate` now performs the atomic owner/origin/state/
+attempt/lease check and leaves a cancelled audit row. The root queue card
+lists eligible creates and calls this method only after explicit confirmation.
+It refreshes the owner queue after a success or a claim race. Real Chromium
+IndexedDB outbox passes 105/105, queue card passes 6/6, and the root-page
+offline lifecycle passes 1/1 including zero POST from the cancelled create,
+logout purge and owner B isolation. TypeScript passes. The subsequent client
+ID, ledger projection and sent-parent dependency parts of this design remain
+unimplemented; this proof is deliberately narrower than full native parity.

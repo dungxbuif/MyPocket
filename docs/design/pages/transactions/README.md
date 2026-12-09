@@ -229,6 +229,11 @@ durable runtime as creates, not the legacy unkeyed `PATCH`/`DELETE`.
   intent `cancelled` and retains its audit row. It sends no HTTP request and
   never rebases automatically; a later edit uses the fresh row/version and a
   new key.
+- The queue card also lists an ordinary create while waiting to send. If its
+  durable row has never been attempted or leased, it offers **Bỏ giao dịch
+  chưa gửi** with confirmation. The owner-bound IndexedDB transition retains
+  a cancelled audit row and prevents any later POST. An attempted create has
+  no cancel control; its server outcome must be resolved before deleting it.
 - Known gaps: deleting offline-created rows, dependent intent chains, and
   proof that the PWA document itself loads with the entire network disabled.
 - Proof: `offline-receipts` 18/18, `offline-sender` 21/21, `sync-capabilities`

@@ -128,6 +128,16 @@ export type OfflineOutbox = {
   settle: (input: { rowId: string; leaseId: string; outcome: OfflineOutboxOutcome }) => Promise<OfflineOutboxRow>;
   /** Explicitly abandon a terminal update/delete failure; retains the audit row. */
   cancelTerminal: (rowId: string, now?: number) => Promise<OfflineOutboxRow>;
+  /**
+   * Cancel an unsent `transaction.create` in one IndexedDB readwrite
+   * transaction: allowed only while this owner's row is still `pending` or
+   * `blockedAuth` with `attemptCount === 0` and no lease, so no POST DELETE or
+   * create replay can follow. The row is kept as a `cancelled` audit record
+   * with its frozen body and idempotency key, and `claimNext` can never pick
+   * it up. Any sent, attempted, applied or terminal row throws `invalid_state`
+   * without writing.
+   */
+  cancelUnsentCreate: (rowId: string, now?: number) => Promise<OfflineOutboxRow>;
   /** Logout: hold pending/sending/retry rows for this owner. */
   blockForAuth: (now?: number) => Promise<void>;
   /** Same-owner login: release this owner's held rows. */
@@ -593,6 +603,46 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
       }
     });
 
+  const cancelUnsentCreate: OfflineOutbox["cancelUnsentCreate"] = (rowId, now = Date.now()) =>
+    run(async () => {
+      if (!identifier(rowId) || !Number.isSafeInteger(now) || now < 0) invalid("cancel input");
+      const transaction = database.transaction(INTENTS, "readwrite");
+      const finished = transactionDone(transaction);
+      finished.catch(() => undefined);
+      try {
+        const store = transaction.objectStore(INTENTS);
+        const stored = (await requestValue(store.get(rowId))) as OfflineOutboxRow | undefined;
+        const row = stored ? normalizeStoredRow(stored) : undefined;
+        if (
+          !row || row.ownerId !== ownerId || row.origin !== origin
+          || row.operation !== "transaction.create"
+          || (row.state !== "pending" && row.state !== "blockedAuth")
+          || row.attemptCount !== 0
+          || row.leaseId !== null
+          || row.leaseExpiresAt !== null
+        ) {
+          throw new OfflineOutboxError("invalid_state", "only this owner's provably unsent created transaction may be cancelled");
+        }
+        // Keep the cancelled row as an audit record: the frozen body/key and
+        // every identity field stay untouched, so the decision stays provable
+        // and a replaced intent must use a fresh identity.
+        const cancelled: OfflineOutboxRow = {
+          ...row,
+          state: "cancelled",
+          nextAttemptAt: null,
+          leaseId: null,
+          leaseExpiresAt: null,
+          updatedAt: now,
+        };
+        store.put(cancelled);
+        await finished;
+        return freezeRow(cancelled);
+      } catch (error) {
+        try { transaction.abort(); } catch { /* already finished */ }
+        throw error;
+      }
+    });
+
   const blockForAuth: OfflineOutbox["blockForAuth"] = (now = Date.now()) =>
     run(async () => {
       if (!Number.isSafeInteger(now) || now < 0) invalid("invalid clock");
@@ -637,7 +687,7 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
     database.close();
   };
 
-  return { enqueue, list, claimNext, settle, cancelTerminal, blockForAuth, resumeAuth, close };
+  return { enqueue, list, claimNext, settle, cancelTerminal, cancelUnsentCreate, blockForAuth, resumeAuth, close };
 }
 
 function outcomeFields(outcome: OfflineOutboxOutcome): Pick<OfflineOutboxRow, "state" | "nextAttemptAt" | "lastErrorCode"> {

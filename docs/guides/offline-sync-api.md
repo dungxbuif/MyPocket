@@ -2,6 +2,19 @@
 
 ## Web ordinary mutation projection (local, 2026-12-10)
 
+### Never-sent create cancellation (local)
+
+The browser outbox exposes `cancelUnsentCreate(rowId)` for the currently
+authenticated owner and API origin. An atomic IndexedDB transition marks only
+`transaction.create` in `pending` or `blockedAuth` with `attemptCount=0` and
+no lease as `cancelled`; it keeps the frozen key/body and audit row. A sender
+can no longer claim that row. `sending`, `retryWait`, any attempted or
+terminal row, foreign owner/origin and transfer create fail closed. No HTTP
+request is made by cancellation. The queue card exposes the action only for
+an eligible ordinary create, after confirmation. A create already attempted
+must be resolved with its stable key/receipt before a dependent delete can be
+sent; that later flow is still in design. No server API or schema changed.
+
 - Scope: one authenticated owner and API origin; `transaction.update` and
   `transaction.delete` outbox rows only. This UI behavior is local and not yet
   a production deployment claim.

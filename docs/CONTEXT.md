@@ -24,6 +24,14 @@ updated: 2026-12-10
 
 ## MyPocket web offline ledger parity — local continuation, 2026-12-10
 
+An additional local slice now offers confirmed cancellation for a queued
+ordinary create that has never been sent. The outbox verifies owner, origin,
+state, zero attempts and no lease in one IndexedDB transaction, retaining the
+cancelled audit row; a clicked create that raced with sending stays untouched.
+Chromium outbox 105/105, queue UI 6/6 and root lifecycle 1/1 pass. Stable
+client IDs and dependent changes after a sent create remain open under the
+[new design](work/tickets/WEB-OFFLINE-CREATED-ROW-DEPENDENCIES-20261210-DETAIL_DESIGN.md).
+
 The web now projects owner-bound pending ordinary transaction edits/deletes
 over the last server ledger at an exact version match and keeps individual
 mutation status visible after the sheet closes. Terminal conflict/rejection

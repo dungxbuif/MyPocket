@@ -10,6 +10,16 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: cancel a never-sent ordinary create — 2026-12-10
+
+- A queued ordinary transaction create can be cancelled from the persistent
+  queue card after confirmation only before its first send. The owner-scoped
+  IndexedDB row becomes `cancelled` and keeps its audit key/body; no API write
+  occurs. A create already attempted cannot use this action. Local Chromium
+  outbox 105/105, queue component 6/6 and root lifecycle 1/1 pass. Stable
+  client row IDs and dependent edits/deletes remain open; this is not a
+  production release.
+
 ## Unreleased: web offline mutation ledger visibility — 2026-12-10
 
 - The browser now shows individual pending and failed ordinary transaction
