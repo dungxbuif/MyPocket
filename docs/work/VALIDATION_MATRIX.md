@@ -35,6 +35,31 @@ the transaction FK. No historical future `remind_at` is backfilled.
 | `cd backend && go vet ./...` and `gofmt` on touched files | PASS. |
 | Remaining | Worker claim/revalidate/lease-fence/retry/revocation slice (design item 2, claim/target materialization), capability API, web editor control, service-worker payload parser, real-device browser OS delivery and deployed-host UAT. |
 
+## Per-transaction reminder worker repository — local, 2026-12-10
+
+The worker-facing queue slice is implemented
+([design slice record](tickets/WEB-TRANSACTION-REMINDER-20261210-DETAIL_DESIGN.md)):
+`TransactionReminderDeliveryRepository` in
+`backend/internal/repository/transaction_reminder.go` with the PostgreSQL
+implementation and focused real-database tests. It provides bounded
+`FOR UPDATE SKIP LOCKED` due claims inside the fixed 15-minute lateness
+window with expired-lease reclaim, a no-backfill expiry pass that never
+expires a live lease, per-active-subscription target materialization with
+dedupe and sent suppression, exact job ID+lease fenced finish/cancel,
+transaction owner/instant recheck that ignores unrelated version bumps,
+target attempt and availability bounds, and owner-scoped 404/410
+revocation safe under subscription transfer. No transport, worker wiring,
+API capability or UI change is included.
+
+| Gate | Result |
+| --- | --- |
+| `cd backend && TEST_DATABASE_URL=<disposable fixture migrated to 64> go test ./internal/infrastructure/repository -run 'TestTransactionReminderDelivery' -count=1` | RED 8/8 first against the empty repository stub after one test-harness build fix; review added RED cases for last-browser revocation disabling the daily preference and full claimed-job tuple fencing, including cancel. Final PASS 10/10: window-only claim, concurrent claims disjoint, lease reclaim, stale finish/cancel/materialize rejected, reschedule/delete fencing after claim, recheck owner/instant/version tolerance, target dedupe and sent suppression, owner transfer and owner-scoped revocation, retry budget with bounded availability, no backfill after the lateness window. |
+| `... go test ./internal/infrastructure/repository -run 'TestTransactionReminder' -count=1 -v` | PASS 10/10 delivery after two review-driven RED/GREEN cases plus the 8 pre-existing persistence tests on schema 64. |
+| `... go test -race ./internal/infrastructure/repository -run 'TestTransactionReminder(Delivery)?' -count=1` | PASS under the race detector, including the concurrent SKIP LOCKED claim test. |
+| `cd backend && TEST_DATABASE_URL=<disposable fixture> go test -p 1 ./... -count=1` | PASS all 17 backend packages (exit 0). |
+| `cd backend && go vet ./...`, `gofmt` on touched files, `git diff --check` | PASS. |
+| Remaining | Worker sender transport wiring (per-reminder TTL, opaque Topic), capability API, web editor control, service-worker payload parser, real-device OS delivery and deployed-host UAT. |
+
 ## Web ordinary transaction details — local, 2026-12-10
 
 Per-transaction browser reminder audit: **DESIGN ONLY at audit time**. Native scheduler, Go

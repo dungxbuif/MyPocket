@@ -39,8 +39,19 @@ capability API, web UI or service-worker change landed, and no historical
 `remind_at` is backfilled. Review added a missing-queue fail-closed test;
 the focused repository suite is 8/8 and the full Go suite passes on schema 64.
 Migration 64 must precede this backend or a transaction write fails.
-The worker claim/revalidate/lease/retry slice,
-capability/client slice and the blocked PWA service-worker work remain next.
+The worker claim/revalidate/lease/retry **repository slice** is now
+implemented locally as `TransactionReminderDeliveryRepository` (claim with
+`FOR UPDATE SKIP LOCKED` and expired-lease reclaim inside the fixed
+15-minute lateness window, late-job expiry without backfill, active-owner
+target materialization with dedupe and sent suppression, transaction
+owner/instant recheck that ignores unrelated version bumps, exact ID+lease
+fenced finish/cancel, bounded target attempts/availability and
+owner-scoped 404/410 revocation): its real-PostgreSQL suite passed RED
+first then 10/10 after two review-driven RED/GREEN cases, the combined reminder suites pass 18/18 including a
+`-race` concurrent claim run, and the full backend suite still passes on
+schema 64. The worker sender transport wiring (per-reminder TTL, opaque
+Topic), the capability/client slice and the blocked PWA service-worker work
+remain next; nothing sends yet.
 The blocked PWA bootstrap work still owns `app/public/sw.js`, so those edits
 must wait for its design review.
 

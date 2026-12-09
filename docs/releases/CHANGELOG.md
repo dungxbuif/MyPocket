@@ -10,6 +10,33 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: per-transaction reminder worker repository — 2026-12-10
+
+- New `TransactionReminderDeliveryRepository`
+  (`backend/internal/repository/transaction_reminder.go`) with its PostgreSQL
+  implementation leases due reminder jobs with `FOR UPDATE SKIP LOCKED` on
+  a bounded batch inside the fixed 15-minute lateness window, reclaims
+  expired processing leases after a crash, and expires past-window rows
+  without ever sending, so no old reminder is backfilled. Migration `000064`
+  must already be applied.
+- Targets are materialized per currently active subscription of the job
+  owner with dedupe and sent suppression: a browser that accepted the push
+  is never re-alerted, and transferred or revoked subscriptions are never
+  loaded for the old owner. 404/410 revocation is owner-scoped, so a browser
+  that moved to another owner keeps working there.
+- Every finish, cancel and target update is fenced by the exact job ID and
+  lease from the claim, with a distinct lease-lost error; the current
+  transaction owner and stored instant are rechecked before any send, and
+  unrelated edits that bump the transaction version never block delivery.
+  Target retries are bounded to three attempts and the window end, and
+  stored reasons are bounded machine codes only.
+- Repository/SQL only: the worker loop, VAPID transport, capability API,
+  web UI and service worker are unchanged and nothing sends yet. Focused
+  real-PostgreSQL RED→GREEN tests (10/10 after two review cases), the combined reminder suites
+  (18/18), a `-race` concurrent-claim run and the full backend suite pass
+  on a disposable fixture; this is not a production release. See
+  [ADR-033](../decisions/ADR-033-transaction-reminder-web-push.md).
+
 ## Unreleased: per-transaction reminder queue persistence — 2026-12-10
 
 - Migration `000064_transaction_reminders` adds the durable per-transaction

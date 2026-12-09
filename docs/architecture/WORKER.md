@@ -81,3 +81,23 @@ uses migrations `000062`/`000063`, records
 worker and Settings UI remain a separate slice. Each two-minute delivery lease
 processes at most four browser targets, keeping the bounded 20-second provider
 requests within the lease; remaining targets are picked up by a later pass.
+
+## Per-transaction reminder queue repository (implemented, not yet wired)
+
+The worker-facing repository surface for per-transaction browser reminders
+([ADR-033](../decisions/ADR-033-transaction-reminder-web-push.md), migration
+`000064`) is implemented as `TransactionReminderDeliveryRepository` over
+`transaction_reminder_jobs`/`transaction_reminder_targets`: due claims use
+`FOR UPDATE SKIP LOCKED` on a bounded batch inside the fixed 15-minute
+lateness window, expired processing leases are reclaimable after a crash, a
+late-job expiry pass retires past-window rows without ever sending, targets
+are materialized per currently active owner subscription with dedupe and
+sent suppression, the current transaction owner and stored instant are
+rechecked before any send, and finish/cancel are fenced by the exact job ID
+and lease, with owner, transaction, revision and instant bound to the claimed
+job. Target retries are bounded to three attempts and the window end,
+and 404/410 revocation is owner-scoped so a transferred browser is never
+revoked by the previous owner; revoking the owner's last browser also disables
+the shared daily-reminder preference. The worker loop, VAPID transport wiring, the
+capability API and the service-worker payload parser come in separate
+slices: this repository sends nothing by itself.

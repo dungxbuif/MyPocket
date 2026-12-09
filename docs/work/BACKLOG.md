@@ -26,9 +26,16 @@ map the native local alert to a separate Web Push queue keyed by transaction
 and revision. The **backend persistence slice** is implemented locally:
 migration `000064` plus atomic transaction-repository job sync with
 RED→GREEN and full backend suite proof on a disposable fixture
-([validation matrix](VALIDATION_MATRIX.md)). The worker claim/delivery slice,
-capability/client slice, service-worker payload and device acceptance remain
-implementation slices. This work is
+([validation matrix](VALIDATION_MATRIX.md)). The **worker repository slice**
+is also implemented locally: `TransactionReminderDeliveryRepository` claims
+due jobs with `FOR UPDATE SKIP LOCKED` inside the 15-minute lateness window,
+reclaims expired leases, expires late rows without backfill, materializes
+owner-active subscription targets with sent suppression, rechecks the
+current transaction owner/instant before send and fences finish/cancel by
+exact job ID and lease (real-PostgreSQL RED/GREEN in the matrix). The
+worker sender transport wiring, capability/client slice,
+service-worker payload and device acceptance remain implementation slices.
+This work is
 independent of the blocked real-API detail repeat-edit gate, except the final
 browser editor acceptance must resolve that gate first.
 

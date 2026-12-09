@@ -196,3 +196,106 @@ fixture (`postgres:16-alpine`, unique port, fresh schema migrated `000001..00006
   table fails the financial write instead of silently storing an undeliverable
   reminder. A provider-accepted push before cancellation cannot be retracted
   (ADR-033 limit, worker slice documents it).
+
+## Worker repository slice — next implementation
+
+Implement the durable worker-facing repository before calling any push
+transport. A due claim uses `FOR UPDATE SKIP LOCKED` and a bounded batch,
+claims `pending`/`retry` or an expired `processing` lease only inside the
+15-minute reminder window, increments attempts and returns the exact lease.
+Expire older jobs without sending. Materialize one target per currently active
+owner subscription, then recheck transaction existence, owner and stored
+instant plus subscription owner/active state before each send. Finished and
+cancelled updates require the exact job ID and lease returned by claim;
+stale finish returns a lease-lost error. Preserve terminal `sent` target state
+across retries, bound target attempt count and availability, and make 404/410
+revocation owner-scoped. A target for a transferred browser must never be
+loaded for the old owner. Do not require the transaction's current `version`
+to equal `reminder_revision`: unrelated edits can increment it while leaving
+the reminder unchanged.
+
+Review finding before accepting this slice: a transaction reminder's 404/410
+outcome revokes the shared `web_push_subscriptions` row. It must therefore
+preserve ADR-032's invariant that an enabled daily preference has an active
+subscription. Reuse the daily repository's owner lock and last-subscription
+disable logic in the same finish transaction; test that a transaction push
+revoking the last browser also disables the daily preference. A new delivery
+job must not create a second, weaker subscription lifecycle.
+
+Second review boundary: every lease-fenced method must bind the claimed job
+ID to its stored owner, transaction ID, revision and reminder instant. Checking
+only ID plus lease would let a malformed internal job view materialize another
+owner's browser target under a valid lease. Add a negative PostgreSQL test
+with an owner field changed after claim; it must reject before inserting any
+target. Recheck must validate the same stored job tuple, not join an arbitrary
+transaction ID supplied by the caller.
+
+RED/GREEN real PostgreSQL tests must prove concurrent claim, lease reclaim,
+stale finish rejection, reminder reschedule/cancel after claim, target
+deduplication, owner transfer/revocation, and no backfill after the lateness
+window. This slice changes repository interfaces and SQL only; no worker
+send, API capability, public docs or service-worker behavior. Follow its own
+Rule 10 budget. Reconcile worker architecture, validation matrix, backlog,
+context and changelog after implementation.
+
+## Worker repository slice record — local, 2026-12-10
+
+Implemented the durable worker-facing queue repository only; no push
+transport, worker main wiring, capability API, web UI or service-worker
+change is included. New files:
+`backend/internal/repository/transaction_reminder.go` (the
+`TransactionReminderDeliveryRepository` interface, `ErrTransactionReminderLeaseLost`,
+and the fixed `TransactionReminderDeliveryLateness`=15m,
+`TransactionReminderTargetMaxAttempts`=3 and `TransactionReminderClaimLimit`=100
+constants) and
+`backend/internal/infrastructure/repository/transaction_reminder_delivery_postgres.go`
+(lease-fenced SQL) with focused tests in
+`backend/internal/infrastructure/repository/transaction_reminder_delivery_postgres_test.go`.
+
+- `ClaimDueTransactionReminders` uses `FOR UPDATE SKIP LOCKED` on a bounded
+  batch: due `pending`/`retry` rows inside the window, or `processing` rows
+  only after their lease expired (crash reclaim); attempts increment per
+  lease and the exact lease value is returned for fencing.
+- `ExpireLateTransactionReminders` retires past-window `pending`/`retry` rows
+  and crashed `processing` rows whose lease lapsed, cancels their actionable
+  targets and never expires a row under a live lease, so nothing is
+  backfilled after the lateness window.
+- `MaterializeTransactionReminderTargets` inserts one target per currently
+  active subscription of the job owner (`ON CONFLICT` dedupe) and returns
+  only actionable `pending`/`retry` targets: a browser that accepted the push
+  is suppressed and transferred/revoked subscriptions disappear. Exact
+  job ID+lease required.
+- `RecheckTransactionReminder` validates the current transaction row
+  (`transaction_missing`, `owner_changed`, `reminder_cleared`,
+  `reminder_rescheduled`), the window (`not_due`, `late`) and the claimed
+  lease (`lease_lost`), and deliberately does not compare the transaction
+  `version` with `reminder_revision`.
+- `FinishTransactionReminderDelivery`/`CancelTransactionReminderDelivery`
+  require the exact job ID and lease (stale finish/cancel returns
+  `ErrTransactionReminderLeaseLost`); retry outcomes are sanitized to
+  bounded machine codes, capped at the window end and terminal after three
+  target attempts; `revoked` outcomes retire the subscription row strictly
+  under the job owner's scope, so a transferred browser is never revoked by
+  the old owner and is never loaded for them.
+- TDD on one disposable PostgreSQL 16 fixture (unique port 56410, fresh
+  schema migrated `000001..000064`, `max_connections=600`):
+  - RED: `TEST_DATABASE_URL=... go test ./internal/infrastructure/repository -run 'TestTransactionReminderDelivery' -count=1`
+    first failed once on a test-harness defect (fixture missing its `t` field, build
+    fail), then RED 8/8 against the empty repository stub (claim returned no jobs, no
+    lease fencing).
+  - GREEN: the same command PASSes 10/10 after two review-driven RED/GREEN cases;
+    `... -run 'TestTransactionReminder' -count=1 -v` PASSes 10/10 delivery
+    plus the 8 pre-existing persistence tests.
+  - Adjacent: `TEST_DATABASE_URL=... go test -p 1 ./... -count=1` PASS
+    all 17 backend packages (exit 0); `go vet ./...` clean; `gofmt` applied to
+    the three touched files; the focused reminder suite also PASSes under
+    `-race` (concurrent claim test); `git diff --check` clean.
+- Fix/test cycles used: 5 (one test-harness defect, the initial implementation,
+  and three review-driven RED/GREEN fixes: last-subscription daily-preference
+  disable, full claimed-job tuple fencing for materialization/recheck, and
+  the same full-tuple fence for cancellation). No production or deployment claim.
+- Scope kept: repository interfaces, SQL and tests only. Worker sender
+  transport wiring, VAPID Topic/TTL transport options, the capability API,
+  the web editor and the service-worker parser remain separate slices; a
+  provider-accepted push before cancellation still cannot be retracted
+  (ADR-033 limit documented there).
