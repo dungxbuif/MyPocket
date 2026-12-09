@@ -19,6 +19,9 @@
 // 7. Replays the same idempotency key + body directly against the real API and
 //    proves `replayed:true` with still exactly one ledger row and one balance
 //    change.
+// 8. Queues a second offline create and a dependent delete, then proves the
+//    real API receives the keyed create before the versioned keyed delete and
+//    that the pair leaves no live row or balance effect.
 //
 // The optional transfer-pair branch is intentionally not exercised here; the
 // ordinary transaction branch is the release gate for this slice.
@@ -290,7 +293,7 @@ async function findMissingPrerequisites() {
   return missing;
 }
 
-test("real-API Quick Add offline create: disposable Postgres/Go API/Vite/Chromium, one keyed write and same-key replay", { timeout: 600_000 }, async (t) => {
+test("real-API Quick Add offline create and dependent delete: disposable Postgres/Go API/Vite/Chromium", { timeout: 600_000 }, async (t) => {
   const missing = await findMissingPrerequisites();
   if (missing.length > 0) {
     const message = `BLOCKED: real-API Quick Add E2E prerequisites are unavailable: ${missing.join("; ")}`;
@@ -725,8 +728,60 @@ test("real-API Quick Add offline create: disposable Postgres/Go API/Vite/Chromiu
     await waitForNot(() => evaluate("window.__h.exists('button[aria-label=\"Nhóm\"]')"), "the sheet to close after verification");
     await waitFor(() => hasText(note), "the refreshed overview to show the committed transaction", 30_000);
 
+    // ------------------------------------------------------------------
+    // Phase 6 — a second offline create was attempted, then the owner asks
+    // to delete it. The child remains durable until the create receipt is
+    // verified and supplies its version; only then may DELETE reach Go.
+    // ------------------------------------------------------------------
+    const deletedNote = `E2E dependent delete ${suffix}`;
+    const deletedAmount = 7_000;
+    await call("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+    await waitFor(() => evaluate("navigator.onLine === false"), "offline mode before dependent create");
+    await evaluate("window.__h.clickAria('Thêm giao dịch')");
+    await waitFor(() => hasText("dữ liệu lưu gần nhất"), "cached Quick Add for the dependent create", 30_000);
+    await evaluate("window.__h.openCategoryPicker()");
+    await waitFor(() => evaluate("window.__h.exists('input[aria-label=\"Tìm kiếm nhóm\"]')"), "the dependent create category picker", 10_000);
+    await evaluate(`window.__h.setInput('Tìm kiếm nhóm', ${JSON.stringify(categoryName)})`);
+    await waitFor(() => evaluate(`window.__h.categoryOptionExists(${JSON.stringify(categoryName)})`), "the dependent create category option", 10_000);
+    await evaluate(`window.__h.clickCategory(${JSON.stringify(categoryName)})`);
+    await evaluate(`window.__h.setInput('Số tiền', ${JSON.stringify(String(deletedAmount))})`);
+    await evaluate(`window.__h.setInput('Ghi chú', ${JSON.stringify(deletedNote)})`);
+    await waitFor(() => evaluate("window.__h.buttonEnabled('Lưu')"), "dependent create Save");
+    await evaluate("window.__h.clickText('Lưu')");
+    await waitFor(async () => (await evaluate("window.__h.rows()")).some((row) => row.operation === "transaction.create" && row.body.note === deletedNote && row.attemptCount > 0), "attempted dependent create");
+    await evaluate("window.__h.clickText('Hủy')");
+    await evaluate("window.confirm = () => true; true");
+    await waitFor(() => evaluate("window.__h.clickText('Yêu cầu xóa sau đồng bộ')"), "the attempted create delete control", 30_000);
+    const deletedCreate = (await evaluate("window.__h.rows()")).find((row) => row.operation === "transaction.create" && row.body.note === deletedNote);
+    try {
+      await waitFor(async () => (await evaluate("window.__h.rows()")).some((row) => row.operation === "transaction.delete" && row.targetId === deletedCreate.body.id), "the dependent delete to persist");
+    } catch (error) {
+      console.error("DEPENDENT QUEUE DEBUG", JSON.stringify({ rows: await evaluate("window.__h.rows()"), body: (await text()).slice(0, 900), owner: await evaluate("window.__h.sessionOwner()") }));
+      throw error;
+    }
+    const deletedChild = (await evaluate("window.__h.rows()")).find((row) => row.operation === "transaction.delete" && row.targetId === deletedCreate.body.id);
+    assert.equal(deletedChild.body.expected_version, 1, "the unsent child holds only a local placeholder");
+    const beforeDependentOnline = Date.now();
+    await call("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await waitFor(() => evaluate("navigator.onLine === true"), "online mode for the dependent chain");
+    await evaluate("window.dispatchEvent(new Event('online')); true");
+    await waitFor(async () => (await evaluate(`window.__h.rowState(${JSON.stringify(deletedChild.idempotencyKey)})`)) === "applied", "the dependent DELETE receipt", 90_000);
+    const chainRequests = networkRequests.filter((request) => request.ts >= beforeDependentOnline && pathnameOf(request.url).startsWith("/api/v1/transactions") && (request.method === "POST" || request.method === "DELETE"));
+    const createRequest = chainRequests.find((request) => request.method === "POST" && request.headers["idempotency-key"] === deletedCreate.idempotencyKey);
+    const deleteRequest = chainRequests.find((request) => request.method === "DELETE" && request.headers["idempotency-key"] === deletedChild.idempotencyKey);
+    assert.ok(createRequest && deleteRequest && chainRequests.indexOf(createRequest) < chainRequests.indexOf(deleteRequest), "the browser sends the create before its dependent DELETE");
+    assert.equal(JSON.parse(createRequest.postData).id, deletedCreate.body.id);
+    assert.equal(deleteRequest.headers["mutation-contract"], "2");
+    assert.equal(JSON.parse(deleteRequest.postData).expected_version, 1, "the child sends the verified create version");
+    assert.equal((await evaluate("window.__h.rows()")).find((row) => row.rowId === deletedCreate.rowId).serverVersion, 1, "the verified parent version is durable");
+    const afterDependentLedger = await api("/transactions");
+    assert.equal(afterDependentLedger.status, 200);
+    assert.deepEqual(afterDependentLedger.json.data.map((row) => row.id), [ledgerRow.id], "the created-then-deleted row is absent");
+    const afterDependentWallets = await api("/wallets");
+    assert.equal(afterDependentWallets.json.data.find((item) => item.id === wallet.id)?.current_balance, 100_000 - amount, "create then delete leaves the confirmed balance unchanged");
+
     assert.equal(await evaluate("window.__h.sessionOwner()"), owner.id, "the session survived the whole lifecycle");
-    console.log("PASS: real-API Quick Add offline create — one keyed write, verified receipt, one ledger row, same-key replay, no duplicate.");
+    console.log("PASS: real-API Quick Add offline create and dependent delete — verified receipts, ordered keyed writes, no duplicate or balance drift.");
   } finally {
     try { socket?.close(); } catch { /* already closed */ }
     if (chrome && chrome.exitCode === null) {

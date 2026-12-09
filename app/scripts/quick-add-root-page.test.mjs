@@ -214,10 +214,12 @@ window.fetch = async function (input, init = {}) {
     return json({ data: {
       contract_version: 1,
       enabled: true,
-      operations: ["transaction.create", "transfer.create"],
+      operations: ["transaction.create", "transfer.create", "transaction.delete"],
       receipt_metadata: "/meta/mutation",
       idempotency_key_required_for_offline: true,
       transaction_create_context: "explicit_travel_v1",
+      client_ids: true,
+      versioned_writes: true,
     } });
   }
   if (method === "GET") {
@@ -254,6 +256,7 @@ window.fetch = async function (input, init = {}) {
       note: body.note === undefined ? null : body.note,
       included_in_reports: body.included_in_reports,
       transfer_id: null,
+      version: 1,
     };
     account.ledger.push(row);
     return json({ data: row, meta: { mutation: { operation: "transaction.create", idempotency_key: key, status: "applied", replayed } } }, replayed ? 200 : 201);
@@ -551,7 +554,12 @@ test("root page quick add offline lifecycle: stored bootstrap, queue card, wake 
     const preWakeConfig = await config();
     assert.equal(preWakeConfig.creates.length, 0, "nothing was sent while offline");
     await evaluate("window.__h.setMode('online')");
-    await waitForNot(() => hasText(QUEUE_TITLE), "the scheduled retry timer to settle the queue", 60_000);
+    try {
+      await waitForNot(() => hasText(QUEUE_TITLE), "the scheduled retry timer to settle the queue", 60_000);
+    } catch (error) {
+      console.error("ROOT CREATE DEBUG", JSON.stringify({ rows: await rows(), config: await config(), body: (await text()).slice(0, 800) }));
+      throw error;
+    }
     const settled = await config();
     assert.equal(settled.creates.length, 1, "the retry sends exactly one POST");
     assert.equal(settled.creates[0].auth, "Bearer token-owner-a");

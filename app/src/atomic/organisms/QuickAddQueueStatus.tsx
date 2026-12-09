@@ -2,6 +2,7 @@ import { BaseButton } from "../atoms/BaseButton";
 import { SurfaceCard } from "../atoms/SurfaceCard";
 import { Text } from "../atoms/Text";
 import type { OfflineOutboxRow } from "../../services/offlineOutbox";
+import { isCanonicalLowercaseUuid } from "../../services/clientTransactionId";
 import type { QuickAddQueueSnapshot } from "../../services/quickAddQueueLifecycle";
 import { formatVND } from "../utils/format";
 
@@ -22,6 +23,7 @@ export const QUICK_ADD_QUEUE_COPY = {
 export const QUICK_ADD_MUTATION_COPY = {
   create: "Thêm giao dịch",
   cancelUnsentCreate: "Bỏ giao dịch chưa gửi",
+  queueDeleteAfterCreate: "Yêu cầu xóa sau đồng bộ",
   update: "Sửa giao dịch",
   delete: "Xóa giao dịch",
   reloadServer: "Tải sổ mới",
@@ -58,6 +60,7 @@ export type QuickAddQueueStatusProps = {
   onReloadServer?: () => void;
   onDiscard?: (rowId: string) => void;
   onCancelUnsentCreate?: (rowId: string) => void;
+  onQueueDeleteAfterCreate?: (rowId: string) => void;
 };
 
 function shortTargetId(targetId: string): string {
@@ -89,12 +92,11 @@ function visibleIntentRows(snapshot: QuickAddQueueSnapshot, rows: readonly Offli
     (row) =>
       row.ownerId === ownerId &&
       (row.operation === "transaction.create" || row.operation === "transaction.update" || row.operation === "transaction.delete") &&
-      VISIBLE_MUTATION_STATES.has(row.state) &&
-      (row.operation !== "transaction.create" || (row.state !== "conflict" && row.state !== "rejected")),
+      VISIBLE_MUTATION_STATES.has(row.state),
   );
 }
 
-export function QuickAddQueueStatus({ snapshot, onRetry, rows, onReloadServer, onDiscard, onCancelUnsentCreate }: QuickAddQueueStatusProps) {
+export function QuickAddQueueStatus({ snapshot, onRetry, rows, onReloadServer, onDiscard, onCancelUnsentCreate, onQueueDeleteAfterCreate }: QuickAddQueueStatusProps) {
   const mutationRows = visibleIntentRows(snapshot, rows ?? []);
   const hasProblem = snapshot.conflict > 0 || snapshot.rejected > 0 || snapshot.storageFailed;
   const visible = snapshot.storageFailed || snapshot.pending > 0 || snapshot.blockedAuth > 0 || snapshot.conflict > 0 || snapshot.rejected > 0 || mutationRows.length > 0;
@@ -142,6 +144,9 @@ export function QuickAddQueueStatus({ snapshot, onRetry, rows, onReloadServer, o
             const unsentCreate = row.operation === "transaction.create" &&
               (row.state === "pending" || row.state === "blockedAuth") &&
               row.attemptCount === 0 && row.leaseId === null && row.leaseExpiresAt === null;
+            const clientId = row.operation === "transaction.create" && isCanonicalLowercaseUuid(row.body.id) ? row.body.id : null;
+            const childWaiting = clientId !== null && (rows ?? []).some(candidate => candidate.ownerId === snapshot.ownerId && candidate.targetId === clientId && (candidate.operation === "transaction.update" || candidate.operation === "transaction.delete") && (candidate.state === "pending" || candidate.state === "sending" || candidate.state === "retryWait" || candidate.state === "blockedAuth"));
+            const attemptedCreate = clientId !== null && row.attemptCount > 0 && !terminal && row.state !== "applied" && !childWaiting;
             return (
               <div key={row.rowId} className="space-y-1">
                 <div className="flex items-start justify-between gap-3">
@@ -171,6 +176,7 @@ export function QuickAddQueueStatus({ snapshot, onRetry, rows, onReloadServer, o
                   </>
                 ) : null}
                 {unsentCreate ? <BaseButton size="sm" variant="ghost" disabled={!onCancelUnsentCreate} onClick={() => onCancelUnsentCreate?.(row.rowId)}>{QUICK_ADD_MUTATION_COPY.cancelUnsentCreate}</BaseButton> : null}
+                {attemptedCreate ? <BaseButton size="sm" variant="ghost" disabled={!onQueueDeleteAfterCreate} onClick={() => onQueueDeleteAfterCreate?.(row.rowId)}>{QUICK_ADD_MUTATION_COPY.queueDeleteAfterCreate}</BaseButton> : null}
               </div>
             );
           })}

@@ -8,6 +8,8 @@
  * sends the frozen body with the frozen key, then settles with the lease token.
  *
  * Contract: docs/work/tickets/WEB-OFFLINE-RUNTIME-20261208-DETAIL_DESIGN.md.
+ * Created-row dependency design:
+ * docs/work/tickets/WEB-OFFLINE-CREATED-ROW-DEPENDENCIES-20261210-DETAIL_DESIGN.md.
  * Native reference: OutboxStore.swift / OutboxModels.swift (states, frozen
  * `auto_link_travel: false`, FIFO lease, CAS settle, blockedAuth logout hold,
  * expired-lease replay with the same key/body).
@@ -87,6 +89,8 @@ export type OfflineOutboxRow = Readonly<{
   leaseId: string | null;
   leaseExpiresAt: number | null;
   lastErrorCode: string | null;
+  /** Verified positive create receipt version, persisted before dependent writes. */
+  serverVersion?: number;
   updatedAt: number;
 }>;
 
@@ -100,7 +104,7 @@ export type OfflineOutboxIntent = {
 };
 
 export type OfflineOutboxOutcome =
-  | { type: "applied"; resourceIds: readonly string[] }
+  | { type: "applied"; resourceIds: readonly string[]; resourceVersion?: number }
   | { type: "retry"; at: number; errorCode: string }
   | { type: "conflict"; errorCode: string }
   | { type: "rejected"; errorCode: string };
@@ -122,11 +126,22 @@ export type OfflineOutboxOptions = {
 export type OfflineOutbox = {
   enqueue: (intent: OfflineOutboxIntent, now?: number) => Promise<OfflineOutboxRow>;
   list: () => Promise<OfflineOutboxRow[]>;
-  /** Atomically claims the oldest non-terminal row, or returns null. */
+  /**
+   * Atomically claims the oldest non-terminal row that is not dependency-held:
+   * a mutation whose target matches a queued client-id create in this scope is
+   * skipped while that parent waits or is terminal/cancelled, so held children
+   * never starve later unrelated rows. The parent states are read in the same
+   * IndexedDB transaction as the claim.
+   */
   claimNext: (now?: number) => Promise<OfflineOutboxClaim | null>;
   /** Compare-and-swap on the lease token. A stale token throws `lease_lost`. */
   settle: (input: { rowId: string; leaseId: string; outcome: OfflineOutboxOutcome }) => Promise<OfflineOutboxRow>;
-  /** Explicitly abandon a terminal update/delete failure; retains the audit row. */
+  /**
+   * Explicitly abandon a terminal create/update/delete failure; retains the
+   * audit row. Abandoning a terminal create also cancels its waiting dependent
+   * mutations for the frozen client row id in the same owner-bound IndexedDB
+   * transaction, so no orphaned child stays queued behind a dead parent.
+   */
   cancelTerminal: (rowId: string, now?: number) => Promise<OfflineOutboxRow>;
   /**
    * Cancel an unsent `transaction.create` in one IndexedDB readwrite
@@ -134,8 +149,10 @@ export type OfflineOutbox = {
    * `blockedAuth` with `attemptCount === 0` and no lease, so no POST DELETE or
    * create replay can follow. The row is kept as a `cancelled` audit record
    * with its frozen body and idempotency key, and `claimNext` can never pick
-   * it up. Any sent, attempted, applied or terminal row throws `invalid_state`
-   * without writing.
+   * it up. Any waiting dependent mutation for its client row id is cancelled
+   * in the same transaction, so it can never be stranded behind a create that
+   * will never be sent. Any sent, attempted, applied or terminal row throws
+   * `invalid_state` without writing.
    */
   cancelUnsentCreate: (rowId: string, now?: number) => Promise<OfflineOutboxRow>;
   /** Logout: hold pending/sending/retry rows for this owner. */
@@ -360,6 +377,48 @@ function normalizeStoredRow(row: OfflineOutboxRow): OfflineOutboxRow {
   return row.targetId === targetId ? row : { ...row, targetId };
 }
 
+/**
+ * Dependency safety gate for a mutation whose target is the frozen
+ * `body.id` client row id of a queued ordinary create (the parent).
+ *
+ * The parent states are read from the same owner/origin scope — never across
+ * owners — because the child's gate only reflects rows the sender could
+ * actually settle. A parent that never existed here leaves the mutation an
+ * ordinary server-row intent with unchanged semantics. The gate only controls
+ * claimability and cancellation; it never invents or rewrites the child's
+ * `expected_version` (receipt/version resolution belongs to the sender).
+ */
+type DependentCreateGate = "independent" | "waiting" | "released" | "blocked";
+
+/** Maps client row id → states of every matching create in this scope. */
+function dependentCreateStates(rows: readonly OfflineOutboxRow[]): Map<string, OfflineOutboxState[]> {
+  const states = new Map<string, OfflineOutboxState[]>();
+  for (const stored of rows) {
+    const row = normalizeStoredRow(stored);
+    if (row.operation !== "transaction.create") continue;
+    const clientRowId = row.body.id;
+    if (typeof clientRowId !== "string") continue;
+    const existing = states.get(clientRowId);
+    if (existing) existing.push(row.state);
+    else states.set(clientRowId, [row.state]);
+  }
+  return states;
+}
+
+function classifyDependent(states: readonly OfflineOutboxState[] | undefined): DependentCreateGate {
+  if (!states || states.length === 0) return "independent";
+  // A waiting parent (pending/sending/retryWait/blockedAuth) holds the child:
+  // the delete must not race ahead of the create it depends on.
+  if (states.some((state) => WAITING_STATES.has(state))) return "waiting";
+  // A terminal or cancelled parent blocks the child; only an explicit discard
+  // of that parent (which cancels the child) can recover the pair.
+  if (states.some((state) => state === "conflict" || state === "rejected" || state === "cancelled")) return "blocked";
+  // Only an applied create — written after the sender validated the create
+  // receipt — authorizes the child. It does not by itself prove the child's
+  // version; the sender resolves the version from the receipt.
+  return "released";
+}
+
 function freezeRow(row: OfflineOutboxRow): OfflineOutboxRow {
   return Object.freeze({ ...row, body: freezeDeep(row.body) });
 }
@@ -468,6 +527,14 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
           if (busy) {
             throw new OfflineOutboxError("target_busy", "another mutation for this transaction is still waiting");
           }
+          // A dependent delete of a client-id create may queue behind that
+          // create while it waits or once it is applied, but never behind a
+          // terminal or cancelled create: that row will not exist, so the
+          // child could only strand. Recovery is the parent's discard path.
+          const gate = classifyDependent(dependentCreateStates(rows).get(prepared.row.targetId));
+          if (gate === "blocked") {
+            throw new OfflineOutboxError("invalid_state", "the client-id create for this target is terminal or cancelled");
+          }
         }
         const meta = transaction.objectStore(META);
         const counter = (await requestValue(meta.get(scopeKey))) as { sequence?: unknown } | undefined;
@@ -502,39 +569,76 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
       try {
         const store = transaction.objectStore(INTENTS);
         const rows = (await requestValue(store.index("scope").getAll(scope)) as OfflineOutboxRow[]).map(normalizeStoredRow).sort(bySequence);
-        const head = rows.find(row => WAITING_STATES.has(row.state));
-        if (!head || head.state === "blockedAuth") {
+        // The parent creates are read in the same IndexedDB transaction as the
+        // claim, so a child cannot slip ahead of a parent settle that is still
+        // committing. The scan stays FIFO except for dependency-held children.
+        const createStates = dependentCreateStates(rows);
+        const createRows = new Map<string, OfflineOutboxRow[]>();
+        for (const row of rows) {
+          if (row.operation !== "transaction.create" || typeof row.body.id !== "string") continue;
+          createRows.set(row.body.id, [...(createRows.get(row.body.id) ?? []), row]);
+        }
+        for (const head of rows) {
+          if (!WAITING_STATES.has(head.state)) continue;
+          let resolvedBody = head.body;
+          if (head.targetId !== null) {
+            const gate = classifyDependent(createStates.get(head.targetId));
+            // A child behind a waiting parent is held; behind a terminal or
+            // cancelled parent it stays blocked for paired recovery. Either way
+            // the scan continues so unrelated later rows are never starved.
+            if (gate === "waiting" || gate === "blocked") continue;
+            if (gate === "released") {
+              const parents = createRows.get(head.targetId);
+              const parentVersion = parents?.length === 1 ? parents[0].serverVersion : undefined;
+              // An old applied create without a persisted receipt version is
+              // insufficient proof for a versioned dependent write.
+              if (typeof parentVersion !== "number" || !Number.isSafeInteger(parentVersion) || parentVersion <= 0) continue;
+              if (head.attemptCount === 0) {
+                // This child has never reached HTTP. Resolve the placeholder
+                // from the parent's receipt in the same transaction as its
+                // first lease, then freeze it for every later replay.
+                resolvedBody = freezeDeep({ ...head.body, expected_version: parentVersion });
+              } else if (head.body.expected_version !== parentVersion) {
+                continue;
+              }
+            }
+          }
+          if (head.state === "blockedAuth") {
+            await finished;
+            return null;
+          }
+          if (head.state === "sending") {
+            if (head.leaseExpiresAt === null) throw new OfflineOutboxError("corrupt_store", "sending row without a lease");
+            if (head.leaseExpiresAt > now) {
+              await finished;
+              return null;
+            }
+          } else if (head.state === "retryWait") {
+            if (head.nextAttemptAt === null) throw new OfflineOutboxError("corrupt_store", "retry row without a time");
+            if (head.nextAttemptAt > now) {
+              await finished;
+              return null;
+            }
+          }
+          if (head.attemptCount >= Number.MAX_SAFE_INTEGER) throw new OfflineOutboxError("corrupt_store", "attempt count overflow");
+          const leaseId = crypto.randomUUID();
+          const leaseExpiresAt = now + leaseMs;
+          const claimed: OfflineOutboxRow = {
+            ...head,
+            body: resolvedBody,
+            state: "sending",
+            attemptCount: head.attemptCount + 1,
+            nextAttemptAt: null,
+            leaseId,
+            leaseExpiresAt,
+            updatedAt: now,
+          };
+          store.put(claimed);
           await finished;
-          return null;
+          return Object.freeze({ row: freezeRow(claimed), leaseId, leaseExpiresAt });
         }
-        if (head.state === "sending") {
-          if (head.leaseExpiresAt === null) throw new OfflineOutboxError("corrupt_store", "sending row without a lease");
-          if (head.leaseExpiresAt > now) {
-            await finished;
-            return null;
-          }
-        } else if (head.state === "retryWait") {
-          if (head.nextAttemptAt === null) throw new OfflineOutboxError("corrupt_store", "retry row without a time");
-          if (head.nextAttemptAt > now) {
-            await finished;
-            return null;
-          }
-        }
-        if (head.attemptCount >= Number.MAX_SAFE_INTEGER) throw new OfflineOutboxError("corrupt_store", "attempt count overflow");
-        const leaseId = crypto.randomUUID();
-        const leaseExpiresAt = now + leaseMs;
-        const claimed: OfflineOutboxRow = {
-          ...head,
-          state: "sending",
-          attemptCount: head.attemptCount + 1,
-          nextAttemptAt: null,
-          leaseId,
-          leaseExpiresAt,
-          updatedAt: now,
-        };
-        store.put(claimed);
         await finished;
-        return Object.freeze({ row: freezeRow(claimed), leaseId, leaseExpiresAt });
+        return null;
       } catch (error) {
         try { transaction.abort(); } catch { /* already finished */ }
         throw error;
@@ -574,6 +678,26 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
       }
     });
 
+  /**
+   * Cancel every waiting mutation that targets the given client row id of a
+   * create that is being abandoned, inside the caller's IndexedDB transaction.
+   * Terminal children keep their own recovery path; wait-free rows are never
+   * touched, so audit history is preserved.
+   */
+  const cancelDependentChildren = async (store: IDBObjectStore, childTargetId: string, now: number): Promise<void> => {
+    const rows = (await requestValue(store.index("scope").getAll(scope))) as OfflineOutboxRow[];
+    for (const stored of rows) {
+      const row = normalizeStoredRow(stored);
+      if (row.targetId !== childTargetId || !WAITING_STATES.has(row.state)) continue;
+      // An attempted child might already have committed remotely. Never make
+      // it look as if parent discard guaranteed zero DELETE writes.
+      if (row.attemptCount !== 0 || row.leaseId !== null || row.leaseExpiresAt !== null) {
+        throw new OfflineOutboxError("invalid_state", "an attempted dependent mutation cannot be cancelled with its parent");
+      }
+      store.put({ ...row, state: "cancelled", nextAttemptAt: null, leaseId: null, leaseExpiresAt: null, updatedAt: now });
+    }
+  };
+
   const cancelTerminal: OfflineOutbox["cancelTerminal"] = (rowId, now = Date.now()) =>
     run(async () => {
       if (!identifier(rowId) || !Number.isSafeInteger(now) || now < 0) invalid("cancel input");
@@ -584,10 +708,12 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
         const store = transaction.objectStore(INTENTS);
         const stored = (await requestValue(store.get(rowId))) as OfflineOutboxRow | undefined;
         const row = stored ? normalizeStoredRow(stored) : undefined;
-        if (!row || row.ownerId !== ownerId || row.origin !== origin
-          || (row.operation !== "transaction.update" && row.operation !== "transaction.delete")
-          || (row.state !== "conflict" && row.state !== "rejected")) {
-          throw new OfflineOutboxError("invalid_state", "only this owner's terminal mutation may be abandoned");
+        if (
+          !row || row.ownerId !== ownerId || row.origin !== origin
+          || (row.operation !== "transaction.update" && row.operation !== "transaction.delete" && row.operation !== "transaction.create")
+          || (row.state !== "conflict" && row.state !== "rejected")
+        ) {
+          throw new OfflineOutboxError("invalid_state", "only this owner's terminal create or mutation may be abandoned");
         }
         const cancelled: OfflineOutboxRow = {
           ...row,
@@ -598,6 +724,13 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
           updatedAt: now,
         };
         store.put(cancelled);
+        // A terminal create that a dependent child waits on takes the child
+        // with it: both rows settle in this one owner-bound transaction, so no
+        // orphaned delete can linger behind a dead parent.
+        const childTargetId: unknown = row.body.id;
+        if (row.operation === "transaction.create" && typeof childTargetId === "string") {
+          await cancelDependentChildren(store, childTargetId, now);
+        }
         await finished;
         return freezeRow(cancelled);
       } catch (error) {
@@ -638,6 +771,13 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
           updatedAt: now,
         };
         store.put(cancelled);
+        // A create that will never be sent strands any dependent child waiting
+        // on it; cancelling the pair together in this transaction keeps the
+        // queue free of permanently blocked rows.
+        const childTargetId: unknown = row.body.id;
+        if (typeof childTargetId === "string") {
+          await cancelDependentChildren(store, childTargetId, now);
+        }
         await finished;
         return freezeRow(cancelled);
       } catch (error) {
@@ -693,7 +833,7 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
   return { enqueue, list, claimNext, settle, cancelTerminal, cancelUnsentCreate, blockForAuth, resumeAuth, close };
 }
 
-function outcomeFields(outcome: OfflineOutboxOutcome): Pick<OfflineOutboxRow, "state" | "nextAttemptAt" | "lastErrorCode"> {
+function outcomeFields(outcome: OfflineOutboxOutcome): Pick<OfflineOutboxRow, "state" | "nextAttemptAt" | "lastErrorCode"> & Partial<Pick<OfflineOutboxRow, "serverVersion">> {
   if (!outcome || typeof outcome !== "object") invalid("outcome");
   if (outcome.type === "applied") {
     const ids = outcome.resourceIds;
@@ -703,7 +843,11 @@ function outcomeFields(outcome: OfflineOutboxOutcome): Pick<OfflineOutboxRow, "s
       if (!identifier(id) || seen.has(id)) invalid("resource ids must be unique identifiers");
       seen.add(id);
     }
-    return { state: "applied", nextAttemptAt: null, lastErrorCode: null };
+    if (outcome.resourceVersion !== undefined) positiveVersion(outcome.resourceVersion);
+    return {
+      state: "applied", nextAttemptAt: null, lastErrorCode: null,
+      ...(outcome.resourceVersion !== undefined ? { serverVersion: outcome.resourceVersion } : {}),
+    };
   }
   if (!ERROR_CODE_PATTERN.test(outcome.errorCode ?? "")) invalid("error code");
   if (outcome.type === "retry") {

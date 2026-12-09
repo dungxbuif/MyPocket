@@ -212,8 +212,28 @@ test("only an owner-matched never-sent create offers explicit cancellation", () 
   assert.match(html, /Ghi chú: Đã thử gửi/);
   assert.match(html, /Ghi chú: Đang gửi/);
   assert.doesNotMatch(html, /Khác chủ/);
-  assert.doesNotMatch(html, /Tạo lỗi|Tải sổ mới|Bỏ yêu cầu/);
+  assert.match(html, /Tạo lỗi/);
   assert.equal(html.match(/<button[^>]*>Bỏ giao dịch chưa gửi<\/button>/g)?.length, 2);
+});
+
+test("terminal ordinary create remains visible for joined discard recovery", () => {
+  const html = render({
+    snapshot: snapshot({ rejected: 1 }),
+    rows: [row({ operation: "transaction.create", targetId: null, state: "rejected", attemptCount: 1, body: { type: "expense", amount: 18000, note: "Tạo lỗi" } })],
+    onRetry: () => undefined,
+    onDiscard: () => undefined,
+  });
+  assert.match(html, /Ghi chú: Tạo lỗi/);
+  assert.match(html, /Bỏ yêu cầu/);
+});
+
+test("attempted client-ID create offers a dependent delete request in the queue", () => {
+  const clientId = "11111111-1111-4111-8111-111111111111";
+  const parent = row({ operation: "transaction.create", targetId: null, state: "retryWait", attemptCount: 1, body: { type: "expense", amount: 18000, id: clientId } });
+  const html = render({ snapshot: snapshot({ pending: 1 }), rows: [parent], onRetry: () => undefined, onQueueDeleteAfterCreate: () => undefined });
+  assert.match(html, /Yêu cầu xóa sau đồng bộ/);
+  const alreadyQueued = render({ snapshot: snapshot({ pending: 2 }), rows: [parent, row({ operation: "transaction.delete", rowId: "child", targetId: clientId, body: { expected_version: 1 } })], onRetry: () => undefined, onQueueDeleteAfterCreate: () => undefined });
+  assert.doesNotMatch(alreadyQueued, /Yêu cầu xóa sau đồng bộ/);
 });
 
 test.after(async () => {

@@ -38,7 +38,7 @@ export type CreateReceiptIntent = {
 export type CreateReceiptFailureReason = "invalid_intent" | "invalid_receipt" | "invalid_resource";
 
 export type CreateReceiptValidation =
-  | { ok: true; resourceIds: string[] }
+  | { ok: true; resourceIds: string[]; resourceVersion?: number }
   | { ok: false; reason: CreateReceiptFailureReason };
 
 type FrozenTransaction = {
@@ -96,7 +96,14 @@ export function validateCreateReceipt(
       ? validateTransactionRows(rows, frozen)
       : validateTransferRows(rows, frozen);
 
-  return resourceIds ? { ok: true, resourceIds } : { ok: false, reason: "invalid_resource" };
+  if (!resourceIds) return { ok: false, reason: "invalid_resource" };
+  if (frozen.kind === "transaction" && frozen.clientId !== null) {
+    const row = rows[0];
+    const resourceVersion = isRecord(row) ? positiveInteger(row.version) : null;
+    if (resourceVersion === null) return { ok: false, reason: "invalid_resource" };
+    return { ok: true, resourceIds, resourceVersion };
+  }
+  return { ok: true, resourceIds };
 }
 
 export const OFFLINE_MUTATION_RECEIPT_OPERATIONS = ["transaction.update", "transaction.delete"] as const;

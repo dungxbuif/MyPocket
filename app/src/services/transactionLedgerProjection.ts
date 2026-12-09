@@ -145,7 +145,9 @@ export function projectTransactionLedger(
         type: body.type, amount, occurred_at: occurredAt,
         note: nonEmptyText(body.note), included_in_reports: body.included_in_reports,
         travel_event_id: typeof body.travel_event_id === "string" ? body.travel_event_id : null,
-        transfer_id: null, created_at: createdAt, updated_at: createdAt, version: 1,
+        transfer_id: null, created_at: createdAt, updated_at: createdAt,
+        version: intent.state === "applied" && "serverVersion" in intent
+          ? safeVersion(intent.serverVersion) ?? 1 : 1,
       };
       rows.push(row);
       addDelta(balanceDeltas, walletId, balanceEffect(row));

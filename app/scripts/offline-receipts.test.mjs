@@ -523,11 +523,20 @@ const CLIENT_BODY = { ...TX_BODY, id: CLIENT_ID };
 
 test("accepts a create receipt whose returned transaction id equals the frozen client id", () => {
   const row = txRow({ id: CLIENT_ID });
-  assert.deepEqual(validateCreateReceipt(txIntent(CLIENT_BODY), txResponse(row)), { ok: true, resourceIds: [CLIENT_ID] });
+  assert.deepEqual(validateCreateReceipt(txIntent(CLIENT_BODY), txResponse(row)), { ok: true, resourceIds: [CLIENT_ID], resourceVersion: 1 });
   assert.deepEqual(
     validateCreateReceipt(txIntent(CLIENT_BODY), txResponse(row, { replayed: true })),
-    { ok: true, resourceIds: [CLIENT_ID] },
+    { ok: true, resourceIds: [CLIENT_ID], resourceVersion: 1 },
   );
+});
+
+test("client-ID create receipt exposes only a verified positive server version for dependent writes", () => {
+  const row = txRow({ id: CLIENT_ID, version: 3 });
+  assert.deepEqual(validateCreateReceipt(txIntent(CLIENT_BODY), txResponse(row)),
+    { ok: true, resourceIds: [CLIENT_ID], resourceVersion: 3 });
+  for (const version of [undefined, null, 0, -1, 1.5, "3"]) {
+    assertRejected(validateCreateReceipt(txIntent(CLIENT_BODY), txResponse(txRow({ id: CLIENT_ID, version }))), "invalid_resource", String(version));
+  }
 });
 
 test("a frozen client id that does not match the returned transaction id is never verified", () => {

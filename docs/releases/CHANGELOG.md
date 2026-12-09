@@ -21,6 +21,16 @@ shared_fields: [status]
   disposable real-API create/replay proof passed; deployed-host UAT remains
   open. No schema, migration, deployment or release tag changed.
 
+## Unreleased: queued delete after an attempted offline create — 2026-12-10
+
+- The web queue can record a confirmed delete request for a client-ID create
+  after its first send attempt. The child waits for the verified create receipt;
+  its first claim freezes the persisted server version into the delete body.
+  Terminal create failures remain visible for paired discard. Pending rows
+  cannot enter bulk delete. Disposable real-API browser proof confirms ordered
+  create→delete and unchanged final balance. This is local code; deployed-host
+  UAT remains open.
+
 ## Unreleased: cancel a never-sent ordinary create — 2026-12-10
 
 - A queued ordinary transaction create can be cancelled from the persistent

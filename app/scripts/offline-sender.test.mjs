@@ -152,6 +152,7 @@ function createFakeOutbox(ownerId = OWNER_A) {
     row.leaseId = null;
     row.leaseExpiresAt = null;
     if (input.outcome.type === "applied") {
+      calls.lastAppliedOutcome = input.outcome;
       row.state = "applied";
       row.nextAttemptAt = null;
       row.lastErrorCode = null;
@@ -477,6 +478,19 @@ test("a client-ID create never sends when fresh capabilities omit client_ids", a
   assert.equal(testbed.fetch.calls.length, 0);
   assert.equal(row.state, "retryWait");
   assert.equal(row.body.id, "11111111-1111-4111-8111-111111111111");
+});
+
+test("a verified client-ID create passes its server version to durable settlement", async () => {
+  const clientId = "11111111-1111-4111-8111-111111111111";
+  const fetcher = createFetch(async (record) => {
+    const body = JSON.parse(record.body);
+    return json(transactionReceipt(body, header(record, "Idempotency-Key"), false, { id: clientId, version: 3 }));
+  });
+  const testbed = setup({ fetch: fetcher });
+  testbed.store.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: { ...TX_BODY, id: clientId } });
+  const result = await testbed.sender.drain();
+  assert.equal(result.applied, 1);
+  assert.equal(testbed.store.calls.lastAppliedOutcome?.resourceVersion, 3);
 });
 
 test("a capability failure does not poison the next fresh check and keeps the same key", async () => {

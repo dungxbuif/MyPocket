@@ -31,6 +31,14 @@ up. The disposable real-API create/replay test passed. Historical no-ID queue
 rows retain their frozen body. Sent-parent edit/delete and broader mobile
 parity remain open; no deployment was made.
 
+The current local continuation adds a dependent delete request for an
+attempted client-ID create. IndexedDB gates the child by owner/origin parent,
+persists the verified create receipt version and freezes that version into
+the child before its first lease. Terminal parent discard cascades to an
+unsent child; attempted children cannot be silently cancelled. Queue UI and
+bulk-selection guards are wired. The disposable real-API create→delete chain
+passed; dependent edit and deployed-host UAT remain open.
+
 An additional local slice now offers confirmed cancellation for a queued
 ordinary create that has never been sent. The outbox verifies owner, origin,
 state, zero attempts and no lease in one IndexedDB transaction, retaining the

@@ -176,3 +176,65 @@ Overview-bootstrap timeout did not reproduce on a solo rerun, so its cause
 is undetermined. The remaining work is sent-parent dependent delete/edit,
 terminal-parent handling, full-network-offline document load and deployed-host
 UAT.
+
+## Dependent delete implementation note — 2026-12-10
+
+The next change must link a delete to the same owner/origin create whose
+frozen `body.id` equals the delete target. `claimNext` currently skips terminal
+rows, so FIFO order alone is insufficient: after a create conflict/rejection
+it could otherwise claim the child DELETE. Resolve the parent in the same
+IndexedDB transaction that claims the child. Only parent `applied` authorizes
+the child; that state is written only after a create receipt passed validation.
+Pending/sending/retry/auth-held parent holds the child. Terminal/cancelled
+parent blocks the child and exposes recovery; abandoning the parent must
+cancel its child atomically. Persist the positive `data.version` from the
+verified create receipt with the applied outbox row; the dependent body must
+freeze that version when it becomes sendable. Backend creation currently
+initializes version 1, but the client must use the receipt rather than guessing
+it. Existing server rows retain their current versioned
+mutation flow. Add RED browser/IndexedDB cases for terminal-parent skip,
+applied-parent release, owner isolation, duplicate child and restart before
+the outbox change; then prove real API create → versioned delete and balance.
+For a child queued while its parent may still be in flight, its placeholder
+version is local only. `claimNext` must replace that version from the parent's
+persisted verified `serverVersion` in the same transaction that takes the
+child's first lease, before any HTTP request. Once `attemptCount > 0`, the
+child body is immutable for idempotent replay; a missing or mismatched parent
+version holds it without a network write. Historical applied parents lacking
+a persisted version cannot release a dependent child by inference.
+Bulk delete must also exclude any projected pending create row from selection
+and recheck selected IDs at submit, because that legacy endpoint does not use
+the dependent outbox and cannot delete a row that has not reached the server.
+
+During the root browser gate, the fixture capability payload lacked
+`client_ids:true`. The new sender correctly held the create with
+`CAPABILITY_CLIENT_IDS_UNSUPPORTED` (three attempts, zero POST), so the old
+test timed out waiting for queue disappearance. The fixture now advertises
+`client_ids` and the versioned delete operation; this is a test-contract fix,
+not a production bypass. The queued row/error code and zero POST were captured
+before changing the fixture.
+
+The first dependent real-API browser run reached the new control, but the
+separate “text exists” and “click exact button” CDP commands straddled a queue
+snapshot refresh. `FinancePrototypePage` briefly clears `queueRows` before
+its scoped IndexedDB read completes, so the button disappeared between those
+commands. The acceptance probe now retries the exact button click as one
+operation. This changes the harness timing, not the product's financial state.
+
+The next run clicked the control but persisted no child. Inspection found a
+handwritten UUID regex in the root callback with only four UUID segments;
+every valid client ID failed that guard and the callback returned early. The
+queue component had the same duplicated-regex risk. Both now call the tested
+`isCanonicalLowercaseUuid` helper used by the ID service. This is the root
+cause of the missing dependent row, independent of server behavior.
+
+The corrected disposable real-API run passed 1/1: a second ordinary create
+was queued while offline, its attempted row exposed the confirmed delete
+control, and the browser persisted a dependent child. On reconnect, the real
+Go API received one keyed create POST before one keyed `Mutation-Contract: 2`
+DELETE with the verified version. The parent outbox row retained version 1;
+readback showed only the earlier independent transaction and its balance,
+with no remaining row or balance effect from the create→delete pair. Root
+browser lifecycle and form acceptance pass 1/1 each. Remaining work includes
+the dependent edit path, full-network PWA bootstrap, deployed-host UAT, and
+broader native UI/function parity.

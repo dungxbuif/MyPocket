@@ -357,6 +357,203 @@ const suite = String.raw`async () => {
   }
   await u.close();
 
+  // Dependent delete safety layer: an attempted ordinary client-ID create
+  // followed by a transaction.delete of the derived row id. The child may be
+  // queued, but it is claimable only after the parent create is applied; a
+  // waiting or terminal/cancelled parent holds or blocks it, a held child
+  // never starves later unrelated rows, and abandoning a parent cancels its
+  // waiting child in the same IndexedDB transaction. Gates are computed from
+  // owner-scoped rows only and survive an adapter reopen. The outbox never
+  // invents or rewrites the child's expected_version.
+  const depOrigin = "https://api.example.com/dep";
+  const settleCode = (box, claim, outcome) => codes(() => box.settle({ rowId: claim.row.rowId, leaseId: claim.leaseId, outcome }));
+
+  // Waiting parent: the child may be stored even before its parent, but the
+  // dependency is resolved by identity, never by FIFO luck.
+  const dw = await mod.openOfflineOutbox({ ownerId: "owner-dep-wait", origin: depOrigin, leaseDurationMs: 60000 });
+  const dwID = "22222222-2222-4222-8222-222222222222";
+  const dwChild = await dw.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: dwID, body: { expected_version: 1 } });
+  const dwParent = await dw.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, txBody, { id: dwID, amount: 21000 }) });
+  check("dependent delete can be enqueued behind a matching client-ID create", dwChild.state === "pending" && dwChild.targetId === dwID && dwParent.state === "pending");
+  const dwCourt = await dw.claimNext(base);
+  check("child behind a waiting client-ID create is never claimed first", !!dwCourt && dwCourt.row.rowId === dwParent.rowId, dwCourt && dwCourt.row.rowId);
+  check("waiting parent still holds the child while it retries", (await settleCode(dw, dwCourt, { type: "retry", at: base + 45000, errorCode: "timeout" })) === "none" && (await dw.claimNext(base + 1000)) === null);
+  const dwRetryClaim = await dw.claimNext(base + 50000);
+  check("due retry parent is claimed, never the held child", !!dwRetryClaim && dwRetryClaim.row.rowId === dwParent.rowId, dwRetryClaim && dwRetryClaim.row && dwRetryClaim.row.rowId);
+  check("due retry parent settles", (await settleCode(dw, dwRetryClaim, { type: "applied", resourceIds: [dwID], resourceVersion: 1 })) === "none");
+  const dwChildClaim = await dw.claimNext(base + 60000);
+  check("child is claimable only after the parent is applied", !!dwChildClaim && dwChildClaim.row.rowId === dwChild.rowId, dwChildClaim && dwChildClaim.row.rowId);
+  check("released child keeps the frozen target, body and caller version", !!dwChildClaim && dwChildClaim.row.targetId === dwID && JSON.stringify(dwChildClaim.row.body) === '{"expected_version":1}');
+  check("duplicate dependent delete while the child waits is refused", (await codes(() => dw.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: dwID, body: { expected_version: 1 } }))) === "target_busy");
+  check("released child settles without version invention", (await settleCode(dw, dwChildClaim, { type: "applied", resourceIds: [dwID] })) === "none");
+  check("drained dependency scope claims nothing else", (await dw.claimNext(base + 70000)) === null);
+  check("dependency scope retains both audit rows", (await dw.list()).length === 2);
+  await dw.close();
+
+  // Terminal parent: the child is blocked, later unrelated rows are not
+  // starved, and abandoning the parent cancels the child atomically.
+  const dt = await mod.openOfflineOutbox({ ownerId: "owner-dep-term", origin: depOrigin, leaseDurationMs: 60000 });
+  const dtID = "33333333-3333-4333-8333-333333333333";
+  const dtParent = await dt.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, txBody, { id: dtID, amount: 22000 }) });
+  const dtCourt = await dt.claimNext(base);
+  check("terminal-case parent is attempted before the child is queued", !!dtCourt && dtCourt.row.rowId === dtParent.rowId && dtCourt.row.attemptCount === 1);
+  const dtChild = await dt.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: dtID, body: { expected_version: 1 } });
+  check("dependent delete can be queued behind an attempted create", dtChild.state === "pending");
+  const dtUnrelated = await dt.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, txBody, { amount: 22100 }) });
+  check("terminal parent settles", (await settleCode(dt, dtCourt, { type: "conflict", errorCode: "VERSION_CONFLICT" })) === "none");
+  const dtAfterTerminal = await dt.claimNext(base + 1000);
+  check("child behind a terminal parent is never claimed", !!dtAfterTerminal && dtAfterTerminal.row.rowId === dtUnrelated.rowId, dtAfterTerminal && dtAfterTerminal.row.rowId);
+  check("blocked child does not starve later unrelated rows", !!dtAfterTerminal && dtAfterTerminal.row.operation === "transaction.create");
+  const dtHeldChild = (await dt.list()).find((row) => row.rowId === dtChild.rowId);
+  check("child behind a terminal parent stays pending and untouched", dtHeldChild.state === "pending" && dtHeldChild.attemptCount === 0 && JSON.stringify(dtHeldChild.body) === '{"expected_version":1}');
+  check("duplicate child behind a terminal parent is still refused", (await codes(() => dt.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: dtID, body: { expected_version: 2 } }))) === "target_busy");
+  let dtDiscarded = null;
+  const dtDiscardCode = await codes(async () => { dtDiscarded = await dt.cancelTerminal(dtParent.rowId); });
+  check("a terminal create can be abandoned for recovery", dtDiscardCode === "none" && !!dtDiscarded && dtDiscarded.state === "cancelled", dtDiscardCode);
+  const dtAfterDiscard = await dt.list();
+  const dtCascadedChild = dtAfterDiscard.find((row) => row.rowId === dtChild.rowId);
+  check("abandoning the terminal parent cancels its waiting child atomically", dtCascadedChild.state === "cancelled" && dtCascadedChild.attemptCount === 0 && dtCascadedChild.idempotencyKey === dtChild.idempotencyKey);
+  check("a fresh delete for the abandoned target is refused", (await codes(() => dt.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: dtID, body: { expected_version: 1 } }))) === "invalid_state");
+  check("post-terminal claim settles", (await settleCode(dt, dtAfterTerminal, { type: "applied", resourceIds: ["tx-dep-unrelated"] })) === "none");
+  const dtPlain = await dt.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: "tx-plain-server-row", body: { expected_version: 2 } });
+  const dtPlainClaim = await dt.claimNext(base + 2000);
+  check("ordinary server-row delete is never held by dependency rows", !!dtPlainClaim && dtPlainClaim.row.rowId === dtPlain.rowId, dtPlainClaim && dtPlainClaim.row.rowId);
+  check("ordinary delete settles normally", (await settleCode(dt, dtPlainClaim, { type: "applied", resourceIds: ["tx-plain-server-row"] })) === "none");
+  check("terminal scope claims nothing once drained", (await dt.claimNext(base + 3000)) === null);
+  check("terminal scope retains all four audit rows", (await dt.list()).length === 4);
+  await dt.close();
+
+  // Cancelled unsent parent: its waiting child is cancelled with it and the
+  // cancelled client ID never accepts a new dependent delete.
+  const du = await mod.openOfflineOutbox({ ownerId: "owner-dep-unsent", origin: depOrigin, leaseDurationMs: 60000 });
+  const duID = "44444444-4444-4444-8444-444444444444";
+  const duParent = await du.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, txBody, { id: duID, amount: 24000 }) });
+  const duChild = await du.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: duID, body: { expected_version: 1 } });
+  check("dependent delete can be queued even before the first send attempt", duParent.state === "pending" && duChild.state === "pending");
+  check("duplicate child against the unsent parent is refused", (await codes(() => du.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: duID, body: { expected_version: 3 } }))) === "target_busy");
+  const duCancelled = await du.cancelUnsentCreate(duParent.rowId);
+  check("unsent parent cancellation still succeeds", duCancelled.state === "cancelled" && duCancelled.attemptCount === 0);
+  const duAfter = await du.list();
+  const duCascadedChild = duAfter.find((row) => row.rowId === duChild.rowId);
+  check("unsent parent cancellation cascades to its waiting child atomically", duCascadedChild.state === "cancelled" && duCascadedChild.idempotencyKey === duChild.idempotencyKey && JSON.stringify(duCascadedChild.body) === '{"expected_version":1}');
+  check("cascaded scope claims nothing", (await du.claimNext()) === null);
+  check("a new delete for the cancelled client ID is refused", (await codes(() => du.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: duID, body: { expected_version: 1 } }))) === "invalid_state");
+  const duPlain = await du.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: "tx-server-row-plain", body: { expected_version: 5 } });
+  const duPlainClaim = await du.claimNext(base);
+  check("ordinary server-row delete keeps flowing after the cascade", !!duPlainClaim && duPlainClaim.row.rowId === duPlain.rowId, duPlainClaim && duPlainClaim.row.rowId);
+  check("ordinary delete settles after the cascade", (await settleCode(du, duPlainClaim, { type: "applied", resourceIds: ["tx-server-row-plain"] })) === "none");
+  check("unsent scope retains all audit rows", (await du.list()).length === 3);
+  await du.close();
+
+  // Owner isolation: the gate reads only this owner/origin scope, so another
+  // owner's mutation for the same UUID target is never held or released by
+  // this owner's create.
+  const di = await mod.openOfflineOutbox({ ownerId: "owner-dep-iso", origin: depOrigin, leaseDurationMs: 60000 });
+  const dib = await mod.openOfflineOutbox({ ownerId: "owner-dep-iso2", origin: depOrigin, leaseDurationMs: 60000 });
+  const diID = "55555555-5555-4555-8555-555555555555";
+  const diChild = await di.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: diID, body: { expected_version: 1 } });
+  const diParent = await di.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, txBody, { id: diID, amount: 25000 }) });
+  const diForeign = await dib.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: diID, body: { expected_version: 1 } });
+  check("another owner's delete for the same UUID target is not gated", diForeign.state === "pending");
+  const diForeignClaim = await dib.claimNext(base);
+  check("another owner claims its own mutation while the foreign create waits", !!diForeignClaim && diForeignClaim.row.rowId === diForeign.rowId, diForeignClaim && diForeignClaim.row.rowId);
+  check("this owner cannot settle the foreign claim", (await codes(() => di.settle({ rowId: diForeignClaim.row.rowId, leaseId: diForeignClaim.leaseId, outcome: { type: "applied", resourceIds: [diID] } }))) === "invalid_state");
+  check("foreign owner can settle its own claim", (await settleCode(dib, diForeignClaim, { type: "applied", resourceIds: [diID], resourceVersion: 1 })) === "none");
+  const diCourt = await di.claimNext(base);
+  check("this owner's child stays held behind its own waiting parent", !!diCourt && diCourt.row.rowId === diParent.rowId, diCourt && diCourt.row.rowId);
+  check("the owner's gated claim settles with the parent receipt", (await settleCode(di, diCourt, { type: "applied", resourceIds: [diID], resourceVersion: 1 })) === "none");
+  const diChildClaim = await di.claimNext(base + 1000);
+  check("owning adapter then claims its now-released child", !!diChildClaim && diChildClaim.row.rowId === diChild.rowId, diChildClaim && diChildClaim.row.rowId);
+  check("owner scope drains after both settle", (await settleCode(di, diChildClaim, { type: "applied", resourceIds: [diID] })) === "none" && (await di.claimNext(base + 2000)) === null);
+  check("isolation keeps both scopes separate", (await di.list()).length === 2 && (await dib.list()).length === 1);
+  await di.close();
+  await dib.close();
+
+  // Restart: the gate is recomputed from durable rows after a reopen.
+  const dr = await mod.openOfflineOutbox({ ownerId: "owner-dep-restart", origin: depOrigin, leaseDurationMs: 60000 });
+  const drID = "66666666-6666-4666-8666-666666666666";
+  const drChild = await dr.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: drID, body: { expected_version: 1 } });
+  const drParent = await dr.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, txBody, { id: drID, amount: 26000 }) });
+  await dr.close();
+  const dr2 = await mod.openOfflineOutbox({ ownerId: "owner-dep-restart", origin: depOrigin, leaseDurationMs: 60000 });
+  const drCourt = await dr2.claimNext(base);
+  check("waiting-parent gate survives an adapter reopen", !!drCourt && drCourt.row.rowId === drParent.rowId, drCourt && drCourt.row.rowId);
+  check("duplicate child is still refused after a restart", (await codes(() => dr2.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: drID, body: { expected_version: 1 } }))) === "target_busy");
+  check("applied parent settles for the restarted adapter", (await settleCode(dr2, drCourt, { type: "applied", resourceIds: [drID], resourceVersion: 1 })) === "none");
+  await dr2.close();
+  const dr3 = await mod.openOfflineOutbox({ ownerId: "owner-dep-restart", origin: depOrigin, leaseDurationMs: 60000 });
+  const drChildClaim = await dr3.claimNext(base + 1000);
+  check("applied-parent release survives an adapter reopen", !!drChildClaim && drChildClaim.row.rowId === drChild.rowId, drChildClaim && drChildClaim.row.rowId);
+  check("restarted child replays the frozen target and body", !!drChildClaim && drChildClaim.row.targetId === drID && JSON.stringify(drChildClaim.row.body) === '{"expected_version":1}');
+  check("restarted child settles without version invention", (await settleCode(dr3, drChildClaim, { type: "applied", resourceIds: [drID] })) === "none");
+  check("restarted scope retains both rows", (await dr3.list()).length === 2);
+  check("restarted scope drains to nothing", (await dr3.claimNext(base + 2000)) === null);
+  await dr3.close();
+
+  // A logout-held parent must keep holding its child; release still needs the
+  // applied receipt after a resume.
+  const da = await mod.openOfflineOutbox({ ownerId: "owner-dep-auth", origin: depOrigin, leaseDurationMs: 60000 });
+  const daID = "77777777-7777-4777-8777-777777777777";
+  const daChild = await da.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: daID, body: { expected_version: 1 } });
+  const daParent = await da.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, txBody, { id: daID, amount: 27000 }) });
+  await da.blockForAuth();
+  check("logout holds the dependency parent", (await da.list()).every((row) => row.state === "blockedAuth"));
+  check("logout-held parent still gates its child", (await da.claimNext(base)) === null);
+  await da.resumeAuth();
+  const daCourt = await da.claimNext(base);
+  check("resumed parent keeps holding the child until applied", !!daCourt && daCourt.row.rowId === daParent.rowId, daCourt && daCourt.row.rowId);
+  check("resumed parent settles", (await settleCode(da, daCourt, { type: "applied", resourceIds: [daID], resourceVersion: 1 })) === "none");
+  const daChildClaim = await da.claimNext(base + 1000);
+  check("resumed-and-applied parent releases the child", !!daChildClaim && daChildClaim.row.rowId === daChild.rowId, daChildClaim && daChildClaim.row.rowId);
+  check("released auth-held child settles", (await settleCode(da, daChildClaim, { type: "applied", resourceIds: [daID] })) === "none");
+  await da.close();
+
+  const dx = await mod.openOfflineOutbox({ ownerId: "owner-dep-attempted-child", origin: depOrigin });
+  const dxID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const dxChild = await dx.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: dxID, body: { expected_version: 1 } });
+  const dxChildClaim = await dx.claimNext(base);
+  await dx.settle({ rowId: dxChild.rowId, leaseId: dxChildClaim.leaseId, outcome: { type: "retry", at: base + 60000, errorCode: "timeout" } });
+  const dxParent = await dx.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, txBody, { id: dxID, amount: 27500 }) });
+  const dxParentClaim = await dx.claimNext(base + 1000);
+  await dx.settle({ rowId: dxParent.rowId, leaseId: dxParentClaim.leaseId, outcome: { type: "rejected", errorCode: "VALIDATION_ERROR" } });
+  check("terminal parent discard cannot cancel a child already attempted", (await codes(() => dx.cancelTerminal(dxParent.rowId))) === "invalid_state");
+  check("refused cascade preserves the terminal parent and attempted child", (await dx.list()).some((row) => row.rowId === dxParent.rowId && row.state === "rejected") && (await dx.list()).some((row) => row.rowId === dxChild.rowId && row.state === "retryWait"));
+  await dx.close();
+
+  // A verified create version must survive IndexedDB settlement and reopen.
+  const dvID = "88888888-8888-4888-8888-888888888888";
+  const dv = await mod.openOfflineOutbox({ ownerId: "owner-dep-version", origin: depOrigin });
+  const dvParent = await dv.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, txBody, { id: dvID, amount: 28000 }) });
+  const dvClaim = await dv.claimNext(base);
+  const malformedVersionCode = await codes(() => dv.settle({ rowId: dvParent.rowId, leaseId: dvClaim.leaseId, outcome: { type: "applied", resourceIds: [dvID], resourceVersion: 0 } }));
+  check("malformed receipt version cannot settle applied create", malformedVersionCode === "invalid_payload");
+  if (malformedVersionCode === "invalid_payload") {
+    await dv.settle({ rowId: dvParent.rowId, leaseId: dvClaim.leaseId, outcome: { type: "applied", resourceIds: [dvID], resourceVersion: 3 } });
+  }
+  check("applied create stores the verified receipt version", (await dv.list())[0].serverVersion === 3);
+  await dv.close();
+  const dvReopened = await mod.openOfflineOutbox({ ownerId: "owner-dep-version", origin: depOrigin });
+  check("verified create version survives IndexedDB reopen", (await dvReopened.list())[0].serverVersion === 3);
+  const dvChild = await dvReopened.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: dvID, body: { expected_version: 1 } });
+  const dvChildClaim = await dvReopened.claimNext(base + 1000);
+  check("first child claim freezes the verified parent version", !!dvChildClaim && dvChildClaim.row.rowId === dvChild.rowId && dvChildClaim.row.body.expected_version === 3);
+  check("the resolved child body is durable before HTTP", (await dvReopened.list()).find((row) => row.rowId === dvChild.rowId)?.body.expected_version === 3);
+  if (dvChildClaim) {
+    await dvReopened.settle({ rowId: dvChild.rowId, leaseId: dvChildClaim.leaseId, outcome: { type: "retry", at: base + 2000, errorCode: "timeout" } });
+    const dvReplay = await dvReopened.claimNext(base + 2000);
+    check("attempted child replays the same frozen receipt version", !!dvReplay && dvReplay.row.body.expected_version === 3 && dvReplay.row.attemptCount === 2);
+  }
+  await dvReopened.close();
+
+  const dm = await mod.openOfflineOutbox({ ownerId: "owner-dep-missing-version", origin: depOrigin });
+  const dmID = "99999999-9999-4999-8999-999999999999";
+  const dmParent = await dm.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, txBody, { id: dmID, amount: 29000 }) });
+  const dmClaim = await dm.claimNext(base);
+  await dm.settle({ rowId: dmParent.rowId, leaseId: dmClaim.leaseId, outcome: { type: "applied", resourceIds: [dmID] } });
+  await dm.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: dmID, body: { expected_version: 1 } });
+  check("legacy applied parent without receipt version cannot release child by guess", (await dm.claimNext(base + 1000)) === null);
+  await dm.close();
+
   // Storage failures fail closed: no in-memory or keyless fallback.
   const realOpen = indexedDB.open;
   indexedDB.open = function () { throw new DOMException("denied", "SecurityError"); };

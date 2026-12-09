@@ -314,7 +314,13 @@ export function createOfflineSender(options: OfflineSenderOptions): OfflineSende
         return { status: "blockedAuth", sent, applied };
       }
 
-      const settled = await settle(claim, { type: "applied", resourceIds: receipt.resourceIds });
+      const settled = await settle(claim, {
+        type: "applied",
+        resourceIds: receipt.resourceIds,
+        ...("resourceVersion" in receipt && receipt.resourceVersion !== undefined
+          ? { resourceVersion: receipt.resourceVersion }
+          : {}),
+      });
       if (!settled) return { status: "waiting", sent, applied };
       applied += 1;
 

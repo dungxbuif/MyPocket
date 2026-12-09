@@ -118,6 +118,29 @@ function createIntent(overrides = {}) {
   });
 }
 
+test("applied client-ID create followed by waiting delete disappears without a duplicate row", () => {
+  const parent = createIntent({ state: "applied" });
+  const child = deleteIntent({ rowId: "row-delete", sequence: 2, targetId: CLIENT_ID });
+  const cold = projectTransactionLedger([], [parent, child], OWNER);
+  assert.deepEqual(cold.rows, []);
+  assert.equal(cold.pendingDeleteIds.has(CLIENT_ID), true);
+  assert.equal(cold.hasPending, true);
+  assert.equal(cold.balanceDeltas.size, 0, "create and delete cancel in a cold ledger");
+
+  const refreshed = projectTransactionLedger([baseRow({ id: CLIENT_ID, amount: 23000 })], [parent, child], OWNER);
+  assert.deepEqual(refreshed.rows, []);
+  assert.equal(refreshed.pendingDeleteIds.has(CLIENT_ID), true);
+  assert.equal(refreshed.balanceDeltas.get("wallet-1"), 23000, "delete reverses the server row once");
+});
+
+test("applied create projection carries the verified receipt version into a dependent delete", () => {
+  const parent = createIntent({ state: "applied", serverVersion: 3 });
+  const child = deleteIntent({ rowId: "row-delete-v3", sequence: 2, targetId: CLIENT_ID, body: { expected_version: 3 } });
+  const result = projectTransactionLedger([], [parent, child], OWNER);
+  assert.deepEqual(result.rows, []);
+  assert.equal(result.pendingDeleteIds.has(CLIENT_ID), true);
+});
+
 test("waiting client-ID create paints a provisional owner row and total", () => {
   const result = projectTransactionLedger([], [createIntent()], OWNER);
   assert.equal(result.rows.length, 1);

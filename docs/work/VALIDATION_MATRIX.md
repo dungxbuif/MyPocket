@@ -27,6 +27,13 @@ updated: 2026-12-10
 
 | Gate | Result |
 | --- | --- |
+| Dependent delete IndexedDB safety | PASS locally: Chromium outbox 175/175 checks. Parent waiting/terminal/cancelled gates, unrelated queue progress, owner isolation, reopen, cascade, attempted-child refusal and receipt-version freeze/replay are exercised. |
+| Create receipt version | PASS locally: receipt validator 24/24, sender 23/23 and projection 20/20. Only a positive verified create version is persisted and used for an applied provisional row and dependent delete. |
+| Queue control | PASS focused render 8/8: attempted client-ID create exposes a confirmed dependent-delete action; terminal create exposes discard. Root lifecycle 1/1 and Quick Add form 1/1 pass. |
+| Dependent create→delete real API | PASS 1/1: disposable PostgreSQL/Redis/Go/Vite/Chromium queues a second offline create and dependent delete, then observes one keyed POST before one versioned keyed DELETE, persisted parent receipt version 1, no second live ledger row and no balance drift. The earlier independent create/replay remains covered in the same test. |
+
+| Gate | Result |
+| --- | --- |
 | Never-sent create cancellation | PASS locally: real Chromium IndexedDB outbox 105/105; owner/origin/state/attempt/lease guards and retained cancelled audit. Queue card 6/6; real root-page lifecycle 1/1 verifies confirmation, cancelled state, no POST, logout and owner isolation. Sent create dependencies and provisional create ledger remain OPEN. |
 
 | Gate | Result |

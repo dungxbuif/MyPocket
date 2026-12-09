@@ -342,6 +342,7 @@ window.fetch = async (url, init = {}) => {
     note: body.note === undefined ? null : body.note,
     included_in_reports: body.included_in_reports,
     transfer_id: null,
+    version: 1,
   }, meta: { mutation: { operation: "transaction.create", idempotency_key: key, status: "applied", replayed } } }, replayed ? 200 : 201);
 };
 

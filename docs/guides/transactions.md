@@ -8,8 +8,12 @@ thể chọn thao tác này và xác nhận để hủy yêu cầu trước khi 
 được đồng bộ và kiểm tra trên sổ trước khi xóa. Giao dịch thu/chi mới tạo khi
 mất kết nối nay hiện trong sổ với nhãn **Đang chờ đồng bộ**; số tiền trong sổ
 được đánh dấu tạm tính cho tới khi máy chủ xác nhận. Bạn có thể theo dõi hoặc
-hủy yêu cầu chưa từng gửi từ hàng đợi, nhưng chưa thể mở dòng tạm này để sửa
-hoặc xóa. Hành vi này đang được kiểm chứng cục bộ, chưa phát hành production.
+hủy yêu cầu chưa từng gửi từ hàng đợi. Nếu lần tạo đã được thử gửi, chọn
+**Yêu cầu xóa sau đồng bộ** trong hàng đợi và xác nhận: yêu cầu xóa sẽ chờ
+biên nhận tạo và phiên bản giao dịch trước khi gửi. Dòng đang chờ vẫn chưa mở
+để sửa trực tiếp. Nếu tạo bị từ chối, có thể bỏ yêu cầu lỗi cùng yêu cầu xóa
+phụ thuộc; không có lệnh xóa nào được gửi. Hành vi này đang được kiểm chứng
+cục bộ, chưa phát hành production.
 
 Nếu bạn đã mở sổ giao dịch khi đăng nhập và trình duyệt vẫn giữ phiên hợp lệ,
 trang web có thể hiện bản sổ đã lưu gần nhất cùng thời điểm tải. Mở một giao

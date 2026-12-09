@@ -17,7 +17,26 @@ A mismatch is `ACK_UNVERIFIED`, retryable with the same key. Create receipts do
 not use the contract-2 `resources` array. A waiting owner-bound create with an
 ID may be projected into the web transaction list as provisional; matching
 server ID replaces it. These are local client changes, not a new API/schema or
-production deployment. Sent-parent dependent edit/delete remains open.
+production deployment.
+
+### Dependent delete of an attempted web create (local)
+
+The outbox identifies a dependent `transaction.delete` by owner/origin scope
+and a target ID equal to a queued `transaction.create` body's client `id`.
+Only an applied parent with a persisted positive version from its verified
+create receipt releases the child. On its first lease, IndexedDB replaces the
+child's local placeholder `expected_version` with that receipt version in the
+same transaction, before HTTP. The child then replays the exact frozen key,
+target and body. A waiting or terminal parent holds the child, and a held
+child does not prevent unrelated intents from progressing. Confirmed discard
+of a terminal parent cancels its never-attempted dependent child atomically;
+an attempted child cannot be silently cancelled. The queue card offers a
+confirmed delete request only for an attempted ordinary client-ID create.
+`DELETE /api/v1/transactions/{id}` still requires `Mutation-Contract: 2`,
+`Idempotency-Key` and `{ "expected_version": n }`. No server contract or schema
+changed. Disposable Go/PostgreSQL/Redis/Chromium proof confirms ordered POST
+then DELETE, the verified version, one final ledger row from a separate
+transaction and no balance drift. Deployed-host UAT remains open.
 
 ### Never-sent create cancellation (local)
 

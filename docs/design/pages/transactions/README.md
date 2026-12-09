@@ -274,6 +274,20 @@ root/form 1/1 each and disposable Go/PostgreSQL/Redis/Chromium create/replay
 API test ran alone; no root cause was established. Deployed-host UAT and
 sent-parent dependent mutations remain open.
 
+### Attempted create dependent delete — local, 2026-12-10
+
+An attempted ordinary client-ID create offers **Yêu cầu xóa sau đồng bộ** in
+the queue card. The owner confirms before enqueueing a dependent delete. Its
+target is the frozen client ID; the child cannot be claimed until its parent
+has a verified applied receipt and a positive persisted server version. Its
+first IndexedDB claim replaces the local version placeholder with that
+verified version before HTTP, then retains the exact body/key for retry.
+Terminal create failures remain visible with a joined discard action, while
+attempted children cannot be abandoned as if unsent. Pending provisional
+rows are excluded from bulk delete. Outbox 175/175, receipt 24/24, sender
+23/23, projection 20/20, queue render 8/8, root/form Chromium 1/1 each and
+disposable real-API dependent chain 1/1 pass locally. No deployment.
+
 ## Web create idempotency — 2026-12-08
 
 Slice B of the [offline parity audit](../../../work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md)

@@ -25,7 +25,7 @@ from the queue only while it is provably never sent (atomic outbox guard,
 confirmation, retained audit row). Real Chromium IndexedDB 105/105, queue UI
 6/6 and root lifecycle 1/1 pass. Client-generated row IDs and provisional
 read-only create rows now pass local browser and real-API proof. Still open:
-edits/deletes after an attempted create, full-network document load, deployed
+dependent edits after an attempted create, full-network document load, deployed
 host UAT and the remaining native parity work. See the
 [dependency design](tickets/WEB-OFFLINE-CREATED-ROW-DEPENDENCIES-20261210-DETAIL_DESIGN.md).
 

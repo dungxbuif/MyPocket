@@ -34,6 +34,7 @@ import { PageBackHeader } from "../molecules/PageBackHeader";
 import { APP_CONFIG, APP_ROUTES, API_ROUTES } from "../../config/app";
 import { AccountTimezoneProvider, DEFAULT_ACCOUNT_TIMEZONE } from "../../services/AccountTimezoneContext";
 import { openOfflineOutbox, type OfflineOutboxRow } from "../../services/offlineOutbox";
+import { isCanonicalLowercaseUuid } from "../../services/clientTransactionId";
 import { resolveClientTimezone } from "../../services/accountTime";
 import { reportMonthFromSearch } from "../../services/reportPeriod";
 import { parseAssistantHandoff } from "../../services/assistantHandoff";
@@ -369,7 +370,11 @@ export function FinancePrototypePage() {
   const discardTerminalMutation = async (rowId: string): Promise<void> => {
     const ownerId = auth.phase === "authenticated" ? auth.user?.id ?? "" : "";
     const sessionInstanceID = readSession()?.sessionInstanceID;
-    if (!ownerId || !window.confirm("Bỏ yêu cầu này khỏi hàng đợi? Giao dịch trên máy chủ sẽ không thay đổi.")) return;
+    const target = queueRows.ownerId === ownerId ? queueRows.rows.find(row => row.rowId === rowId) : undefined;
+    const message = target?.operation === "transaction.create"
+      ? "Bỏ yêu cầu tạo bị lỗi và các yêu cầu sửa/xóa đang phụ thuộc? Giao dịch trên máy chủ sẽ không thay đổi."
+      : "Bỏ yêu cầu này khỏi hàng đợi? Giao dịch trên máy chủ sẽ không thay đổi.";
+    if (!ownerId || !target || !window.confirm(message)) return;
     const current = readSession();
     if (current?.user.id !== ownerId || current.sessionInstanceID !== sessionInstanceID) return;
     let outbox: Awaited<ReturnType<typeof openOfflineOutbox>> | null = null;
@@ -401,6 +406,34 @@ export function FinancePrototypePage() {
     } catch {
       // If a send raced the click, the atomic outbox guard leaves the intent
       // untouched; refresh to show its current state.
+      if (readSession()?.sessionInstanceID === sessionInstanceID) void queueLifecycleRef.current?.refresh();
+    } finally {
+      await outbox?.close().catch(() => undefined);
+    }
+  };
+
+  const queueDeleteAfterCreate = async (rowId: string): Promise<void> => {
+    const ownerId = auth.phase === "authenticated" ? auth.user?.id ?? "" : "";
+    const sessionInstanceID = readSession()?.sessionInstanceID;
+    if (!ownerId || !window.confirm("Yêu cầu xóa giao dịch sau khi lần tạo được máy chủ xác nhận? Nếu lần tạo chưa rõ kết quả, yêu cầu xóa sẽ chờ và không gửi trước.")) return;
+    let outbox: Awaited<ReturnType<typeof openOfflineOutbox>> | null = null;
+    try {
+      outbox = await openOfflineOutbox({ ownerId });
+      const current = readSession();
+      if (current?.user.id !== ownerId || current.sessionInstanceID !== sessionInstanceID) return;
+      const parent = (await outbox.list()).find(row => row.rowId === rowId);
+      const clientId = parent?.body.id;
+      if (!parent || parent.operation !== "transaction.create" || parent.attemptCount === 0 ||
+        (parent.state !== "pending" && parent.state !== "sending" && parent.state !== "retryWait" && parent.state !== "blockedAuth") ||
+        !isCanonicalLowercaseUuid(clientId)) return;
+      if (readSession()?.sessionInstanceID !== sessionInstanceID) return;
+      // The placeholder is local only: the first claim atomically replaces it
+      // with the verified create receipt version before any DELETE request.
+      await outbox.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: clientId, body: { expected_version: 1 } });
+      if (readSession()?.sessionInstanceID === sessionInstanceID) void queueLifecycleRef.current?.refresh();
+    } catch {
+      // A concurrent send, owner change, or existing child keeps the outbox
+      // authoritative; refresh the card instead of claiming a deletion.
       if (readSession()?.sessionInstanceID === sessionInstanceID) void queueLifecycleRef.current?.refresh();
     } finally {
       await outbox?.close().catch(() => undefined);
@@ -442,7 +475,7 @@ export function FinancePrototypePage() {
         immersive={tab === "assistant"}
         showHeader={tab !== "assistant" && location.pathname !== "/jars" && !location.pathname.startsWith("/months/") && !location.pathname.startsWith("/account/groups") && !location.pathname.startsWith("/account/wallets")}
       >
-        {tab === "assistant" ? null : <QuickAddQueueStatus snapshot={queueSnapshot} rows={ownerQueueRows} onRetry={() => { void queueLifecycleRef.current?.retryNow(); }} onReloadServer={() => { void navigate({ to: "/transactions" }); setTransactionRefresh(value => value + 1); }} onDiscard={rowId => { void discardTerminalMutation(rowId); }} onCancelUnsentCreate={rowId => { void cancelUnsentCreate(rowId); }} />}
+        {tab === "assistant" ? null : <QuickAddQueueStatus snapshot={queueSnapshot} rows={ownerQueueRows} onRetry={() => { void queueLifecycleRef.current?.retryNow(); }} onReloadServer={() => { void navigate({ to: "/transactions" }); setTransactionRefresh(value => value + 1); }} onDiscard={rowId => { void discardTerminalMutation(rowId); }} onCancelUnsentCreate={rowId => { void cancelUnsentCreate(rowId); }} onQueueDeleteAfterCreate={rowId => { void queueDeleteAfterCreate(rowId); }} />}
         {location.pathname === "/" ? <OverviewPanel masked={masked} refreshKey={transactionRefresh} /> : null}
         {location.pathname === "/jars" ? <JarManagementPanel masked={masked} refreshKey={transactionRefresh} /> : null}
         {/\/months\/[^/]+$/.test(location.pathname) ? <MonthDetailPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} month={decodeURIComponent(location.pathname.split("/").at(-1) ?? "")} masked={masked} refreshKey={transactionRefresh} /> : null}
