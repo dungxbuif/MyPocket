@@ -16,10 +16,12 @@ import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 export function AccountPanel({
   user,
   onLogout,
+  loggingOut = false,
   onTimezoneChange,
 }: {
   user: UserProfile | null;
   onLogout: () => void;
+  loggingOut?: boolean;
   onTimezoneChange: (user: UserProfile) => void;
 }) {
   const navigate = useNavigate();
@@ -57,7 +59,7 @@ export function AccountPanel({
   return (
     <>
       <ProfileHeroCard user={user} />
-      <BaseButton variant="primary" size="md" type="button" onClick={onLogout} className="w-full">Đăng xuất</BaseButton>
+      <BaseButton variant="primary" size="md" type="button" onClick={onLogout} loading={loggingOut} loadingLabel="Đang đăng xuất…" className="w-full">Đăng xuất</BaseButton>
       <SurfaceCard radius="md" className="overflow-hidden">
         <AccountMenuRow to="/account/wallets" icon={Wallet} label="Ví của tôi" />
         <Divider className="mx-4" />

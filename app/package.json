@@ -53,6 +53,8 @@
     "test:api-keys-real-api": "node --test scripts/api-keys-real-api.test.mjs",
     "test:settings-export": "node --test scripts/settings-export.test.mjs",
     "test:settings-export-real-api": "node --test scripts/settings-export-real-api.test.mjs",
+    "test:daily-reminder": "node --test scripts/daily-reminder.test.mjs scripts/daily-reminder-service-worker.test.mjs",
+    "test:daily-reminder-ui": "node --test --test-concurrency=1 scripts/daily-reminder-ui.test.mjs",
     "test:portfolio-trade-history": "node --test scripts/portfolio-trade-history.test.mjs",
     "test:portfolio-correction-service": "node --test scripts/portfolio-correction-service.test.mjs",
     "test:portfolio-correction-ui": "node --test scripts/portfolio-correction-ui.test.mjs",

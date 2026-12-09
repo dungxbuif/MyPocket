@@ -74,7 +74,19 @@ updated: 2026-12-08
 | Source checkpoint | PASS: the web-port source was merged into `homelab/mypocket/main`, protected source tag `prod-0.0.8` passed app pipeline #167, and ops pipeline #168 deployed the immutable web/API/worker digests. Later test/docs-only parity MRs !3–!5 are merged on `main`; they have not changed the deployed product image. |
 | Whole-app mobile parity | OPEN: see the matrix for remaining action and platform-specific gates; no offline financial parity claim. |
 
-## Web daily reminder backend slices — 2026-12-08
+## Web daily reminder backend and client slices — 2026-12-09
+
+Client slice status: implemented, in review. The real `/sw.js` CDP push case is
+stable after enabling the `ServiceWorker` domain, granting notifications on both
+CDP sessions, waiting for `Notification.permission === "granted"` and using a
+bounded same-tag redelivery for the remaining delivery/registration race. Five
+Settings Chromium cases plus the CDP push case (9/9), 5/5 service-worker and 6/6
+helper tests pass. The browser checks include bounded logout, offline timeout,
+replacement login and access-token refresh; the full-page logout loading gate
+has no dedicated browser assertion yet. See
+[client ticket](tickets/WEB-DAILY-REMINDER-CLIENT-20261208.md).
+Production VAPID/worker provisioning and real supported-device OS push UAT
+remain release gates; browser simulation cannot prove OS delivery.
 
 Release schema alignment: PASS locally for
 `sh scripts/mypocket-promotion-contract.test.sh`,
@@ -108,7 +120,11 @@ an active worker heartbeat: focused handler test and
 | Lease batch and activation source | PASS: `cd backend && go test ./cmd/worker ./internal/usecase -run DailyReminder -count=1`. More browser targets than the four-target lease cap result in four sends and four recorded outcomes in one pass; missing worker heartbeat source cannot advertise delivery or enable a preference. A provider-accepted send followed by a worker crash before the success is saved can still produce a duplicate after lease recovery; remote Web Push has no idempotency receipt. |
 | VAPID sender and SSRF negatives | PASS: `cd backend && go test ./internal/infrastructure/push -count=1 -v`. Covers valid VAPID key-pair/subject validation and mismatch rejection, unsafe loopback/private/link-local/CGNAT/benchmark/unspecified ranges, public addresses, and the pinned dialer rejecting a private DNS resolution before connecting. The sender refuses redirects, disables proxy environment use and keeps TLS SNI on the allowlisted host. |
 | Capability fail-closed | PASS in the existing usecase/HTTP run plus `cmd/api` build: `sender_configured` requires `WEB_PUSH_ENABLED` and valid VAPID configuration; `delivery_available` additionally requires a fresh worker heartbeat; `can_enable` additionally requires an active subscription. Invalid enabled configuration leaves the API up but reports delivery unavailable and the worker refuses startup. |
-| Deferred | Browser service worker, Settings UI, production VAPID secret provisioning, real Push-service/browser-device UAT and any inbox fallback remain explicitly not implemented or claimed. |
+| Client capability and service contract | PASS: `cd app && node --test scripts/daily-reminder.test.mjs` (6/6). Covers supported/denied/no-Push-API/insecure/iOS-tab-vs-Home-Screen truth table, minute ↔ `HH:mm` bounds, VAPID base64url decoding, PushSubscription serialization (endpoint + keys only), stable server error → copy, and source guards (no storage/log of endpoint/keys, shared bases only). |
+| Service-worker push/click | PASS: `cd app && node --test scripts/daily-reminder-service-worker.test.mjs` (5/5). The real `app/public/sw.js` runs in a `node:vm` fake ServiceWorkerGlobalScope: `push` shows only `MyPocket` / `Đến giờ ghi lại chi tiêu hôm nay.` for a malicious payload, reads no `event.data`, and touches neither cache nor network; `notificationclick` closes, focuses a same-origin window or opens `/`. |
+| Browser client acceptance | PASS: `cd app && node --test --test-concurrency=1 scripts/daily-reminder-ui.test.mjs` (6/6) against the production panel in headless Chromium at 375 px and 1440 px, repeated without flakes. Proves permission requested once from the switch click, registration `POST` before enable `PUT`, minute 450 save, disable and revoke-all `DELETE` + local unsubscribe, denied/unsupported/iOS-tab no-switch copy, failed registration with no enable `PUT` and orphan removal, logout and A→B owner switch revoking with the departing token + local unsubscribe + late-response fencing, and the real `/sw.js` `ServiceWorker.deliverPushMessage` case showing generic copy only. |
+| Settings/export regression | PASS: `cd app && node --test scripts/settings-export.test.mjs` (17/17) after the SSR reminder assertion was updated to the loading/no-switch state; `npm run check:design`, `npm run test:design`, `npm run typecheck` and `npm run build` pass. |
+| Release gates (not proven here) | Production `WEB_PUSH_ENABLED`, VAPID secret provisioning and a fresh worker heartbeat; real Push-service delivery to a supported device/browser; deployed-host authenticated UAT. The worker payload is generic and the UI says arrival may be late, never exact. |
 
 ## Portfolio correction read-model — 2026-11-27
 

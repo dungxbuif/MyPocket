@@ -49,6 +49,7 @@ import {
   loginWithPassword,
   loginWithGoogleCode,
   loginWithGoogleFixture,
+  logoutSession,
   readSession,
   writeSession,
   type AuthSession,
@@ -94,6 +95,7 @@ export function FinancePrototypePage() {
   const [transactionRefresh, setTransactionRefresh] = useState(0);
   const [feedbackRefresh, setFeedbackRefresh] = useState(0);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [queueSnapshot, setQueueSnapshot] = useState(() => emptyQuickAddQueueSnapshot());
@@ -257,7 +259,11 @@ export function FinancePrototypePage() {
     }
   };
 
-  const handleLogout = (): void => {
+  const handleLogout = async (): Promise<void> => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    setQuickAddOpen(false);
+    setAiEntryOpen(false);
     const ownerID = auth.user?.id ?? "";
     const lifecycle = queueLifecycleRef.current;
     queueLifecycleRef.current = null;
@@ -268,13 +274,23 @@ export function FinancePrototypePage() {
       void holdQuickAddOwnerAtAuthBoundary(ownerID).catch(() => undefined);
     }
     setQueueSnapshot(emptyQuickAddQueueSnapshot());
-    clearSession();
-    setAuth({
-      phase: "unauthenticated",
-      errorMessage: "",
-      user: null,
-      home: null,
-    });
+    let completed = false;
+    try {
+      // Owner-scoped data is purged immediately; the stored session is only
+      // removed after the bounded device revocation (offline logout still
+      // completes at the bound). Auth state clears after that wait so no
+      // revocation is abandoned by a fast transition.
+      completed = await logoutSession();
+    } catch {
+      // Logout must never be blocked by revocation bookkeeping.
+      clearSession();
+    } finally {
+      const replacement = readSession();
+      setAuth(!completed && replacement
+        ? { phase: "authenticated", errorMessage: "", user: replacement.user, home: null }
+        : { phase: "unauthenticated", errorMessage: "", user: null, home: null });
+      setIsLoggingOut(false);
+    }
   };
 
   useEffect(() => {
@@ -324,7 +340,7 @@ export function FinancePrototypePage() {
     };
   }, [auth.phase, auth.user?.id]);
 
-  if (auth.phase === "checking") {
+  if (isLoggingOut || auth.phase === "checking") {
     return <AuthLoadingScreen />;
   }
 
@@ -371,7 +387,7 @@ export function FinancePrototypePage() {
           </>
         ) : null}
         {tab === "reports" ? <ReportsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} masked={masked} requestedMonth={reportMonthFromSearch(location.searchStr)} onMonthChange={(month) => { void navigate({ to: "/reports", search: { month } }); }} /> : null}
-        {tab === "account" ? (location.pathname === "/account/budgets" ? <BudgetsPanel masked={masked} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value=>value+1)} /> : location.pathname === "/account/recurring" ? <RecurringPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/travel" ? <TravelModePanel refreshKey={transactionRefresh} /> : location.pathname === "/account/portfolio" ? <PortfolioPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/obligations" ? <ObligationsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/credit" ? <CreditLedgerPanel ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/notifications" ? <NotificationsPanel ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/bank-imports" ? <BankNotificationImportsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/api-keys" ? <ApiKeysPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/settings" ? <SettingsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/groups/new" || /\/account\/groups\/[^/]+\/edit$/.test(location.pathname) ? <GroupEditorPage /> : location.pathname.startsWith("/account/groups") ? <GroupManagementPanel /> : location.pathname === "/account/wallets" ? <WalletManagementPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh((value) => value + 1)} /> : walletDetailID ? <WalletDetailRoutePanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} walletId={walletDetailID} refreshKey={transactionRefresh} onBack={() => { void navigate({ to: "/account/wallets" }); }} onChanged={() => setTransactionRefresh((value) => value + 1)} /> : location.pathname.startsWith("/account/feedback") ? <FeedbackPanel refreshKey={feedbackRefresh} /> : <AccountPanel user={auth.user} onLogout={handleLogout} onTimezoneChange={user => setAuth(current => ({ ...current, user }))} />) : null}
+        {tab === "account" ? (location.pathname === "/account/budgets" ? <BudgetsPanel masked={masked} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value=>value+1)} /> : location.pathname === "/account/recurring" ? <RecurringPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/travel" ? <TravelModePanel refreshKey={transactionRefresh} /> : location.pathname === "/account/portfolio" ? <PortfolioPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/obligations" ? <ObligationsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/credit" ? <CreditLedgerPanel ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/notifications" ? <NotificationsPanel ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/bank-imports" ? <BankNotificationImportsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/api-keys" ? <ApiKeysPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/settings" ? <SettingsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/groups/new" || /\/account\/groups\/[^/]+\/edit$/.test(location.pathname) ? <GroupEditorPage /> : location.pathname.startsWith("/account/groups") ? <GroupManagementPanel /> : location.pathname === "/account/wallets" ? <WalletManagementPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh((value) => value + 1)} /> : walletDetailID ? <WalletDetailRoutePanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} walletId={walletDetailID} refreshKey={transactionRefresh} onBack={() => { void navigate({ to: "/account/wallets" }); }} onChanged={() => setTransactionRefresh((value) => value + 1)} /> : location.pathname.startsWith("/account/feedback") ? <FeedbackPanel refreshKey={feedbackRefresh} /> : <AccountPanel user={auth.user} onLogout={() => void handleLogout()} loggingOut={isLoggingOut} onTimezoneChange={user => setAuth(current => ({ ...current, user }))} />) : null}
       </MobileAppShell>
       {quickAddOpen ? <QuickAddSheet onClose={() => { setQuickAddOpen(false); void queueLifecycleRef.current?.refresh(); }} onQueueChanged={() => { void queueLifecycleRef.current?.refresh(); }} onAiEntry={() => { setQuickAddOpen(false); setAiEntryOpen(true); }} onSaved={() => { setTransactionRefresh((value) => value + 1); void queueLifecycleRef.current?.refresh(); }} /> : null}
       {aiEntryOpen ? <AiEntrySheet onClose={() => setAiEntryOpen(false)} onSaved={() => setTransactionRefresh(value => value + 1)} /> : null}

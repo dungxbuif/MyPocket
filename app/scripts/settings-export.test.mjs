@@ -346,13 +346,13 @@ test("source guardrail: no storage/cookie/log persistence; blob URL is revoked a
 const render = (component, props) => renderToStaticMarkup(React.createElement(component, props));
 const noop = () => {};
 
-test("the panel renders the reminder platform limit as static text with no dummy switch", () => {
+test("the panel renders the reminder card and never a switch before the server status loads", () => {
   const html = render(panel.SettingsPanel, { ownerID: "owner-a" });
   assert.match(html, /aria-label="Cài đặt"/);
   assert.match(html, /Nhắc ghi chi tiêu hằng ngày/);
-  assert.match(html, /Tính năng này hiện có trên ứng dụng MyPocket cho iPhone và chưa có trên bản web\./);
   assert.match(html, /Thông báo chỉ nhắc, không chứa số liệu\./);
-  assert.ok(!html.includes("checkbox"), "no switch/toggle control may exist without a real reminder contract");
+  assert.match(html, /Đang tải cài đặt nhắc…/);
+  assert.ok(!html.includes('role="switch"'), "no switch may exist before capability and status are known");
   assert.ok(!html.includes("Bật nhắc"), "no dummy enable toggle");
 });
 

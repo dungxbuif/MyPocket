@@ -74,6 +74,8 @@ test:web:
       scripts/bank-notification-imports.test.mjs
       scripts/bank-imports-api-keys-navigation.test.mjs
       scripts/api-keys.test.mjs scripts/settings-export.test.mjs
+      scripts/daily-reminder.test.mjs
+      scripts/daily-reminder-service-worker.test.mjs
       scripts/account-timezone-auth.test.mjs
       scripts/auth-refresh.test.mjs
       scripts/transaction-search.test.mjs
@@ -132,6 +134,7 @@ test:web:browser:
       scripts/transactions-search-owner-switch-ui.test.mjs
       scripts/wallet-management-owner-switch-ui.test.mjs
       scripts/native-shell-navigation-ui.test.mjs
+      scripts/daily-reminder-ui.test.mjs
 
 build:image:
   stage: build

@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: WEB-DAILY-REMINDER-20261208
-status: in_progress
+status: in_review
 owner: shared
 updated: 2026-12-08
 ---
@@ -14,9 +14,10 @@ The owner authorized the complete native-to-web parity plan in
 [WEB-MOBILE-PARITY-20261208](WEB-MOBILE-PARITY-20261208-DETAIL_DESIGN.md).
 Native `DailyReminder` in `mobile-ios/MyPocketIOS/Features/Secondary/SecondaryFeatureViews.swift`
 schedules one repeating, generic local notification at a selected hour/minute
-and cancels it when disabled. The root web Settings card currently says the
-feature is unavailable. It must not expose a toggle until an enabled reminder
-can actually arrive when the tab is closed.
+and cancels it when disabled. Before this slice the root web Settings card said
+the feature was unavailable and exposed no toggle; the client now only exposes
+one when an enabled reminder can actually arrive through the gated Web Push
+backend.
 
 Read: [context](../../CONTEXT.md), [backlog](../BACKLOG.md),
 [validation policy](../../standards/VALIDATION.md),
@@ -194,7 +195,29 @@ browser a second generic reminder. The durable queue prevents duplicate sends
 from ordinary overlapping workers and retries after a recorded success; this
 crash window remains a known delivery limitation and needs device UAT.
 
-Deferred and still open: browser service worker, Settings UI, production VAPID
-secret provisioning, real Push-service/browser/device UAT, and any in-app inbox
-fallback. The backend delivery path is ready for the client slice, but no web
-toggle or parity claim is released yet.
+## Slice 3 browser client implementation status — 2026-12-08
+
+Implemented and in review: [SettingsPanel](../../../app/src/atomic/organisms/SettingsPanel.tsx)
+renders a `BaseSwitch` only when the browser is supported and the status payload
+reports `sender_configured`, `delivery_available` and a VAPID public key.
+Permission is requested directly from the click; this browser subscribes with
+the returned key, registers the subscription, and only then enables the
+owner preference with the account-local minute. Disable writes the preference
+off first, then revokes the remembered subscription and always unsubscribes
+locally; revoke-all is behind a `BaseModal` confirmation. `auth.ts` emits a
+session-boundary event before logout/owner switch so this browser unsubscribes
+and revokes with the departing token. Explicit logout hides the old page
+immediately and waits at most three seconds for DELETE; owner switch revocation
+is best-effort. [sw.js](../../../app/public/sw.js)
+shows only generic copy and ignores `event.data`. Denied, unsupported, insecure
+and iOS-Safari-tab states show actionable copy and never promise exact arrival.
+Evidence: [client ticket](WEB-DAILY-REMINDER-CLIENT-20261208.md),
+[VALIDATION_MATRIX](../VALIDATION_MATRIX.md),
+[account Settings spec](../../design/pages/account-settings/README.md).
+Helper 6/6, service-worker 5/5 and real Chromium 9/9 (375/1440 px, including the
+CDP Push case) pass, plus `check:design`, `test:design`, `typecheck` and `build`.
+
+Deferred and still open: production VAPID secret provisioning, real
+Push-service/browser/device UAT, deployed-host authenticated UAT and any in-app
+inbox fallback. The backend sender stays disabled by default; no parity claim
+extends to real device delivery.

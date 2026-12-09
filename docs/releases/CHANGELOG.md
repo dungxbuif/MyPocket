@@ -178,6 +178,20 @@ shared_fields: [status]
   The sender remains disabled by default and the browser client is not yet
   included in a release.
 
+- Added the Web daily reminder browser client and service worker: Settings now
+  shows a capability-gated switch only when the server advertises a configured
+  sender, operational delivery and a VAPID public key; permission is requested
+  from the click, the browser subscribes and registers its PushSubscription
+  before the owner preference is enabled, and the account-local hour/minute is
+  saved. Disable and revoke-all turn the preference off, revoke server rows and
+  unsubscribe this browser; logout and owner switch fence the device so the
+  previous owner cannot keep receiving. Explicit logout waits up to three
+  seconds for server revocation while hiding the old page immediately. The service worker shows only the
+  generic `MyPocket` / `Đến giờ ghi lại chi tiêu hôm nay.` notification and
+  ignores push payload data. Denied/unsupported/iOS-tab states give actionable
+  copy and never promise exact arrival. Helper 6/6, service-worker 5/5 and real
+  Chromium 9/9 (375/1440 px, including the CDP Push case) pass; production VAPID
+  provisioning and real-device OS delivery remain open.
 - Added the Web daily reminder backend delivery slice: migration 000063 turns
   the owner+local-date claim into a durable queue with state, attempts,
   availability and a worker lease, adds per-browser delivery targets and a
@@ -190,8 +204,8 @@ shared_fields: [status]
   `delivery_available` requires valid VAPID configuration and a fresh worker
   heartbeat, and enabling also requires an active subscription. Migration and
   queue/lease/retry/revoke/no-backfill, worker, VAPID sender and SSRF tests
-  pass against the isolated fixture; browser service worker, Settings UI,
-  production secrets and real-device UAT remain open.
+  pass against the isolated fixture; the browser client above is now added,
+  while production secrets and real-device UAT remain open.
 - Added the first Web daily reminder backend slice: migration 000062 with
   owner-scoped preference, standards-based Web Push subscriptions and
   owner+local-date due claims; authenticated read/update, register/refresh,
@@ -200,8 +214,8 @@ shared_fields: [status]
   later delivery slice supplies the sender and worker; this entry alone did not
   claim background delivery. OpenAPI, MCP descriptors, API/ERD docs and ADR-032
   are reconciled. Focused entity/usecase/http/migration tests and a disposable
-  PostgreSQL repository test pass; service worker, Settings UI, production
-  secrets and real-device UAT remain open.
+  PostgreSQL repository test pass; the browser client above is now added,
+  while production secrets and real-device UAT remain open.
 - Hardened the Web daily reminder subscription boundary after review: a Push
   endpoint has at most one active owner globally (partial unique index), and a
   new owner registering an endpoint still active for another owner transfers

@@ -223,13 +223,16 @@ ledger). Slice source: [WEB-MOBILE-PARITY detail design](../../../work/tickets/W
 
 - The panel is mounted at `/account/settings` under the authenticated account
   tab and linked from the account menu. It takes
-  `{ ownerID: string; refreshKey?: number }`; the route keys it by owner. There
-  is no `onChanged` callback: settings performs no writes.
+  `{ ownerID: string; refreshKey?: number }`; the route keys it by owner.
 - Files: [panel](../../../../app/src/atomic/organisms/SettingsPanel.tsx) ·
-  [service](../../../../app/src/services/settingsExport.ts).
-- Bases: `ScreenHeader`, `SurfaceCard`, `Text`, `StatusMessage`, `BaseButton`.
-  No local colors, radii or raw native controls; `className` is layout-only.
-  No dummy switch: the reminder row is static explanatory text only.
+  [CSV service](../../../../app/src/services/settingsExport.ts) ·
+  [reminder service](../../../../app/src/services/dailyReminder.ts) ·
+  [service worker](../../../../app/public/sw.js).
+- Bases: `ScreenHeader`, `SurfaceCard`, `Text`, `StatusMessage`, `BaseButton`,
+  `FormField` + `BaseTextInput` (account-local time), `BaseSwitch` (reminder),
+  `BaseModal` (revoke-all confirmation). No local colors, radii or raw native
+  controls; `className` is layout-only. The reminder switch is real and only
+  appears when the server capability and this browser both allow it.
 
 ### CSV contract (native parity)
 
@@ -297,31 +300,87 @@ ledger). Slice source: [WEB-MOBILE-PARITY detail design](../../../work/tickets/W
 | Error (network/API failure) | `Không tạo được tệp CSV. Cần kết nối mạng.` (native copy) with a `Thử lại` ghost button that re-runs the same export path. |
 | Owner switch / unmount | Abort + discard + revoke/reset as above; a previous owner's CSV can never download after the switch. |
 
-### Daily reminder platform limit (no dummy toggle)
+### Daily spending reminder (Web Push)
 
-Native `SettingsView` schedules an iOS local notification
-(`UNCalendarNotificationTrigger`); there is no reliable browser equivalent
-(no trusted scheduling contract for web push), and the web UI may not
-promise one. The web panel therefore renders the native heading
-`Nhắc ghi chi tiêu hằng ngày` with static, beginner-facing copy
-`Tính năng này hiện có trên ứng dụng MyPocket cho iPhone và chưa có trên
-bản web.` plus the retained native privacy sentence `Thông báo chỉ nhắc,
-không chứa số liệu.` QA revision 2026-12-08: the previous copy exposed
-implementation commentary ("công tắc giả", "hợp đồng đáng tin"/"server
-contract") and was replaced; the truthful platform limit (iPhone-only
-availability) and privacy sentence are kept. No `BaseSwitch` fronting a
-no-op handler is allowed in this panel, and a real web equivalent still
-needs a separately designed browser/server contract before any UI promise.
+Native `SettingsView` schedules an iOS local notification. The web equivalent is
+the existing owner-scoped Web Push backend, consumed unchanged:
+`GET|PUT /api/v1/notifications/daily-reminder` and
+`POST|DELETE /api/v1/notifications/web-push-subscriptions[/{id}]`
+([handler](../../../../backend/internal/controller/http/daily_reminder_handler.go) ·
+[usecase](../../../../backend/internal/usecase/daily_reminder.go)).
+Detail design and gates:
+[WEB-DAILY-REMINDER detail design](../../../work/tickets/WEB-DAILY-REMINDER-20261208-DETAIL_DESIGN.md).
+
+- The card always shows the native heading `Nhắc ghi chi tiêu hằng ngày` and the
+  privacy sentence `Thông báo chỉ nhắc, không chứa số liệu.` plus truthful
+  timing copy (`Thông báo có thể đến trễ vài phút tùy mạng và thiết bị`); it never
+  promises a specific arrival minute.
+- The `BaseSwitch` is rendered only when **all** hold: the browser exposes
+  Service Worker + Push API + Notification on a secure context and the status
+  payload reports `capability.sender_configured`,
+  `capability.delivery_available` and a non-empty `capability.vapid_public_key`.
+  Until the status read resolves the card shows `Đang tải cài đặt nhắc…` and no
+  switch, so the UI never implies a capability the server has not advertised.
+- Enable is ordered: request `Notification.requestPermission()` directly inside
+  the switch click (user gesture preserved) → if not `granted`, stop with
+  `Trình duyệt đang chặn thông báo cho trang này…` → subscribe with the returned
+  VAPID public key → `POST` the serialized `{endpoint, keys, device_label}` →
+  only after that `PUT {enabled:true, minute_of_day}`. A failed registration
+  leaves the switch off, sends no enable `PUT`, and locally unsubscribes the new
+  orphan subscription.
+- The time field uses `BaseTextInput type="time"`, one minute precision. `Lưu
+  giờ` writes `minute_of_day` with the current `enabled` flag; the API stores it
+  against the account timezone, which the label shows from `status.timezone`
+  (falling back to `AccountTimezoneContext`). Invalid input shows
+  `Chọn giờ hợp lệ (00:00–23:59).`
+- Disable writes `PUT {enabled:false, ...}` first; only after it succeeds does the
+  card `DELETE` the remembered subscription id and always `unsubscribe()` the
+  browser locally. If the remote delete fails the preference is already off and
+  the copy says the server retires the registration on a failed send. If the
+  preference write fails the switch stays on and no local unsubscribe happens.
+- `Thu hồi tất cả trình duyệt…` opens a `BaseModal` confirmation, then calls the
+  collection `DELETE`, forgets the remembered id, unsubscribes locally and
+  re-reads the status.
+- Owner switch and logout are a privacy fence: `auth.ts` emits a session-boundary
+  event before the old session is removed/replaced. An explicit logout purges
+  owner-scoped state immediately, starts the browser unsubscribe at once, and
+  waits at most three seconds (`SESSION_REVOCATION_TIMEOUT_MS`) for the server
+  `DELETE` with the departing owner's captured token before removing the stored
+  session; the page shows a logout loading state during the wait. An offline or
+  slow server settles at the bound and still completes locally. A session
+  written concurrently (owner switch or re-login) is never removed by the late
+  logout, while an access-token refresh in the same lineage still completes it.
+  Owner switches revoke fire-and-forget, and a logout event for an owner other
+  than the remembered registration never unsubscribes that registration
+  locally. Only the opaque `{ownerID, subscriptionID}` pair is remembered, in
+  memory; endpoint and keys are never stored, logged, cached or placed in a
+  notification payload.
+- The card states that signing out on another device cannot retract this
+  browser's registration and points at revoke-all for account-level removal.
+- Denied permission, missing Push API/secure context and an iOS Safari tab (not
+  installed to the Home Screen) show actionable, truthful copy; iOS explains
+  Share → `Thêm vào Màn hình chính` and requests no permission from the tab.
+- `/sw.js` handles `push` by showing only the generic `MyPocket` /
+  `Đến giờ ghi lại chi tiêu hôm nay.` notification. It ignores `event.data`
+  entirely, never reads the cache or network for it; clicking focuses an existing
+  same-origin window or opens `/`.
 
 ### Copy
 
-`Cài đặt`, `Nhắc ghi chi tiêu hằng ngày`, `Tính năng này hiện có trên ứng dụng
-MyPocket cho iPhone và chưa có trên bản web.`, `Thông báo chỉ nhắc, không chứa số
-liệu.`, `Xuất dữ liệu`, `Tạo tệp CSV gồm toàn bộ giao dịch để lưu hoặc mở bằng
+`Cài đặt`, `Nhắc ghi chi tiêu hằng ngày`, `Thông báo chỉ nhắc, không chứa số
+liệu.`, `Thông báo có thể đến trễ vài phút tùy mạng và thiết bị…`, `Đang tải
+cài đặt nhắc…`, `Bật nhắc ghi chi tiêu hằng ngày`, `Giờ gửi theo múi giờ tài
+khoản`, `Lưu giờ`, `Đã lưu giờ nhắc.`, `Đang bật cho tài khoản này.`, `Đang
+tắt.`, `Thu hồi tất cả trình duyệt…`, `Thu hồi tất cả đăng ký nhận nhắc?`,
+`Đã thu hồi tất cả trình duyệt nhận nhắc và tắt nhắc cho tài khoản này.`,
+`Đăng xuất ở thiết bị khác không thu hồi đăng ký nhận nhắc trên trình duyệt
+này; dùng “Thu hồi tất cả trình duyệt” khi cần tắt nhắc trên mọi thiết bị.`,
+`Xuất dữ liệu`, `Tạo tệp CSV gồm toàn bộ giao dịch để lưu hoặc mở bằng
 bảng tính. Tệp chứa số liệu thật của bạn; hãy chỉ chia sẻ cho nơi tin cậy.`,
 `Tạo tệp CSV`, `Đang xuất dữ liệu…`, `Đã tạo N dòng.`, `Chưa có giao dịch
 để xuất.`, `Không tạo được tệp CSV. Cần kết nối mạng.`, `Thử lại` — mirroring
-the native Vietnamese copy.
+the native Vietnamese copy where it exists, plus the truthful reminder
+permission/unsupported copy above.
 
 ### API dependency and permissions
 
@@ -360,6 +419,32 @@ the native Vietnamese copy.
   Request stage, switching the stored session and panel owner to B aborted A's
   export with no A file or A status, and B then downloaded only B's 2 rows
   under B's Bearer.
+- `node --test app/scripts/daily-reminder.test.mjs
+  app/scripts/daily-reminder-service-worker.test.mjs` — capability truth table
+  (supported, denied, no Push API, insecure, iOS tab vs Home Screen), minute ↔
+  `HH:mm` bounds, VAPID base64url decoding, subscription serialization (endpoint
+  + keys only), stable server error → copy mapping, and source guards that the
+  endpoint/keys are never stored or logged and the panel uses shared bases. The
+  worker is executed in a `node:vm` fake ServiceWorkerGlobalScope: `push` shows
+  only `MyPocket` / `Đến giờ ghi lại chi tiêu hôm nay.` for a malicious payload
+  and touches neither cache nor network; `notificationclick` focuses a
+  same-origin window or opens `/`.
+- `npm run test:daily-reminder-ui` in `app/` — real headless Chromium at 375 px
+  and 1440 px against the production panel. Proves permission is requested once
+  from the switch click and registration `POST` precedes the enable `PUT`;
+  minute 450 saves with `enabled:true`; revoke-all and disable issue the right
+  `DELETE`s and unsubscribe locally; denied/unsupported/iOS-tab states expose no
+  switch and show actionable copy; a failed registration keeps the switch off,
+  sends no enable `PUT` and removes the orphan; an explicit logout holds the
+  departing session while the server `DELETE` is in flight (owner-scoped data is
+  already purged and the local unsubscribe already started), then clears the
+  session on success or at the three-second bound when offline; a replacement
+  session written mid-logout stays signed in, and a refreshed access token in
+  the same lineage still completes it; owner switch revokes the remembered
+  subscription with the departing token and does not paint A on the transition
+  frame or after a late A read.
+  The real `/sw.js`, delivered a malicious `deliverPushMessage` payload, shows
+  only the generic copy.
 - `node --test app/scripts/settings-export.test.mjs` (17/17) plus
   `npm run check:design`, `npm run test:design`, `npm run typecheck` and
   `npm run build` in `app/` all pass.
@@ -371,9 +456,12 @@ the native Vietnamese copy.
 - `with`/`location_label` columns are emitted and now proven populated from
   the transaction list payload; empty values remain expected for rows without
   S1 data.
-- The web daily-reminder equivalent (reliable scheduled notification with a
-  server/browser contract) remains a separate design before any UI promise;
-  this panel intentionally shows a limit explanation instead of a toggle.
+- The web daily-reminder client is implemented against the owner-scoped Web Push
+  backend (above). What browser simulation cannot prove and remains open for
+  release: real OS push delivery to a supported device (the backend must first
+  have `WEB_PUSH_ENABLED` plus production VAPID secrets and a fresh worker
+  heartbeat), and deployed-host authenticated UAT. The UI deliberately promises
+  only "có thể đến trễ", never an exact arrival minute.
 - Large-ledger behavior is bounded by the browser download path (122 rows
   proven); no streaming export contract exists yet (the native flow also
   builds the full CSV in memory). Authenticated deployed-host real-owner UAT

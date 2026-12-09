@@ -75,6 +75,17 @@ the old service spec had `WEB_PUSH_ENABLED=true` without VAPID fields. Ops MR
 !14 disabled this exact invalid runtime state during the 0.0.11 rollout while
 preserving spec validation and rollback.
 
+Web daily reminder client is implemented and in review: the Settings
+capability-gated switch, permission-on-click, subscribe → register → enable
+ordering, account-local time save, disable/revoke-all with local unsubscribe,
+logout/owner-switch privacy fencing with bounded explicit revocation, and
+generic `/sw.js` push/click handlers. Focused source/worker tests pass 11/11
+and real headless Chromium passes 9/9,
+including the previously unstable `ServiceWorker.deliverPushMessage` case. See
+[client ticket](work/tickets/WEB-DAILY-REMINDER-CLIENT-20261208.md). Production
+VAPID/worker provisioning, real supported-device OS push delivery and deployed
+UAT remain release gates; the backend sender stays disabled by default.
+
 Protected source tag `prod-0.0.8` passed app pipeline #167 and promoted through
 ops pipeline #168. The web, API and worker are 1/1 on VM100; the Pi5 edge route
 serves `money.dungxbuif.com` with the promoted
@@ -260,7 +271,8 @@ stored Bearer, a deep link does not revive prior status, neither width
 overflows, and holding A's ledger GET while switching the owner to B aborts
 A's export with no A file/status before B downloads only B's rows. Browser
 storage, console and URLs stayed free of CSV contents and credentials.
-Authenticated deployed-host UAT and the web reminder contract remain open.
+Authenticated deployed-host UAT and the production Push/VAPID plus real-device
+delivery gates remain open.
 
 Transaction search now has real-root Chromium owner-handoff acceptance at
 375 px. Owner A opens `/transactions?search=1` and keyword/type/category/wallet

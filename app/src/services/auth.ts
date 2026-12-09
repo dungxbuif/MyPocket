@@ -37,6 +37,79 @@ export type AuthSession = {
   refreshExpiresAt: string;
 };
 
+/**
+ * How long a user-initiated logout waits for device-scoped server revocation
+ * (currently the Web Push subscription) before completing locally. Offline or
+ * unresponsive servers must never keep the departing session usable.
+ */
+export const SESSION_REVOCATION_TIMEOUT_MS = 3000;
+
+/**
+ * Session-end notification for device-scoped browser state that must not
+ * survive the owner boundary (currently the Web Push subscription). Listeners
+ * receive the departing owner and token before the session is removed or
+ * replaced, so they can revoke one last time and always unsubscribe locally.
+ * A listener may return a promise so an explicit logout can await the bounded
+ * revocation; owner switches stay fire-and-forget.
+ */
+export type SessionBoundaryEvent = {
+  reason: "logout" | "owner-switch";
+  previousOwnerID: string;
+  nextOwnerID: string;
+  token: string;
+  /**
+   * Aborted when the logout revocation bound expires. Remote work must stop on
+   * abort; local cleanup still runs so the browser never keeps a subscription.
+   */
+  signal?: AbortSignal;
+};
+
+type SessionBoundaryListener = (event: SessionBoundaryEvent) => void | Promise<unknown>;
+const sessionBoundaryListeners = new Set<SessionBoundaryListener>();
+
+// Login writes use this generation; API access-token refreshes update storage
+// directly and remain part of the same logout lineage. A logout captures it so
+// a replacement login is never signed out by its late completion.
+let sessionWriteGeneration = 0;
+
+export function onSessionBoundary(listener: SessionBoundaryListener): () => void {
+  sessionBoundaryListeners.add(listener);
+  return () => sessionBoundaryListeners.delete(listener);
+}
+
+function emitSessionBoundary(event: SessionBoundaryEvent): Promise<void> {
+  const pending: Promise<unknown>[] = [];
+  for (const listener of sessionBoundaryListeners) {
+    try {
+      const result = listener(event);
+      if (result && typeof result.then === "function") pending.push(result);
+    } catch {
+      // A listener must never block logout or an owner switch.
+    }
+  }
+  return Promise.allSettled(pending).then(() => undefined);
+}
+
+/** Resolves when `pending` settles or the bound expires, aborting remote work. */
+function waitWithinBound(pending: Promise<unknown>, controller: AbortController, timeoutMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (timeoutMs <= 0) {
+      controller.abort();
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => {
+      controller.abort();
+      resolve();
+    }, timeoutMs);
+    const settle = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    pending.then(settle, settle);
+  });
+}
+
 function readRawSession(): string | null {
   try {
     return localStorage.getItem(STORAGE_KEYS.AUTH_SESSION);
@@ -86,11 +159,19 @@ export function readSession(): AuthSession | null {
 }
 
 export function writeSession(session: AuthSession): void {
-  const previousOwnerID = readSession()?.user.id ?? "";
+  sessionWriteGeneration += 1;
+  const previousSession = readSession();
+  const previousOwnerID = previousSession?.user.id ?? "";
   if (previousOwnerID && previousOwnerID !== session.user.id) {
     // Account switch without an explicit logout: drop the previous owner's
     // assistant pointers/caches before the new identity is persisted.
     purgeOwnerScope(previousOwnerID);
+    void emitSessionBoundary({
+      reason: "owner-switch",
+      previousOwnerID,
+      nextOwnerID: session.user.id,
+      token: previousSession?.token ?? "",
+    });
   } else if (!previousOwnerID) {
     // No trustworthy previous identity (first login, externally cleared
     // session, or corrupt session already purged): orphaned scopes cannot be
@@ -105,10 +186,56 @@ export function writeSession(session: AuthSession): void {
 }
 
 export function clearSession(): void {
+  sessionWriteGeneration += 1;
+  const previousSession = readSession();
+  if (previousSession?.user.id) {
+    // Hard clear (bootstrap/auth failure): revoke with the departing token but
+    // never block the transition. `logoutSession` owns the bounded wait for an
+    // explicit user logout.
+    void emitSessionBoundary({
+      reason: "logout",
+      previousOwnerID: previousSession.user.id,
+      nextOwnerID: "",
+      token: previousSession.token,
+    });
+  }
   removeRawSession();
   // Logout is the hard isolation boundary: every owner namespace and legacy
   // assistant pointer is removed so no other account can read it.
   purgeAllOwnerScopes();
+}
+
+/**
+ * Explicit user logout. Owner-scoped data is purged before any network wait, so
+ * the departing owner's cached state is isolated immediately. The stored
+ * session is kept only long enough for listeners to revoke device-scoped server
+ * state with the departing token, bounded by `timeoutMs` (offline logout still
+ * completes). A concurrent login/owner switch is never signed out by the late
+ * completion: the session is removed only when it is still the same one.
+ */
+export async function logoutSession(timeoutMs: number = SESSION_REVOCATION_TIMEOUT_MS): Promise<boolean> {
+  const departing = readSession();
+  const departingGeneration = sessionWriteGeneration;
+  purgeAllOwnerScopes();
+  if (!departing?.user.id) {
+    removeRawSession();
+    return true;
+  }
+  const controller = new AbortController();
+  const pending = emitSessionBoundary({
+    reason: "logout",
+    previousOwnerID: departing.user.id,
+    nextOwnerID: "",
+    token: departing.token,
+    signal: controller.signal,
+  });
+  await waitWithinBound(pending, controller, Math.max(0, Math.trunc(timeoutMs)));
+  // The DELETE may refresh an expired access token while keeping this owner.
+  // That refreshed session still belongs to the logout being completed.
+  if (sessionWriteGeneration !== departingGeneration || readSession()?.user.id !== departing.user.id) return false;
+  removeRawSession();
+  purgeAllOwnerScopes();
+  return true;
 }
 
 export function getStoredToken(): string {

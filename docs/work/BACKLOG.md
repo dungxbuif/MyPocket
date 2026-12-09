@@ -28,6 +28,16 @@ shipped; see [release note](../releases/REL-0.0.12-20261209.md). Authenticated
 deployed-host Reports UAT and remaining parity rows are next. Browser reminder
 client Draft MR !17 remains outside main.
 
+Web daily reminder client is implemented and in review: capability-gated
+Settings switch, permission-on-click, register-before-enable, account-local
+time save, disable/revoke-all with local unsubscribe, bounded explicit logout
+revocation and owner-switch privacy fencing, and generic `/sw.js` push/click. The previously flaky
+service-worker CDP Push case is stable; source/worker 11/11 and real Chromium
+9/9 pass. Remaining gates are production Push/VAPID provisioning, real-device
+OS delivery and deployed UAT, tracked in
+[WEB-DAILY-REMINDER-CLIENT-20261208](tickets/WEB-DAILY-REMINDER-CLIENT-20261208.md).
+Independent parity/UAT rows remain actionable.
+
 Protected `prod-0.0.8` passed app pipeline #167 and ops pipeline #168. Web,
 API and worker were 1/1 on VM100; the Pi5 edge route served the canonical
 `money.dungxbuif.com` host with the promoted web (1/1). Root, deep links, assets, API health
@@ -185,7 +195,8 @@ values. Two clicks re-fetch all sources under the stored Bearer; a deep-link
 refresh and both widths pass without overflow; and an owner switch while A's
 ledger GET is held aborts A's export with no A file/status before B exports its
 own rows under B's Bearer. Storage, console and URLs stay free of CSV contents
-and credentials. Deployed-host UAT and the web reminder contract remain open.
+and credentials. Deployed-host UAT and production Push/VAPID provisioning remain
+open.
 
 The Web daily reminder backend is implemented locally: migrations 000062 and
 000063, owner preference, owner-scoped Push subscriptions, provider/DNS
@@ -199,8 +210,13 @@ endpoint at send time, refuses redirects and never logs endpoint/key material.
 valid configuration plus a fresh sender-worker heartbeat, and enabling also
 requires an active subscription. Owner preference enable/disable,
 registration/transfer and revoke share a PostgreSQL owner advisory lock. The
-browser service worker, Settings UI, production VAPID secrets and real
-browser/device UAT remain open, so no web toggle or parity claim is open yet.
+browser client is now implemented and in review: capability-gated Settings
+switch, permission-on-click, register-before-enable, account-local time save,
+disable/revoke-all with local unsubscribe, logout/owner-switch fencing and a
+generic `/sw.js` push/click handler. Production VAPID secrets, real
+browser/device OS push delivery and deployed UAT remain open release gates, so
+the backend sender stays disabled by default and the UI promises no exact
+arrival.
 
 Transaction search now passes real-root Chromium owner-handoff acceptance at
 375 px (4/4 twice). Owner A filters by keyword/type/category/wallet on
