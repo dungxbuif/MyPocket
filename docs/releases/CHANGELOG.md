@@ -10,6 +10,46 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: Web parity continuation (Travel real-API, repeat-edit 409 fix, Assistant omitted-fields, Reminder worker sender, PWA offline bootstrap) — 2026-12-12
+
+- **Offline repeat-edit version fix (`WEB-TRANSACTION-DETAILS-20261210`):**
+  Fixed `offlineOutbox.ts` `claimNext` clamping subsequent mutations
+  (`expected_version >= 2`) on web client-ID transactions back down to the
+  applied create's initial `parentVersion`, and persisted/projected
+  `serverVersion` on validated update receipts. Disposable real-API browser
+  acceptance (`npm run test:transaction-details-real-api`) now passes 1/1 twice
+  alongside `test:offline-outbox` (217/217), `test:offline-receipts` (24/24),
+  `test:transaction-ledger-projection` (21/21) and `test:transaction-details`
+  (11/11).
+- **Assistant update omitted-fields preservation (`WEB-ASSISTANT-OMITTED-FIELDS-20261210`):**
+  Omitted optional fields on `propose_update_transaction` (`occurred_at`,
+  `note`, `included_in_reports`) and `propose_update_category` (`parent_id`,
+  `wallet_ids`, `icon_key`) now preserve existing DB values on confirmation,
+  while explicit clears (`note: ""`, `parent_id: ""`, `wallet_ids: []`) are
+  rendered clearly on the review card before confirm and keep `expected_version`
+  CAS protection. Verified with Go RED→GREEN tests, Chromium 18/18, and
+  real-API siblings acceptance 1/1.
+- **Per-transaction reminder worker sender & transport (`WEB-TRANSACTION-REMINDER-20261210`):**
+  Added additive `WebPushOptionsTransport.SendWithOptions` (1..900s TTL, opaque
+  Topic) and unwired worker sender (`backend/cmd/worker/transaction_reminder.go`)
+  with explicit `"version":1` payload, future `available_at` skip, post-DNS
+  final transaction/lease recheck immediately before send, half-open 15-minute
+  retry cutoff (`window_expired`), and lease-fenced result counters. Verified
+  under `go test -race` on disposable PostgreSQL 16 schema 64. Worker activation
+  in `cmd/worker/main.go` remains gated on the service-worker payload parser
+  and capability slice.
+- **PWA full-offline bootstrap (`WEB-PWA-FULL-OFFLINE-BOOTSTRAP-20261210`):**
+  Upgraded `app/public/sw.js` (`mypocket-web-v2`) to precache `/` + manifest +
+  icon + all referenced `/assets/*` bundles coherently without caching `/api/`
+  or owner data. Production-build full-CDP-offline `/transactions` reload gate
+  (`npm run test:pwa-offline-bootstrap`) passes 1/1 twice.
+- **Travel real-API acceptance (`WEB-TRAVEL-VISIBLE-PARITY-20261210`):**
+  Verified and committed `npm run test:travel-real-api` (1/1 PASS).
+- **Release gate fixture sync:** Updated `app/tests/ai-entry.tsx` fixture
+  capabilities (`client_ids: true`, `versioned_writes: true`) and `ownerID`
+  prop so `npm run test:release-gate` passes alongside `check:design`,
+  `test:design`, `typecheck`, `build` and `go vet ./...`.
+
 ## Unreleased: Assistant transaction, transfer and category confirmations — 2026-12-10
 
 - The web Assistant now shows and confirms seven persisted proposal kinds for

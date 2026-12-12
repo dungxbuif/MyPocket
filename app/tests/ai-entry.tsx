@@ -45,7 +45,7 @@ window.fetch = async (url, options = {}) => {
   const path = String(url), method = options.method ?? "GET", body = options.body instanceof FormData ? Object.fromEntries([...options.body.entries()].filter(([key])=>key!=="files")) : options.body ? JSON.parse(String(options.body)) : null;
   fixture.calls.push({path,method,body});
   const response = (data: unknown) => new Response(JSON.stringify({data}),{headers:{"content-type":"application/json"}});
-  if(path.endsWith("/sync/capabilities")) return response({contract_version:1,enabled:true,operations:["transaction.create","transfer.create"],receipt_metadata:"/meta/mutation",idempotency_key_required_for_offline:true,transaction_create_context:"explicit_travel_v1"});
+  if(path.endsWith("/sync/capabilities")) return response({contract_version:1,enabled:true,operations:["transaction.create","transfer.create"],receipt_metadata:"/meta/mutation",idempotency_key_required_for_offline:true,transaction_create_context:"explicit_travel_v1",client_ids:true,versioned_writes:true});
   if(path.endsWith("/capabilities")) return response({ai_configured:fixture.configured,ocr_configured:fixture.configured,files_configured:fixture.configured});
   if(path.includes("/requests/")) return response(fixture.process);
   if(path.endsWith("/wallets")) return response([{id:"w",name:"Tiền mặt",type:"basic",currency:"VND",current_balance:100000,opening_balance:100000,is_in_total:true}]);
@@ -54,9 +54,10 @@ window.fetch = async (url, options = {}) => {
   if(path.includes("/jars?")) return response({jars:[],items:[]});
   if(path.endsWith("/transactions") && method === "POST") {
     const key = new Headers(options.headers).get("Idempotency-Key") ?? "";
+    const createdId = typeof body?.id === "string" && body.id ? body.id : "manual-tx";
     return new Response(JSON.stringify({
-      data: {id:"manual-tx",owner_id:"fixture-owner",wallet_id:body.wallet_id,category_id:body.category_id,jar_id:body.jar_id??null,travel_event_id:body.travel_event_id??null,type:body.type,amount:body.amount,occurred_at:body.occurred_at,included_in_reports:body.included_in_reports,transfer_id:null},
-      meta: {mutation:{operation:"transaction.create",idempotency_key:key,status:"applied",replayed:false}},
+      data: {id:createdId,owner_id:"fixture-owner",wallet_id:body.wallet_id,category_id:body.category_id,jar_id:body.jar_id??null,travel_event_id:body.travel_event_id??null,type:body.type,amount:body.amount,occurred_at:body.occurred_at,included_in_reports:body.included_in_reports,transfer_id:null,version:1},
+      meta: {mutation:{operation:"transaction.create",idempotency_key:key,status:"applied",replayed:false,resources:[{type:"transaction",id:createdId,version:1}]}},
     }),{status:201,headers:{"content-type":"application/json"}});
   }
   if(path.endsWith("/transactions")) return method === "POST" ? response({ id:"manual-tx", ...body }) : response([
@@ -99,7 +100,7 @@ function Fixture() {
   </main>;
 }
 
-const transactionsRootRoute = createRootRoute({ component: () => <TransactionsPanel onChanged={() => { fixture.refreshes++; }} /> });
+const transactionsRootRoute = createRootRoute({ component: () => <TransactionsPanel ownerID="fixture-owner" onChanged={() => { fixture.refreshes++; }} /> });
 const transactionsIndexRoute = createRoute({ getParentRoute: () => transactionsRootRoute, path: "/" });
 const transactionsRouter = createRouter({
   routeTree: transactionsRootRoute.addChildren([transactionsIndexRoute]),

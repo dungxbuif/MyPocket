@@ -19,8 +19,60 @@ shared_fields:
   - active_phase
   - active_ticket
   - active_bug
-updated: 2026-12-10
+updated: 2026-12-12
 ---
+
+## Web parity continuation checkpoint — local, 2026-12-12
+
+All five local parity slices in `codex/mypocket-parity-continuation` are now
+implemented, verified and committed (not deployed to production):
+
+1. **Travel visible parity real-API acceptance (`WEB-TRAVEL-VISIBLE-PARITY-20261210`):**
+   `cd app && npm run test:travel-real-api` PASS 1/1 and
+   `npm run test:travel-visible-parity` PASS 7/7 (committed `de148b7c`).
+2. **Ordinary transaction details repeat-edit 409 fix & real-API acceptance (`WEB-TRANSACTION-DETAILS-20261210`):**
+   Fixed `offlineOutbox.ts` `claimNext` downgrading `expected_version >= 2`
+   back to the applied create's initial `parentVersion`, plus
+   `offlineReceipts.ts` / `transactionLedgerProjection.ts` persisting and
+   advancing `serverVersion` on applied updates. `test:transaction-details-real-api`
+   PASS 1/1 twice, `test:offline-outbox` 217/217, `test:offline-receipts` 24/24,
+   `test:transaction-ledger-projection` 21/21, `test:transaction-details` 11/11
+   (committed `30ed6755`).
+3. **Assistant update omitted-fields preservation (`WEB-ASSISTANT-OMITTED-FIELDS-20261210`):**
+   Omitted optional fields on `propose_update_transaction` (`occurred_at`,
+   `note`, `included_in_reports`) and `propose_update_category` (`parent_id`,
+   `wallet_ids`, `icon_key`) now preserve existing DB values on `ConfirmAction`,
+   while explicit clears (`note: ""`, `parent_id: ""`, `wallet_ids: []`) display
+   clearly on the review card before confirm and retain `expected_version` CAS
+   protection. Go usecase/http RED→GREEN PASS, `ai-advisor-generic-confirmation-ui`
+   18/18, `assistant-generic-siblings-real-api` 1/1, `assistant-generic-real-api`
+   1/1 (committed `18e6e84e`).
+4. **Per-transaction reminder worker sender/transport (`WEB-TRANSACTION-REMINDER-20261210`):**
+   Resolved all five independent review findings with RED→GREEN tests:
+   explicit `"version":1` payload, future `available_at` skip, post-DNS final
+   transaction/lease recheck immediately before `SendWithOptions`, half-open
+   `[remind_at, remind_at+15m)` retry cutoff (`window_expired`), and
+   lease-fenced durable counters. `go test -race` passes on push, worker and
+   repository packages against disposable PostgreSQL 16 schema 64. Worker
+   activation in `cmd/worker/main.go` intentionally remains gated on the
+   service-worker payload parser / capability / web editor slice (committed `658087b1`).
+5. **PWA full-offline bootstrap (`WEB-PWA-FULL-OFFLINE-BOOTSTRAP-20261210`):**
+   `app/public/sw.js` (`mypocket-web-v2`) precaches `/` + manifest + icon +
+   every referenced `/assets/*` bundle coherently on install and online
+   navigation without caching `/api/` or owner data. `npm run test:pwa-offline-bootstrap`
+   PASS 1/1 twice (2.81s), `daily-reminder-service-worker` 5/5,
+   `pwa-release-gate` 2/2 (committed `27aa0744`).
+6. **Full verification:** `npm run check:design`, `npm run test:design`,
+   `npm run typecheck`, `npm run build`, `npm run test:release-gate` (after
+   updating `app/tests/ai-entry.tsx` fixture capabilities + `ownerID`), and
+   `cd backend && go vet ./... && go test -p 1 ./... -count=1` all PASS.
+
+Remaining open work before production release:
+- Per-transaction reminder client/SW/capability slice (`cmd/worker/main.go`
+  wiring + versioned `sw.js` push parser + capability API + QuickAdd reminder
+  control + real-device OS push test).
+- Configured live FPT provider run and authenticated deployed-host UAT after
+  release deployment.
 
 ## Ordinary transaction detail fields — local web, 2026-12-10
 

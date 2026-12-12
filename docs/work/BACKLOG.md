@@ -15,8 +15,17 @@ ai_fields:
 shared_fields:
   - queue_items
   - status
-updated: 2026-12-10
+updated: 2026-12-12
 ---
+
+## Web parity continuation resolved items — 2026-12-12
+
+- **DONE (local, verified):** `WEB-TRAVEL-VISIBLE-PARITY-20261210` real-API browser gate (`npm run test:travel-real-api` 1/1, `de148b7c`).
+- **DONE (local, verified):** `WEB-TRANSACTION-DETAILS-20261210` repeat-edit 409 root cause fixed (`offlineOutbox.ts` version clamp + `offlineReceipts.ts`/`transactionLedgerProjection.ts` applied update `serverVersion`), `npm run test:transaction-details-real-api` PASS 1/1 twice (`30ed6755`).
+- **RESOLVED (local, verified):** `WEB-ASSISTANT-OMITTED-FIELDS-20261210` — omitted optional fields on `propose_update_transaction` and `propose_update_category` now preserve existing DB values; explicit clears (`note: ""`, `parent_id: ""`, `wallet_ids: []`) render clearly before confirm (`18e6e84e`).
+- **DONE (local, unwired):** `WEB-TRANSACTION-REMINDER-20261210` worker sender/transport slice with all five review send-gates verified RED→GREEN under `-race` on disposable PostgreSQL 16 schema 64 (`658087b1`). Next open slice: versioned SW push parser, capability API, web editor control, `cmd/worker/main.go` activation, and real-device OS delivery test.
+- **DONE (local, verified):** `WEB-PWA-FULL-OFFLINE-BOOTSTRAP-20261210` coherent `mypocket-web-v2` hashed-asset precache + deterministic Chromium full-offline reload gate (`npm run test:pwa-offline-bootstrap` PASS 1/1 twice, `27aa0744`).
+- **Remaining open before release:** Per-transaction reminder client/SW/capability slice, configured FPT provider test, and authenticated deployed-host UAT (deployment not run yet).
 
 ## Offline transaction continuation — 2026-12-10
 
