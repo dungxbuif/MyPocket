@@ -13,8 +13,17 @@ ai_fields:
 shared_fields:
   - matrix_rows
   - validation_status
-updated: 2026-12-10
+updated: 2026-12-12
 ---
+
+## Travel visible parity real-API browser acceptance — local, 2026-12-12
+
+Disposable real Go API/PostgreSQL/Redis/Vite/Chromium browser acceptance for `/account/travel` ([Travel visible parity design](tickets/WEB-TRAVEL-VISIBLE-PARITY-20261210-DETAIL_DESIGN.md)).
+
+| Gate | Result |
+| --- | --- |
+| `cd app && npm run test:travel-real-api` | PASS 1/1: wallet-scoped trip create with icon (one POST, real 201), activate, exact Go PATCH edit/clear (`""`) and `wallet_id:null` all-wallet change, linked ledger with server totals/day groups matching API + read-only SQL, complete/reopen lifecycle, 375/1440 px layout without overflow, fresh owner-B isolation with real 404s, zero token/password leaks, and disposable DB cleanup. |
+| `cd app && npm run test:travel-visible-parity` | PASS 7/7 Chromium + pure contract. |
 
 ## Per-transaction reminder backend persistence — local, 2026-12-10
 
