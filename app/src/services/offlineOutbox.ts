@@ -327,7 +327,11 @@ function positiveVersion(value: unknown): number {
  * the web cannot claim a reminder on any wire body.
  */
 export function validateFrozenTransactionDetailBody(body: Record<string, unknown>): void {
-  if (Object.prototype.hasOwnProperty.call(body, "remind_at")) invalid("remind_at is not a web field");
+  if (Object.prototype.hasOwnProperty.call(body, "remind_at")) {
+    const remindAt = body.remind_at;
+    if (typeof remindAt !== "string") invalid("remind_at must be an RFC 3339 instant or empty string");
+    if (remindAt !== "" && instant(remindAt) === null) invalid("remind_at must be an RFC 3339 instant");
+  }
   const people = body.with;
   if (people !== undefined) {
     if (!Array.isArray(people)) invalid("with must be an array of names");

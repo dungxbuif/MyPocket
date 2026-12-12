@@ -58,6 +58,7 @@ export type TransactionInput = {
    */
   with?: string[];
   location_label?: string;
+  remind_at?: string | null;
 };
 
 export type TransferInput = {
@@ -182,6 +183,7 @@ export function buildQuickAddTransactionBody(
   // empty people/null place by default. remind_at is never a web field.
   if (Array.isArray(input.with) && input.with.length > 0) body.with = input.with.slice();
   if (input.location_label && input.location_label.trim() !== "") body.location_label = input.location_label.trim();
+  if (input.remind_at && input.remind_at.trim() !== "") body.remind_at = input.remind_at.trim();
   return body;
 }
 
@@ -217,6 +219,7 @@ export function buildQuickAddTransactionUpdateBody(
   if (detailWrites) {
     if (Object.prototype.hasOwnProperty.call(detailWrites, "with")) body.with = detailWrites.with;
     if (Object.prototype.hasOwnProperty.call(detailWrites, "location_label")) body.location_label = detailWrites.location_label;
+    if (Object.prototype.hasOwnProperty.call(detailWrites, "remind_at")) body.remind_at = detailWrites.remind_at;
   }
   return body;
 }
@@ -277,20 +280,54 @@ export function transactionDetailsValidation(names: readonly string[], location:
   return null;
 }
 
-/** How the editor holds "Với" (comma separated) and "Địa điểm" (trimmed forms). */
-export type TransactionDetailsDraft = { people: string; location: string };
+/** How the editor holds "Với", "Địa điểm", and optional RFC 3339 "Nhắc nhở". */
+export type TransactionDetailsDraft = { people: string; location: string; remindAt?: string };
 
 /** The detail draft drawn from a server row; absent values stay empty. */
 export function transactionDetailsDraftFromTransaction(
-  row: Pick<Transaction, "with" | "location_label"> | null | undefined,
+  row: Pick<Transaction, "with" | "location_label" | "remind_at"> | null | undefined,
 ): TransactionDetailsDraft {
-  return {
+  const draft: TransactionDetailsDraft = {
     people: (row?.with ?? []).join(", "),
     location: row?.location_label ?? "",
   };
+  if (row?.remind_at) draft.remindAt = row.remind_at;
+  return draft;
 }
 
-export type TransactionDetailWrites = { with?: string[]; location_label?: string };
+export type TransactionDetailWrites = { with?: string[]; location_label?: string; remind_at?: string };
+
+function sameInstantText(left: string, right: string): boolean {
+  const a = left.trim();
+  const b = right.trim();
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const pa = Date.parse(a);
+  const pb = Date.parse(b);
+  return Number.isFinite(pa) && Number.isFinite(pb) && pa === pb;
+}
+
+/**
+ * Default local date-time ("YYYY-MM-DDTHH:mm") for a new transaction reminder:
+ * seven days ahead at 08:00 in the owner's account timezone, matching iOS
+ * `TransactionReminderScheduler`.
+ */
+export function defaultTransactionReminderLocal(timezone: string, now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const year = Number(parts.find((item) => item.type === "year")?.value ?? now.getUTCFullYear());
+  const month = Number(parts.find((item) => item.type === "month")?.value ?? now.getUTCMonth() + 1);
+  const day = Number(parts.find((item) => item.type === "day")?.value ?? now.getUTCDate());
+  const target = new Date(Date.UTC(year, month - 1, day + 7, 12, 0, 0));
+  const y = target.getUTCFullYear();
+  const m = String(target.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(target.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}T08:00`;
+}
 
 function sameNames(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((name, index) => name === right[index]);
@@ -302,28 +339,41 @@ function sameNames(left: readonly string[], right: readonly string[]): boolean {
  * values are sent), so an untouched field is preserved by omission while a
  * clear sends an explicit empty list / empty text. Without a verified
  * `transaction_details_v1` capability the fields are read-only and every value
- * is preserved by writing nothing. The web never writes `remind_at`.
+ * is preserved by writing nothing. `remind_at` is written only when
+ * `reminderEditable` is explicitly proved (capability + operational push +
+ * registered browser subscription).
  */
 export function buildTransactionDetailWrites(
   draft: TransactionDetailsDraft,
   original: TransactionDetailsDraft | null,
   editable: boolean,
+  reminderEditable = false,
 ): TransactionDetailWrites | undefined {
-  if (!editable) return undefined;
+  if (!editable && !reminderEditable) return undefined;
   const names = normalizeTransactionPeople(draft.people);
-  const before = original ?? { people: "", location: "" };
+  const before = original ?? { people: "", location: "", remindAt: "" };
   const beforeNames = normalizeTransactionPeople(before.people);
   const beforeLocation = trimmedTransactionLocation(before.location);
   const location = trimmedTransactionLocation(draft.location);
   const writes: TransactionDetailWrites = {};
   let touched = false;
-  if (!sameNames(names, beforeNames)) {
-    writes.with = names;
-    touched = true;
+  if (editable) {
+    if (!sameNames(names, beforeNames)) {
+      writes.with = names;
+      touched = true;
+    }
+    if (location !== beforeLocation) {
+      writes.location_label = location;
+      touched = true;
+    }
   }
-  if (location !== beforeLocation) {
-    writes.location_label = location;
-    touched = true;
+  if (reminderEditable) {
+    const nextRemind = (draft.remindAt ?? "").trim();
+    const prevRemind = (before.remindAt ?? "").trim();
+    if (!sameInstantText(nextRemind, prevRemind)) {
+      writes.remind_at = nextRemind;
+      touched = true;
+    }
   }
   return touched ? writes : undefined;
 }

@@ -101,7 +101,16 @@ function frozenUpdateOverlay(body: Readonly<Record<string, unknown>>): Partial<T
   // validated as one atomic group, so a malformed detail body overlays nothing
   // instead of half. `remind_at` is never a web field and fails the whole
   // overlay fail-closed.
-  if (Object.prototype.hasOwnProperty.call(body, "remind_at")) return null;
+  if (Object.prototype.hasOwnProperty.call(body, "remind_at")) {
+    const remind = body.remind_at;
+    if (typeof remind !== "string") return null;
+    if (remind === "") {
+      overlay.remind_at = null;
+    } else {
+      if (!Number.isFinite(Date.parse(remind))) return null;
+      overlay.remind_at = remind;
+    }
+  }
   const wroteWith = Object.prototype.hasOwnProperty.call(body, "with");
   const wroteLocation = Object.prototype.hasOwnProperty.call(body, "location_label");
   if (wroteWith) {
@@ -170,7 +179,16 @@ export function projectTransactionLedger(
       // S1 detail writes carried by the create body, validated as one group: a
       // malformed shape drops the whole detail project, never half of it. A
       // web create never carries a reminder.
-      if (Object.prototype.hasOwnProperty.call(body, "remind_at")) continue;
+      if (Object.prototype.hasOwnProperty.call(body, "remind_at")) {
+        const remind = body.remind_at;
+        if (typeof remind !== "string") continue;
+        if (remind === "") {
+          row.remind_at = null;
+        } else {
+          if (!Number.isFinite(Date.parse(remind))) continue;
+          row.remind_at = remind;
+        }
+      }
       const people = body.with;
       const location = body.location_label;
       if (people !== undefined) {

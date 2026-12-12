@@ -63,6 +63,8 @@ func main() {
 	var pushTransport push.Transport
 	var dailyReminderDeliveryRepository repository.DailyReminderDeliveryRepository
 	var dailyReminderTransport push.WebPushTransport
+	var transactionReminderDeliveryRepository repository.TransactionReminderDeliveryRepository
+	var transactionReminderTransport push.WebPushOptionsTransport
 	dailyReminderEndpoints := usecase.NewWebPushEndpointValidator()
 	if cfg.WebPushEnabled {
 		webPushConfig := push.WebPushConfig{
@@ -77,7 +79,13 @@ func main() {
 		} else {
 			dailyReminderTransport = webPushTransport
 			dailyReminderDeliveryRepository = repo.NewDailyReminderPostgresRepository(database)
-			log.Printf("web push daily reminder worker active")
+			if optionsTransport, ok := webPushTransport.(push.WebPushOptionsTransport); ok {
+				transactionReminderTransport = optionsTransport
+				transactionReminderDeliveryRepository = repo.NewTransactionReminderDeliveryPostgresRepository(database)
+				log.Printf("web push daily and transaction reminder workers active")
+			} else {
+				log.Printf("web push daily reminder worker active")
+			}
 		}
 	}
 	if cfg.APNsEnabled {
@@ -152,6 +160,11 @@ func main() {
 			}
 			if result, err := runDailyReminderPass(context.Background(), dailyReminderDeliveryRepository, dailyReminderTransport, dailyReminderEndpoints, now); err != nil {
 				log.Printf("daily reminder worker pass failed after enqueued=%d sent=%d retried=%d revoked=%d failed=%d: %v", result.Enqueued, result.Sent, result.Retried, result.Revoked, result.Failed, err)
+			}
+		}
+		if transactionReminderTransport != nil && transactionReminderDeliveryRepository != nil {
+			if result, err := runTransactionReminderPass(context.Background(), transactionReminderDeliveryRepository, transactionReminderTransport, dailyReminderEndpoints, time.Now); err != nil {
+				log.Printf("transaction reminder worker pass failed after expired=%d claimed=%d sent=%d retried=%d revoked=%d failed=%d cancelled=%d: %v", result.Expired, result.Claimed, result.Sent, result.Retried, result.Revoked, result.Failed, result.Cancelled, err)
 			}
 		}
 		if advisorExpiry != nil {

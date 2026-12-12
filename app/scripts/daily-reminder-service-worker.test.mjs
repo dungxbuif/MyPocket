@@ -143,12 +143,76 @@ test("notification click opens the app root when no window exists", async () => 
   assert.deepEqual(state.opened, ["/"], "opens the root app");
 });
 
-test("service worker source never reads or caches push payload data", () => {
-  const pushBlock = source.slice(source.indexOf('addEventListener("push"'), source.indexOf('addEventListener("notificationclick"'));
-  assert.ok(pushBlock.length > 0, "push listener exists");
+test("version 1 transaction_reminder payload renders fixed native copy, opaque tag and opens /transactions", async () => {
+  const { listeners, state } = loadWorker();
+  const push = listeners.get("push")?.[0];
+  const tag = "0123456789abcdef0123456789abcdef";
+  const pushEvent = eventWithData({
+    version: 1,
+    kind: "transaction_reminder",
+    tag,
+    title: "Injected title 999.000 đ",
+    body: "Injected secret note",
+    url: "https://evil.example.test/phish",
+    owner_id: "owner-a",
+  });
+  push(pushEvent);
+  await pushEvent.waited;
+
+  assert.equal(state.notifications.length, 1);
+  const [{ title, options }] = state.notifications;
+  assert.equal(title, "MyPocket");
+  assert.equal(options.body, "Bạn có một nhắc nhở giao dịch.");
+  assert.equal(options.tag, `mypocket-tx-${tag}`);
+  assert.deepEqual({ url: options.data.url }, { url: "/transactions" });
+  const serialized = JSON.stringify(state.notifications);
+  for (const secret of ["Injected", "999.000", "evil.example.test", "owner-a"]) {
+    assert.ok(!serialized.includes(secret), `transaction notification must not leak payload field: ${secret}`);
+  }
+  assert.equal(state.cacheTouched, 0);
+  assert.equal(state.fetchTouched, 0);
+
+  // Unknown version or invalid tag fails closed safely.
+  const unknownVersion = eventWithData({ version: 2, kind: "transaction_reminder", tag });
+  push(unknownVersion);
+  await unknownVersion.waited;
+  assert.equal(state.notifications[1].options.body, "Đến giờ ghi lại chi tiêu hôm nay.");
+  assert.equal(state.notifications[1].options.data.url, "/");
+
+  const badTag = eventWithData({ version: 1, kind: "transaction_reminder", tag: "bad tag/with spaces!" });
+  push(badTag);
+  await badTag.waited;
+  assert.equal(state.notifications[2].options.body, "Bạn có một nhắc nhở giao dịch.");
+  assert.equal(state.notifications[2].options.tag, "mypocket-transaction-reminder");
+});
+
+test("notification click opens /transactions only for allowlisted transaction reminder route", async () => {
+  const { listeners, state } = loadWorker({ windows: ["https://elsewhere.test/app"] });
+  const click = listeners.get("notificationclick")?.[0];
+  const txClick = {
+    notification: { data: { url: "/transactions" }, close: () => undefined },
+    waitUntil: (promise) => { txClick.waited = promise; },
+  };
+  click(txClick);
+  await txClick.waited;
+  assert.deepEqual(state.opened, ["/transactions"]);
+
+  // Arbitrary URL in notification data falls back to app root.
+  const badClick = {
+    notification: { data: { url: "https://evil.example.test/steal" }, close: () => undefined },
+    waitUntil: (promise) => { badClick.waited = promise; },
+  };
+  click(badClick);
+  await badClick.waited;
+  assert.deepEqual(state.opened, ["/transactions", "/"]);
+});
+
+test("service worker source never caches, fetches or logs push payload data", () => {
+  const pushBlock = source.slice(source.indexOf("function resolveReminderNotification"), source.indexOf('addEventListener("notificationclick"'));
+  assert.ok(pushBlock.length > 0, "push resolver and listener exist");
   const code = pushBlock.replace(/\/\/.*$/gm, "");
-  assert.ok(!/event\.data/.test(code), "push must not read event.data");
   assert.ok(!/caches\./.test(code), "push must not use the cache");
   assert.ok(!/\bfetch\(/.test(code), "push must not fetch data");
+  assert.ok(!/\.title\b|\.body\b|\.url\b/.test(source.slice(source.indexOf("function resolveReminderNotification"), source.indexOf("function allowlistedNotificationRoute"))), "push resolver must never read title/body/url from payload");
   assert.ok(!/console\./.test(source), "the worker must not log");
 });

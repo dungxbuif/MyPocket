@@ -17,6 +17,8 @@ export type OfflineSyncMutationOperation = (typeof OFFLINE_SYNC_MUTATION_OPERATI
 
 /** Server feature flag that unlocks the ordinary transaction detail fields. */
 export const TRANSACTION_DETAILS_FEATURE = "transaction_details_v1";
+/** Server feature flag that advertises per-transaction Web Push reminder support. */
+export const TRANSACTION_REMINDERS_FEATURE = "transaction_reminders_v1";
 
 export type SyncCapabilitySession = {
   ownerId: string;
@@ -212,7 +214,7 @@ export type TransactionDetailsCapabilityOptions = {
 };
 
 export type TransactionDetailsCapabilityResult =
-  | { allowed: true; ownerId: string }
+  | { allowed: true; ownerId: string; remindersSupported?: boolean }
   | {
       allowed: false;
       reason:
@@ -298,7 +300,13 @@ export async function readTransactionDetailsCapability(
   if (!transactionDetailsAdvertised(capabilities.capabilities.features)) {
     return { allowed: false, reason: "transaction_details_unsupported" };
   }
-  return { allowed: true, ownerId: session.ownerId };
+  const remindersSupported = Array.isArray(capabilities.capabilities.features) &&
+    capabilities.capabilities.features.includes(TRANSACTION_REMINDERS_FEATURE);
+  return {
+    allowed: true,
+    ownerId: session.ownerId,
+    ...(remindersSupported ? { remindersSupported: true } : {}),
+  };
 }
 
 /** Operation-level check. Transfer deliberately ignores the transaction travel context. */

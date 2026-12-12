@@ -16,7 +16,7 @@ import { categoryPresentationFor } from "../atoms/categoryPresentation";
 import { categoryAppliesToTransaction } from "../../services/transactionLogic";
 import type { Category } from "../../services/categories";
 import type { Wallet } from "../../services/wallets";
-import type { TransactionType } from "../../services/transactions";
+import { defaultTransactionReminderLocal, type TransactionType } from "../../services/transactions";
 import type { TravelEvent } from "../../services/travel";
 import { Users, MapPin, Bell } from "lucide-react";
 import { localDateTimeAt } from "../../services/accountTime";
@@ -24,9 +24,19 @@ import { localDateTimeAt } from "../../services/accountTime";
 export type TransactionDetailSection = {
   /** True only while a fresh capability read proved `transaction_details_v1`. */
   editable: boolean;
-  /** Native-set reminder on an existing row: always a read-only fact on web. */
+  /** True only while fresh `transaction_reminders_v1` + operational push + active subscription are proved. */
+  reminderEditable?: boolean;
+  /** True when server push is operational and browser supports Web Push, awaiting click registration. */
+  canRegisterReminder?: boolean;
+  /** True while browser push registration is in flight. */
+  registeringReminder?: boolean;
+  /** Optional guidance when reminder delivery needs permission/registration or failed. */
+  reminderNotice?: string | null;
+  /** Click-triggered browser push registration (never called automatically on mount). */
+  onRegisterReminder?: () => void;
+  /** Native-set or saved reminder on an existing row; shown read-only when `reminderEditable` is false. */
   remindAt?: string | null;
-  /** Owner timezone for rendering the reminder fact. */
+  /** Owner timezone for rendering the reminder fact and defaulting new reminders. */
   timezone: string;
   /** Why the fields are read-only; shown only when not editable. */
   gatedNotice?: string | null;
@@ -39,7 +49,7 @@ function reminderFactAt(remindAt: string, timezone: string): string {
   const [year, month, day] = date.split("-");
   return `${time} ${day}/${month}/${year}`;
 }
-export type TransactionFormState = { type: TransactionType; amount: string; walletID: string; categoryID: string; jarID?: string; occurredAt: string; note: string; includedInReports: boolean; travelEventID?: string; people?: string; location?: string };
+export type TransactionFormState = { type: TransactionType; amount: string; walletID: string; categoryID: string; jarID?: string; occurredAt: string; note: string; includedInReports: boolean; travelEventID?: string; people?: string; location?: string; remindAt?: string };
 export type TransactionJarOption = { jar_id: string; name: string; active: boolean };
 export type TransactionTravelField = { events: TravelEvent[]; value: string; onChange: (travelEventID: string) => void; hint?: string };
 export function TransactionFields({ state, onChange, wallets, categories, jars = [], travel, details: detailSection, disabled = false }: { state: TransactionFormState; onChange: (next: TransactionFormState) => void; wallets: Wallet[]; categories: Category[]; jars?: TransactionJarOption[]; travel?: TransactionTravelField; details?: TransactionDetailSection; disabled?: boolean }) {
@@ -86,7 +96,29 @@ export function TransactionFields({ state, onChange, wallets, categories, jars =
           ? <>
               <FormField label="Với"><BaseTextInput aria-label="Với" placeholder="An, Bình, ..." variant="default" disabled={disabled} value={state.people ?? ""} onChange={e => change({ people: e.target.value })} /></FormField>
               <FormField label="Địa điểm"><BaseTextInput aria-label="Địa điểm" placeholder="Chợ Bến Thành" variant="default" disabled={disabled} value={state.location ?? ""} onChange={e => change({ location: e.target.value })} /></FormField>
-              {detailSection.remindAt ? <div className="flex items-center gap-3"><Bell size={18} aria-hidden className="shrink-0" /><Text as="span" size="xs" tone="secondary">{`Nhắc nhở: ${reminderFactAt(detailSection.remindAt, detailSection.timezone)}`}</Text></div> : null}
+              {detailSection.reminderEditable ? (
+                <div className="space-y-2">
+                  <BaseSwitch label="Nhắc nhở giao dịch" disabled={disabled} checked={Boolean(state.remindAt)} onChange={e => change({ remindAt: e.target.checked ? defaultTransactionReminderLocal(detailSection.timezone) : "" })} />
+                  {state.remindAt ? (
+                    <>
+                      <DateField label="Ngày nhắc nhở" value={state.remindAt} disabled={disabled} onChange={day => change({ remindAt: day.includes("T") ? day : `${day}T${state.remindAt?.slice(11, 16) || "08:00"}` })} />
+                      <div className="flex items-center gap-3"><Text as="span">Giờ nhắc nhở</Text><BaseTextInput type="time" aria-label="Giờ nhắc nhở" disabled={disabled} value={state.remindAt.slice(11, 16)} onChange={e => { if (e.target.value) change({ remindAt: `${state.remindAt?.slice(0, 10) || defaultTransactionReminderLocal(detailSection.timezone).slice(0, 10)}T${e.target.value}` }); }} /></div>
+                      <Text as="p" size="xs" tone="secondary">Thông báo chỉ nhắc chung, không chứa số liệu. Nhắc đã gửi tới dịch vụ đẩy không thể thu hồi.</Text>
+                    </>
+                  ) : null}
+                </div>
+              ) : (
+                <>
+                  {detailSection.remindAt ? <div className="flex items-center gap-3"><Bell size={18} aria-hidden className="shrink-0" /><Text as="span" size="xs" tone="secondary">{`Nhắc nhở: ${reminderFactAt(detailSection.remindAt, detailSection.timezone)}`}</Text></div> : null}
+                  {detailSection.canRegisterReminder && detailSection.onRegisterReminder ? (
+                    <div className="space-y-2">
+                      <BaseButton variant="secondary" size="sm" loading={detailSection.registeringReminder} disabled={disabled} onClick={detailSection.onRegisterReminder}>Bật nhắc trên trình duyệt này</BaseButton>
+                      <Text as="p" size="xs" tone="secondary">Đăng ký trình duyệt trước khi đặt nhắc nhở giao dịch. Thông báo chỉ nhắc chung, không chứa số liệu.</Text>
+                    </div>
+                  ) : null}
+                  {detailSection.reminderNotice ? <Text as="p" size="xs" tone="secondary">{detailSection.reminderNotice}</Text> : null}
+                </>
+              )}
             </>
           : <>
               {state.people ? <div className="flex items-center gap-3"><Users size={18} aria-hidden className="shrink-0" /><Text as="span" size="xs" tone="secondary">{`Với: ${state.people}`}</Text></div> : null}

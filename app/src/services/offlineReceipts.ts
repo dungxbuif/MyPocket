@@ -59,6 +59,8 @@ type FrozenTransaction = {
   expectedWith: string[];
   /** Effective place the server must have stored (null when the create wrote none). */
   expectedLocation: string | null;
+  /** Effective reminder instant the server must have stored (null when create wrote none). */
+  expectedRemindAt: number | null;
 };
 
 type FrozenTransfer = {
@@ -142,12 +144,25 @@ type FrozenUpdate = {
   /** True when the frozen PATCH wrote `location_label`; the echoed value must then match. */
   locationWritten: boolean;
   locationWrite: string | null;
+  /** True when the frozen PATCH wrote `remind_at`; the echoed instant must then match. */
+  remindAtWritten: boolean;
+  remindAtWrite: number | null;
 };
 
-/** Shape-checks a frozen `transaction_details_v1` write; undefined = absent, null = malformed. */
-function frozenDetailWrites(body: Record<string, unknown>): { with?: string[]; location?: string | null } | null {
-  if (Object.prototype.hasOwnProperty.call(body, "remind_at")) return null;
-  const writes: { with?: string[]; location?: string | null } = {};
+/** Shape-checks a frozen `transaction_details_v1` / `transaction_reminders_v1` write; undefined = absent, null = malformed. */
+function frozenDetailWrites(body: Record<string, unknown>): { with?: string[]; location?: string | null; remindAt?: number | null } | null {
+  const writes: { with?: string[]; location?: string | null; remindAt?: number | null } = {};
+  if (Object.prototype.hasOwnProperty.call(body, "remind_at")) {
+    const remind = body.remind_at;
+    if (typeof remind !== "string") return null;
+    if (remind === "") {
+      writes.remindAt = null;
+    } else {
+      const parsed = parseInstant(remind);
+      if (parsed === null) return null;
+      writes.remindAt = parsed;
+    }
+  }
   if (Object.prototype.hasOwnProperty.call(body, "with")) {
     const people = body.with;
     if (!Array.isArray(people) || !people.every((name) => typeof name === "string")) return null;
@@ -159,6 +174,15 @@ function frozenDetailWrites(body: Record<string, unknown>): { with?: string[]; l
     writes.location = location.trim() === "" ? null : location;
   }
   return writes;
+}
+
+/** The reminder instant a response row effectively carries (Go omits it when null). */
+function echoedRemindAt(row: Record<string, unknown>): number | null | undefined {
+  const value = row.remind_at;
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") return undefined;
+  const parsed = parseInstant(value);
+  return parsed === null ? undefined : parsed;
 }
 
 /** The `with` list a response row effectively carries (Go omits it when empty). */
@@ -275,6 +299,8 @@ function freezeMutation(intent: unknown): FrozenMutation | null {
       withWrite: detailWrites.with ?? [],
       locationWritten: Object.prototype.hasOwnProperty.call(detailWrites, "location"),
       locationWrite: detailWrites.location ?? null,
+      remindAtWritten: Object.prototype.hasOwnProperty.call(detailWrites, "remindAt"),
+      remindAtWrite: detailWrites.remindAt ?? null,
     };
   }
 
@@ -366,6 +392,12 @@ function validateUpdateData(
       return { ok: false, reason: "invalid_resource" };
     }
   }
+  if (intent.remindAtWritten) {
+    const echoedRowRemind = echoedRemindAt(row);
+    if (echoedRowRemind === undefined || echoedRowRemind !== intent.remindAtWrite) {
+      return { ok: false, reason: "invalid_resource" };
+    }
+  }
   return { ok: true, resourceIds: [intent.targetId], resourceVersion: nextVersion };
 }
 
@@ -441,9 +473,10 @@ function freezeIntent(intent: unknown): FrozenIntent | null {
       jarId,
       travelEventId,
       includedInReports: body.included_in_reports,
-      // Absent keys mean the server default: empty people, no place.
+      // Absent keys mean the server default: empty people, no place, no reminder.
       expectedWith: detailWrites.with ?? [],
       expectedLocation: detailWrites.location ?? null,
+      expectedRemindAt: detailWrites.remindAt ?? null,
     };
   }
 
@@ -514,9 +547,9 @@ function validateTransactionRows(rows: unknown[], intent: FrozenTransaction): st
   ) {
     return null;
   }
-  // A web create never writes a reminder, so an echoed `remind_at` cannot be
-  // proof of this apply: the row would carry a field the web never froze.
-  if (row.remind_at !== undefined && row.remind_at !== null) return null;
+  // Echoed `remind_at` must match the frozen create write (null when omitted).
+  const echoedRowRemind = echoedRemindAt(row);
+  if (echoedRowRemind === undefined || echoedRowRemind !== intent.expectedRemindAt) return null;
   // The details the server actually stored must echo the frozen writes; the
   // Go contract omits `with` when empty and `location_label` when null.
   const echoedWith = echoedPeople(row);

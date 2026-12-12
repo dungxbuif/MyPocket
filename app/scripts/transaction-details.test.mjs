@@ -239,8 +239,10 @@ test("the outbox accepts only frozen strengthened-detail bodies and never remind
   rejects({ location_label: "Chợ " }, "a frozen location must be trimmed at both ends");
   rejects({ location_label: "ạ".repeat(201) }, "two hundred location runes is the maximum");
   rejects({ location_label: 12 }, "location must be a string");
-  rejects({ remind_at: "2026-12-09T01:00:00Z" }, "a web outbox body never claims a reminder");
-  rejects({ remind_at: null }, "even a null remind_at is not a web field");
+  validate({ remind_at: "2026-12-09T01:00:00Z" });
+  validate({ remind_at: "" });
+  rejects({ remind_at: null }, "null remind_at is rejected (clear uses empty string)");
+  rejects({ remind_at: "2026-12-09" }, "date-only remind_at is rejected");
 });
 
 test("a create receipt must echo the frozen details and never invent a reminder", () => {
@@ -267,9 +269,22 @@ test("a create receipt must echo the frozen details and never invent a reminder"
   assert.ok(receipts.validateCreateReceipt(blank, createResponse({})).ok);
   assert.equal(receipts.validateCreateReceipt(blank, createResponse({ remind_at: "2026-12-09T01:00:00Z" })).reason, "invalid_resource");
 
-  // A create body that even carries remind_at is not a web intent.
+  // A create carrying a valid RFC 3339 remind_at must echo that instant; null or malformed fails the intent.
+  assert.ok(
+    receipts.validateCreateReceipt(
+      { ...blank, body: createIntentBody({ remind_at: "2026-12-09T01:00:00Z" }) },
+      createResponse({ remind_at: "2026-12-09T01:00:00Z" }),
+    ).ok,
+  );
   assert.equal(
-    receipts.validateCreateReceipt({ ...blank, body: createIntentBody({ remind_at: "2026-12-09T01:00:00Z" }) }, createResponse({})).reason,
+    receipts.validateCreateReceipt(
+      { ...blank, body: createIntentBody({ remind_at: "2026-12-09T01:00:00Z" }) },
+      createResponse({}),
+    ).reason,
+    "invalid_resource",
+  );
+  assert.equal(
+    receipts.validateCreateReceipt({ ...blank, body: createIntentBody({ remind_at: null }) }, createResponse({})).reason,
     "invalid_intent",
   );
 });
@@ -305,10 +320,32 @@ test("an update receipt constrains only the detail keys the frozen body wrote", 
   assert.ok(receipts.validateMutationReceipt(cleared, updateResponse({ with: [], location_label: null })).ok);
   assert.equal(receipts.validateMutationReceipt(cleared, updateResponse({ with: ["An"] })).reason, "invalid_resource");
 
-  // remind_at can never ride an update body.
+  // Explicit remind_at set/clear must be echoed accurately; null or malformed fails the intent.
+  assert.ok(
+    receipts.validateMutationReceipt(
+      { ...wrote, body: updateIntentBody({ remind_at: "2026-12-09T01:00:00Z" }) },
+      updateResponse({ remind_at: "2026-12-09T01:00:00Z" }),
+    ).ok,
+  );
   assert.equal(
-    receipts.validateMutationReceipt({ ...wrote, body: updateIntentBody({ remind_at: "2026-12-09T01:00:00Z" }) }, echoed).reason,
-    "invalid_intent",
+    receipts.validateMutationReceipt(
+      { ...wrote, body: updateIntentBody({ remind_at: "2026-12-09T01:00:00Z" }) },
+      echoed,
+    ).reason,
+    "invalid_resource",
+  );
+  assert.ok(
+    receipts.validateMutationReceipt(
+      { ...wrote, body: updateIntentBody({ remind_at: "" }) },
+      updateResponse({ remind_at: null }),
+    ).ok,
+  );
+  assert.equal(
+    receipts.validateMutationReceipt(
+      { ...wrote, body: updateIntentBody({ remind_at: "" }) },
+      updateResponse({ remind_at: "2026-12-09T01:00:00Z" }),
+    ).reason,
+    "invalid_resource",
   );
   assert.equal(
     receipts.validateMutationReceipt({ ...wrote, body: updateIntentBody({ remind_at: null }) }, echoed).reason,

@@ -36,6 +36,7 @@ type DailyReminderHandler struct {
 // @Failure 500 {object} Problem
 // @Router /api/v1/notifications/daily-reminder [get]
 func (h *DailyReminderHandler) GetDailyReminder(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	owner, ok := walletOwner(c)
 	if !ok {
 		dailyReminderUnauthorized(c)

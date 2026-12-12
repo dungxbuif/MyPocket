@@ -23,13 +23,19 @@ const SHELL_RESOURCE_PATHS = new Set(["/manifest.webmanifest", "/pwa-icon.svg"])
 // other unrecognized GETs); the rename drops those stale entries on activation.
 
 // The reminder payload is generic by contract: the lock screen must never show
-// an amount, account name or any other owner data. The service worker ignores
-// event.data completely and always shows this fixed copy; payloads and API
-// responses are never cached.
+// an amount, account name or any other owner data. Only an explicitly
+// versioned, allowlisted kind and opaque tag are parsed; title, body and
+// destination are always constructed locally and payload/API data are never
+// cached or logged.
 const REMINDER_TITLE = "MyPocket";
 const REMINDER_BODY = "Đến giờ ghi lại chi tiêu hôm nay.";
 const REMINDER_TAG = "mypocket-daily-reminder";
+const TX_REMINDER_BODY = "Bạn có một nhắc nhở giao dịch.";
+const TX_REMINDER_TAG_PREFIX = "mypocket-tx-";
+const TX_REMINDER_FALLBACK_TAG = "mypocket-transaction-reminder";
+const OPAQUE_TAG_PATTERN = /^[A-Za-z0-9._~-]{1,32}$/;
 const APP_ROOT = "/";
+const TRANSACTIONS_ROUTE = "/transactions";
 
 // Extract exactly the same-origin hashed bundles the built root document
 // loads as module script, stylesheet or modulepreload. Arbitrary link targets
@@ -132,17 +138,53 @@ self.addEventListener("fetch", (event) => {
   // cached and no fallback is invented for them.
 });
 
+// Build notification copy and destination locally from an allowlisted
+// versioned envelope only. Any absent, malformed, unknown-version or
+// unrecognized payload falls back to the generic daily reminder; payload-
+// supplied title, body, URL or financial values are never read or rendered.
+function resolveReminderNotification(event) {
+  let parsed = null;
+  try {
+    if (event && event.data && typeof event.data.json === "function") {
+      parsed = event.data.json();
+    }
+  } catch {
+    parsed = null;
+  }
+  if (parsed && typeof parsed === "object" && parsed.version === 1 && parsed.kind === "transaction_reminder") {
+    const rawTag = typeof parsed.tag === "string" ? parsed.tag : "";
+    const tag = OPAQUE_TAG_PATTERN.test(rawTag) ? `${TX_REMINDER_TAG_PREFIX}${rawTag}` : TX_REMINDER_FALLBACK_TAG;
+    return {
+      title: REMINDER_TITLE,
+      options: {
+        body: TX_REMINDER_BODY,
+        tag,
+        data: { url: TRANSACTIONS_ROUTE },
+      },
+    };
+  }
+  return {
+    title: REMINDER_TITLE,
+    options: {
+      body: REMINDER_BODY,
+      tag: REMINDER_TAG,
+      data: { url: APP_ROOT },
+    },
+  };
+}
+
+function allowlistedNotificationRoute(notification) {
+  const candidate = notification && notification.data && typeof notification.data.url === "string" ? notification.data.url : "";
+  return candidate === TRANSACTIONS_ROUTE ? TRANSACTIONS_ROUTE : APP_ROOT;
+}
+
 self.addEventListener("push", (event) => {
-  // Deliberately no event.data read: a push service or compromised sender
-  // cannot inject financial text into the notification surface.
-  event.waitUntil(self.registration.showNotification(REMINDER_TITLE, {
-    body: REMINDER_BODY,
-    tag: REMINDER_TAG,
-    data: { url: APP_ROOT },
-  }));
+  const resolved = resolveReminderNotification(event);
+  event.waitUntil(self.registration.showNotification(resolved.title, resolved.options));
 });
 
 self.addEventListener("notificationclick", (event) => {
+  const destination = allowlistedNotificationRoute(event.notification);
   event.notification.close();
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
@@ -154,9 +196,12 @@ self.addEventListener("notificationclick", (event) => {
         continue;
       }
       if (clientURL.origin !== self.location.origin) continue;
+      if (destination === TRANSACTIONS_ROUTE && clientURL.pathname !== TRANSACTIONS_ROUTE && typeof client.navigate === "function") {
+        await client.navigate(destination).catch(() => undefined);
+      }
       await client.focus();
       return;
     }
-    await self.clients.openWindow(APP_ROOT);
+    await self.clients.openWindow(destination);
   })());
 });

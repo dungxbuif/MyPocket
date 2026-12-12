@@ -52,6 +52,7 @@ import {
   type TransferInput,
 } from "../../services/transactions";
 import { readTransactionDetailsCapability } from "../../services/syncCapabilities";
+import { availabilityMessage, detectBrowserPushAvailability, fetchDailyReminderStatus, registerWebPushSubscription, rememberWebPushRegistration, REMINDER_COPY, requestNotificationPermission, serializePushSubscription, subscribeToWebPush } from "../../services/dailyReminder";
 
 type EditorState = TransactionFormState;
 
@@ -150,9 +151,9 @@ function enqueueErrorMessage(error: unknown): string {
   return COPY.saveError;
 }
 
-function initialState(transaction: Transaction | undefined, timezone: string): EditorState {
+function initialState(transaction: Transaction | undefined, timezone: string, includeReminder = false): EditorState {
   if (!transaction) {
-    return { type: "expense", amount: "", walletID: "", categoryID: "", jarID: "", occurredAt: localDateTimeValue(new Date(), timezone), note: "", includedInReports: true, travelEventID: "", people: "", location: "" };
+    return { type: "expense", amount: "", walletID: "", categoryID: "", jarID: "", occurredAt: localDateTimeValue(new Date(), timezone), note: "", includedInReports: true, travelEventID: "", people: "", location: "", remindAt: "" };
   }
   return {
     type: transaction.type === "income" || transaction.type === "expense" ? transaction.type : "expense",
@@ -165,10 +166,11 @@ function initialState(transaction: Transaction | undefined, timezone: string): E
     includedInReports: transaction.included_in_reports,
     travelEventID: transaction.travel_event_id ?? "",
     // WEB-TRANSACTION-DETAILS-20261210: With/Địa điểm follow the edited row (or
-    // a duplicated source) into the draft, but the native reminder never does —
-    // it is a read-only fact of an existing row only.
+    // a duplicated source) into the draft; `remind_at` follows an edited row
+    // only and is never copied when duplicating.
     people: (transaction.with ?? []).join(", "),
     location: transaction.location_label ?? "",
+    remindAt: includeReminder && transaction.remind_at ? localDateTimeValue(new Date(transaction.remind_at), timezone) : "",
   };
 }
 
@@ -202,7 +204,7 @@ function queueMessage(operation: QuickAddOfflineOperation, category: QuickAddCre
 export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onDuplicate, transaction, travelLinkEligible = false, offlineCreateRowID, duplicateFrom, initialWalletID, transferOnly = false }: { onClose: () => void; onSaved: () => void; onQueueChanged?: () => void; onAiEntry?: () => void; onDuplicate?: () => void; transaction?: Transaction; travelLinkEligible?: boolean; offlineCreateRowID?: string; duplicateFrom?: Transaction; initialWalletID?: string; transferOnly?: boolean }) {
   const timezone = useAccountTimezone();
   const [mode, setMode] = useState<"transaction" | "transfer">(transferOnly ? "transfer" : "transaction");
-  const [state, setState] = useState(() => ({ ...initialState(transaction ?? duplicateFrom, timezone), walletID: transaction?.wallet_id ?? duplicateFrom?.wallet_id ?? initialWalletID ?? "" }));
+  const [state, setState] = useState(() => ({ ...initialState(transaction ?? duplicateFrom, timezone, Boolean(transaction)), walletID: transaction?.wallet_id ?? duplicateFrom?.wallet_id ?? initialWalletID ?? "" }));
   const [transferState, setTransferState] = useState(() => initialTransferState(timezone));
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -223,6 +225,14 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
   // malformed, stale or fenced answer keeps them read-only ("unproven").
   const [detailCapability, setDetailCapability] = useState<"unproven" | "editable" | "readonly">("unproven");
   const detailCapabilitySessionRef = useRef("");
+  // WEB-TRANSACTION-REMINDER-20261210: `remind_at` is writable only when fresh
+  // `transaction_reminders_v1`, operational server push, supported browser
+  // Push API, and an active registered subscription are all proved for this
+  // exact owner session.
+  const [reminderCapability, setReminderCapability] = useState<"readonly" | "needs_registration" | "editable">("readonly");
+  const [reminderNotice, setReminderNotice] = useState("");
+  const [registeringReminder, setRegisteringReminder] = useState(false);
+  const reminderVapidKeyRef = useRef("");
   // Creates, edits and deletes all carry a durable frozen identity below.
   const cacheRef = useRef<QuickAddReadCache | null>(null);
   const runtimeRef = useRef<QuickAddOfflineRuntime | null>(null);
@@ -403,23 +413,90 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
   // response under a different owner can never unlock the detail fields.
   useEffect(() => {
     let cancelled = false;
-    const ownerID = currentOwnerID();
-    const sessionInstanceID = readSession()?.sessionInstanceID ?? "";
-    if (!ownerID) {
+    const session = readSession();
+    const ownerID = session?.user.id ?? "";
+    const sessionInstanceID = session?.sessionInstanceID ?? "";
+    const token = session?.token ?? "";
+    if (!ownerID || !token) {
       setDetailCapability("readonly");
+      setReminderCapability("readonly");
       return;
     }
-    void readTransactionDetailsCapability().then((result) => {
-      if (cancelled || currentOwnerID() !== ownerID || readSession()?.sessionInstanceID !== sessionInstanceID) return;
+    const stillSameSession = () => !cancelled && currentOwnerID() === ownerID && readSession()?.sessionInstanceID === sessionInstanceID && readSession()?.token === token;
+    void readTransactionDetailsCapability().then(async (result) => {
+      if (!stillSameSession()) return;
       detailCapabilitySessionRef.current = result.allowed ? sessionInstanceID : "";
       setDetailCapability(result.allowed ? "editable" : "readonly");
+      if (!result.allowed || !result.remindersSupported) {
+        setReminderCapability("readonly");
+        return;
+      }
+      try {
+        const pushStatus = await fetchDailyReminderStatus(token);
+        if (!stillSameSession()) return;
+        const cap = pushStatus.capability;
+        const vapidKey = cap.vapid_public_key?.trim() ?? "";
+        if (!cap.operational || !cap.sender_configured || !cap.delivery_available || !vapidKey) {
+          setReminderCapability("readonly");
+          return;
+        }
+        const browser = detectBrowserPushAvailability();
+        if (browser.kind !== "supported") {
+          setReminderCapability("readonly");
+          setReminderNotice(availabilityMessage(browser));
+          return;
+        }
+        reminderVapidKeyRef.current = vapidKey;
+        const hasActiveSub = pushStatus.subscriptions.some((sub) => !sub.revoked_at);
+        setReminderCapability(hasActiveSub ? "editable" : "needs_registration");
+      } catch {
+        if (!stillSameSession()) return;
+        setReminderCapability("readonly");
+      }
     }).catch(() => {
-      if (cancelled || currentOwnerID() !== ownerID || readSession()?.sessionInstanceID !== sessionInstanceID) return;
+      if (!stillSameSession()) return;
       detailCapabilitySessionRef.current = "";
       setDetailCapability("readonly");
+      setReminderCapability("readonly");
     });
-    return () => { cancelled = true; detailCapabilitySessionRef.current = ""; };
+    return () => { cancelled = true; detailCapabilitySessionRef.current = ""; reminderVapidKeyRef.current = ""; };
   }, []);
+
+  const registerReminderBrowser = async () => {
+    if (registeringReminder || saving) return;
+    const session = readSession();
+    const ownerID = session?.user.id ?? "";
+    const sessionInstanceID = session?.sessionInstanceID ?? "";
+    const token = session?.token ?? "";
+    const vapidKey = reminderVapidKeyRef.current;
+    if (!ownerID || !token || !vapidKey || sessionInstanceID !== detailCapabilitySessionRef.current) {
+      setReminderNotice(COPY.authChanged);
+      return;
+    }
+    const stillSameSession = () => currentOwnerID() === ownerID && readSession()?.sessionInstanceID === sessionInstanceID && readSession()?.token === token;
+    setRegisteringReminder(true);
+    setReminderNotice("");
+    try {
+      const permission = await requestNotificationPermission();
+      if (!stillSameSession()) return;
+      if (permission !== "granted") {
+        setReminderNotice(REMINDER_COPY.enableDenied);
+        return;
+      }
+      const subscription = await subscribeToWebPush(vapidKey);
+      if (!stillSameSession()) return;
+      const payload = serializePushSubscription(subscription);
+      const summary = await registerWebPushSubscription(payload, token);
+      if (!stillSameSession()) return;
+      rememberWebPushRegistration(ownerID, summary.id);
+      setReminderCapability("editable");
+    } catch {
+      if (!stillSameSession()) return;
+      setReminderNotice(REMINDER_COPY.registerFailed);
+    } finally {
+      if (stillSameSession()) setRegisteringReminder(false);
+    }
+  };
 
   const applicableCategories = useMemo(
     () => categories.filter((category) => categoryAppliesToTransaction(category, state.type, state.walletID, wallets.find(wallet => wallet.id === state.walletID)?.type)),
@@ -789,9 +866,19 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
       return;
     }
     const detailEditable = detailCapability === "editable";
+    const reminderEditable = detailEditable && reminderCapability === "editable";
     const detailNames = normalizeTransactionPeople(state.people ?? "");
     const detailLocation = state.location ?? "";
-    const detailDraft = { people: state.people ?? "", location: detailLocation };
+    let remindAtInstant = "";
+    if (reminderEditable && state.remindAt?.trim()) {
+      try {
+        remindAtInstant = instantFromLocalDateTime(state.remindAt, timezone);
+      } catch {
+        setError("Thời điểm nhắc nhở không hợp lệ.");
+        return;
+      }
+    }
+    const detailDraft = { people: state.people ?? "", location: detailLocation, remindAt: remindAtInstant };
     if (detailEditable) {
       const detailError = transactionDetailsValidation(detailNames, detailLocation);
       if (detailError) { setError(detailError); return; }
@@ -811,6 +898,9 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
       input.with = detailNames.length > 0 ? detailNames : undefined;
       input.location_label = detailLocation;
     }
+    if (reminderEditable && remindAtInstant) {
+      input.remind_at = remindAtInstant;
+    }
     // Edit semantics: write only what differs from the opened row so an
     // untouched key is preserved by omission while a clear sends an explicit
     // empty array/empty text. Without the capability every value is preserved.
@@ -818,6 +908,7 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
       detailDraft,
       transaction ? transactionDetailsDraftFromTransaction(transaction) : null,
       detailEditable,
+      reminderEditable,
     );
     try {
       setSaving(true);
@@ -944,7 +1035,7 @@ export function QuickAddSheet({ onClose, onSaved, onQueueChanged, onAiEntry, onD
       {!dataFresh && lastKnownAt !== null ? <StatusMessage>{`${COPY.lastKnownPrefix}${formatLastKnown(lastKnownAt)}${COPY.lastKnownSuffix}`}</StatusMessage> : null}
       {loading ? <StatusMessage>{COPY.loading}</StatusMessage> : null}
       {!loading && wallets.length === 0 ? <StatusMessage variant="plain">{COPY.noWallet}</StatusMessage> : null}
-      {mode === "transfer" && !transaction ? <TransferFields state={transferState} onChange={changeTransferState} wallets={wallets} disabled={fieldsDisabled} /> : <TransactionFields state={state} onChange={changeState} wallets={wallets} categories={categories} jars={jarOptions} travel={!transaction ? { events: travelOptions, value: state.travelEventID ?? "", onChange: changeTravel, hint: travelHint } : undefined} details={{ editable: detailCapability === "editable" && readSession()?.sessionInstanceID === detailCapabilitySessionRef.current, remindAt: transaction?.remind_at ?? null, timezone, gatedNotice: COPY.detailsUnsupported }} disabled={fieldsDisabled} />}
+      {mode === "transfer" && !transaction ? <TransferFields state={transferState} onChange={changeTransferState} wallets={wallets} disabled={fieldsDisabled} /> : <TransactionFields state={state} onChange={changeState} wallets={wallets} categories={categories} jars={jarOptions} travel={!transaction ? { events: travelOptions, value: state.travelEventID ?? "", onChange: changeTravel, hint: travelHint } : undefined} details={{ editable: detailCapability === "editable" && readSession()?.sessionInstanceID === detailCapabilitySessionRef.current, reminderEditable: detailCapability === "editable" && reminderCapability === "editable" && readSession()?.sessionInstanceID === detailCapabilitySessionRef.current, canRegisterReminder: detailCapability === "editable" && reminderCapability === "needs_registration" && readSession()?.sessionInstanceID === detailCapabilitySessionRef.current, registeringReminder, reminderNotice: reminderNotice || null, onRegisterReminder: () => void registerReminderBrowser(), remindAt: transaction?.remind_at ?? null, timezone, gatedNotice: COPY.detailsUnsupported }} disabled={fieldsDisabled} />}
       {transaction && travelLinkEligible && mode === "transaction" ? (
         <SurfaceCard tone="form" padding="md">
           <div className="space-y-3">

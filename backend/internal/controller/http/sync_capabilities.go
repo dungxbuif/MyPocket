@@ -49,6 +49,7 @@ func (h *TransactionHandler) SyncCapabilities(c *gin.Context) {
 			if _, versioned := h.Transactions.(transactionrepo.MutationReceiptRepository); versioned {
 				response.VersionedWrites = true
 				response.Operations = append(response.Operations, versionedOperations...)
+				response.Features = append(response.Features, "transaction_reminders_v1")
 			}
 		}
 	}
