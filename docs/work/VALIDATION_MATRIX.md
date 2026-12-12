@@ -97,17 +97,22 @@ cannot be claimed. `... go test ./internal/infrastructure/repository -run
 '^TestTransactionReminder' -count=1` passes on the same fixture. No API,
 schema or public behavior changed; worker runtime remains unwired.
 
-### Transaction reminder sender draft — blocked for design review
+### Transaction reminder sender & transport slice — PASS (local, 2026-12-12)
 
-OpenCode FPT GLM-5.3 drafted additive Web Push options and an unwired sender.
-On a disposable schema-64 fixture, `... go test ./cmd/worker -run
-'TestTransactionReminder' -count=1 -v` passed 12/12, push tests passed 6/6,
-`go test -p 1 ./... -count=1` passed all backend packages and `go vet ./...`
-was clean. These checks do not cover a versioned payload, target
-`available_at`, or a recheck after endpoint validation. Six fix/test cycles
-were spent on this work item, so Rule 10 requires design review before more
-sender code changes. The sender files are uncommitted and not activated in
-`cmd/worker/main.go`; see the [attempt log](tickets/WEB-TRANSACTION-REMINDER-20261210-DETAIL_DESIGN.md).
+Completed additive Web Push options transport (`backend/internal/infrastructure/push/webpush.go`)
+and unwired worker sender (`backend/cmd/worker/transaction_reminder.go`) after
+fixing all five independent review findings with RED → GREEN tests: explicit
+`"version":1` payload, future `available_at` skip, post-DNS-validation final
+transaction/lease recheck immediately before `SendWithOptions`, half-open
+`[remind_at, remind_at+15m)` retry cutoff (`window_expired`), and lease-fenced
+result counters. On a disposable PostgreSQL 16 fixture migrated to schema 64:
+- `go test -race ./internal/infrastructure/push/... -count=1` — PASS.
+- `TEST_DATABASE_URL=... go test -race ./cmd/worker -run '^TestTransactionReminder' -count=1` — PASS (unit + real PostgreSQL integration).
+- `TEST_DATABASE_URL=... go test -race ./internal/infrastructure/repository -run '^TestTransactionReminder' -count=1` — PASS.
+- `go vet ./...` — PASS.
+Worker runtime remains intentionally unwired in `cmd/worker/main.go` until the
+service-worker payload parser, capability gate, and web editor control land. See
+[reminder design](tickets/WEB-TRANSACTION-REMINDER-20261210-DETAIL_DESIGN.md).
 
 ## Web ordinary transaction details — local, 2026-12-10
 

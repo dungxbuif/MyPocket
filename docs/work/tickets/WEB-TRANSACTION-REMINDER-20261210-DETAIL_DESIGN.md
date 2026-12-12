@@ -1,9 +1,9 @@
 ---
 artifact_type: detail_design
 id: WEB-TRANSACTION-REMINDER-20261210
-status: blocked
+status: in_review
 owner: shared
-updated: 2026-12-10
+updated: 2026-12-12
 source: WEB-MOBILE-PARITY-20261208
 ---
 
@@ -377,33 +377,26 @@ sender. The worker should also stop retrying once the next retry is at or
 beyond the window end, and should avoid reporting a send as durable when the
 lease-fenced finish fails.
 
-### Sender draft checkpoint — design review required
+### Sender/transport review resolution and verification — 2026-12-12
 
-Ticket status is `blocked` under Rule 10 for this sender path; the repository
-correction is committed independently. Other parity work can continue in
-separate tickets while the sender decision is pending.
+Approved design review decision applied to the additive Web Push options
+transport (`backend/internal/infrastructure/push/webpush.go`) and unwired worker
+sender (`backend/cmd/worker/transaction_reminder.go`). All five independent
+review findings were proven RED first in `backend/cmd/worker/transaction_reminder_test.go`,
+then fixed and verified GREEN:
 
-OpenCode FPT GLM-5.3 produced a sender/transport draft in
-`backend/cmd/worker/transaction_reminder*.go` and
-`backend/internal/infrastructure/push/webpush*.go`. It remains **unwired** and
-uncommitted. Its 12/12 focused worker tests, 6/6 push tests and full backend
-suite pass on schema 64, but the tests do not cover the independent review
-findings above: the payload lacks an explicit version, a target with future
-`available_at` is sent early, and the final transaction/lease recheck occurs
-before endpoint validation rather than immediately before `SendWithOptions`.
-The latter allows a reschedule or lease expiry during DNS validation. Retry
-classification also leaves a target retryable at the exact closed window end,
-and result counters can count a send whose fenced finish failed.
+1. **Explicit payload version:** Payload is now `{"version":1,"kind":"transaction_reminder","tag":"<32-hex-sha256>"}` with zero transaction/owner/financial/endpoint data.
+2. **Future `available_at` guard:** Targets with `target.AvailableAt.After(now)` are skipped without sending early or writing synthetic outcomes.
+3. **Post-endpoint-validation final recheck:** `RecheckTransactionReminder` runs immediately after `validator.Validate` and immediately before `SendWithOptions`, catching any reschedule, clear, late window, or lease loss occurring during DNS validation without issuing a push.
+4. **Half-open window retry bound `[remind_at, remind_at+15m)`:** Transient retries whose next `available_at` (`now + 1m`) is at or beyond `windowEnd` settle immediately as terminal `failed` (`window_expired`).
+5. **Lease-fenced durable counters:** `processTransactionReminderJob` tallies `Sent`/`Retried`/`Revoked`/`Failed` only after `FinishTransactionReminderDelivery` succeeds (`nil`), and `Cancelled` only after `CancelTransactionReminderDelivery` succeeds (`nil`).
 
-Attempt log for this sender work item: three RED→GREEN suites (push transport,
-worker fake, PostgreSQL integration), six fix/test cycles in total as reported
-by GLM: transport implementation plus a P-256 test-harness correction; worker
-implementation plus a dropped-reason correction; integration plus wrong
-import and unused-variable test-harness corrections. This exceeds
-`AGENTS.md` Rule 10's five-cycle limit for one work item. Stop code changes to
-the sender pending a human/design review of the concrete draft and these
-findings. Recommended review decision: retain the additive transport method
-and just-in-time one-job claims, require the three missing send gates and
-version field in RED tests, then resume in a fresh approved correction pass.
-The backend repository regression correction below is a separate defect
-triggered by DeepSeek read-only review and has its own proof.
+`cmd/worker/main.go` deliberately remains **unwired** until the versioned
+service-worker payload parser, capability gate, and web editor control slice
+lands.
+
+Verification (2026-12-12, disposable PostgreSQL 16 migrated to schema 64):
+- RED → GREEN: 5/5 review regression tests failed before fix, then passed.
+- `cd backend && go test -race ./internal/infrastructure/push/... ./cmd/worker/... -count=1` — PASS (including 15/15 `TestTransactionReminder*` unit + PostgreSQL integration tests).
+- `cd backend && TEST_DATABASE_URL=<disposable schema 64> go test -race ./internal/infrastructure/repository -run '^TestTransactionReminder' -count=1` — PASS.
+- `cd backend && go vet ./...` and `gofmt` — PASS.

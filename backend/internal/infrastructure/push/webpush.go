@@ -18,12 +18,25 @@ import (
 var (
 	ErrWebPushInvalidConfig     = errors.New("web push VAPID configuration is invalid")
 	ErrWebPushUnsafeDestination = errors.New("web push endpoint does not resolve to a public address")
+	ErrWebPushInvalidTTL        = errors.New("web push per-send TTL must be between 1 and 900 seconds")
+	ErrWebPushInvalidTopic      = errors.New("web push topic must be at most 32 URL-safe characters")
 )
 
 const (
 	defaultWebPushTTL     = 3600
 	defaultWebPushTimeout = 20 * time.Second
 	maxWebPushTTL         = 24 * 60 * 60
+
+	// WebPushSendMinTTL and WebPushSendMaxTTL bound the RFC 8030 TTL the
+	// per-send options path accepts. The daily sender keeps its fixed
+	// config TTL and never uses these bounds.
+	WebPushSendMinTTL = 1
+	// WebPushSendMaxTTL equals the per-transaction reminder lateness
+	// window: an undelivered reminder must not linger at a push service
+	// after its due window closed.
+	WebPushSendMaxTTL = 900
+	// MaxWebPushTopicLength is the opaque Web Push Topic header bound.
+	MaxWebPushTopicLength = 32
 )
 
 // WebPushConfig is the server-only VAPID sender configuration. The public key
@@ -105,6 +118,45 @@ type WebPushResponse struct {
 // log endpoint, key material or payload contents.
 type WebPushTransport interface {
 	Send(context.Context, WebPushSubscription, []byte) (WebPushResponse, error)
+}
+
+// WebPushSendOptions carries the per-send RFC 8030 options. TTL is bounded to
+// the transaction-reminder lateness window and Topic is an opaque
+// URL-safe collapse key derived from a random job ID; neither value may
+// carry owner, endpoint or financial content.
+type WebPushSendOptions struct {
+	TTL   int
+	Topic string
+}
+
+// WebPushOptionsTransport is the narrow optional per-send extension of
+// WebPushTransport. The existing Send method and daily reminder behavior are
+// unchanged: only senders that need a per-notification TTL and Topic implement
+// it, and every implementation validates the options before any request.
+type WebPushOptionsTransport interface {
+	SendWithOptions(context.Context, WebPushSubscription, []byte, WebPushSendOptions) (WebPushResponse, error)
+}
+
+// ValidateWebPushSendOptions proves a per-send TTL inside 1..900 seconds and
+// an opaque Topic of at most 32 URL-safe characters before any provider call.
+func ValidateWebPushSendOptions(options WebPushSendOptions) error {
+	if options.TTL < WebPushSendMinTTL || options.TTL > WebPushSendMaxTTL {
+		return ErrWebPushInvalidTTL
+	}
+	if options.Topic == "" || len(options.Topic) > MaxWebPushTopicLength {
+		return ErrWebPushInvalidTopic
+	}
+	for _, char := range options.Topic {
+		switch {
+		case char >= 'a' && char <= 'z',
+			char >= 'A' && char <= 'Z',
+			char >= '0' && char <= '9',
+			char == '-', char == '_', char == '.', char == '~':
+		default:
+			return ErrWebPushInvalidTopic
+		}
+	}
+	return nil
 }
 
 type webPushTransport struct {
@@ -191,9 +243,50 @@ func (t *webPushTransport) Send(ctx context.Context, subscription WebPushSubscri
 	return WebPushResponse{StatusCode: response.StatusCode}, nil
 }
 
+// SendWithOptions sends one notification with a per-send TTL and opaque
+// Topic while reusing the pinned public-only HTTP transport. Invalid options
+// fail before any request; the payload and options must not be logged.
+func (t *webPushTransport) SendWithOptions(ctx context.Context, subscription WebPushSubscription, payload []byte, options WebPushSendOptions) (WebPushResponse, error) {
+	if t == nil || t.client == nil {
+		return WebPushResponse{}, ErrWebPushInvalidConfig
+	}
+	if err := ValidateWebPushSendOptions(options); err != nil {
+		return WebPushResponse{}, err
+	}
+	response, err := webpush.SendNotificationWithContext(ctx, payload, &webpush.Subscription{
+		Endpoint: subscription.Endpoint,
+		Keys: webpush.Keys{
+			P256dh: subscription.P256DHKey,
+			Auth:   subscription.AuthKey,
+		},
+	}, &webpush.Options{
+		HTTPClient:      t.client,
+		Subscriber:      t.subject,
+		TTL:             options.TTL,
+		Topic:           options.Topic,
+		Urgency:         webpush.UrgencyNormal,
+		VAPIDPublicKey:  t.publicKey,
+		VAPIDPrivateKey: t.privateKey,
+	})
+	if err != nil {
+		return WebPushResponse{}, err
+	}
+	if response == nil {
+		return WebPushResponse{}, errors.New("web push provider returned no response")
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 2048))
+		_ = response.Body.Close()
+	}()
+	return WebPushResponse{StatusCode: response.StatusCode}, nil
+}
+
 // publicPinnedDialer resolves a push-service hostname once and connects to a
 // verified public literal. Keeping the request URL hostname unchanged means
 // TLS still validates the provider certificate and SNI.
+
+var _ WebPushOptionsTransport = (*webPushTransport)(nil)
+
 type publicPinnedDialer struct {
 	dialer *net.Dialer
 	lookup func(context.Context, string) ([]net.IPAddr, error)
