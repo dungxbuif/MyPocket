@@ -25,6 +25,7 @@
     "test:client-transaction-id": "node --test scripts/client-transaction-id.test.mjs",
     "test:transaction-ledger-projection": "node --test scripts/transaction-ledger-projection.test.mjs",
     "test:transaction-details": "node --test --test-concurrency=1 scripts/transaction-details.test.mjs scripts/transaction-details-ui.test.mjs",
+    "test:transaction-details-real-api": "node --test scripts/transaction-details-real-api.test.mjs",
     "test:quick-add-cache": "node scripts/quick-add-read-cache.test.mjs",
     "test:quick-add-offline-runtime": "node scripts/quick-add-offline-runtime.test.mjs",
     "test:quick-add-offline-form": "node --test scripts/quick-add-offline-form.test.mjs",
@@ -91,6 +92,7 @@
     "test:wallet-management-owner-switch": "node --test scripts/wallet-management-owner-switch-ui.test.mjs",
     "test:release-gate": "node --test scripts/pwa-release-gate.test.mjs && npm run test:ai",
     "test:travel-visible-parity": "node --test --test-concurrency=1 scripts/travel-visible-parity-ui.test.mjs && node scripts/travel-contract.test.mjs",
+    "test:travel-real-api": "node --test scripts/travel-real-api.test.mjs",
     "test:travel-manual-link": "node --test --test-concurrency=1 scripts/travel-manual-link-ui.test.mjs && node scripts/travel-manual-link-service.test.mjs",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview --host 0.0.0.0"

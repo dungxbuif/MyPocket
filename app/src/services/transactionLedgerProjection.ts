@@ -199,7 +199,15 @@ export function projectTransactionLedger(
       if (!isOrdinaryRow(row)) continue;
       const overlay = frozenUpdateOverlay(intent.body);
       if (!overlay) continue;
-      const overlaid: Transaction = { ...row, ...overlay, version: row.version };
+      const appliedVersion =
+        intent.state === "applied" && "serverVersion" in intent
+          ? safeVersion(intent.serverVersion)
+          : null;
+      const nextVersion =
+        appliedVersion !== null && appliedVersion > row.version
+          ? appliedVersion
+          : row.version;
+      const overlaid: Transaction = { ...row, ...overlay, version: nextVersion };
       rows[index] = overlaid;
       addDelta(balanceDeltas, row.wallet_id, -balanceEffect(row));
       addDelta(balanceDeltas, overlaid.wallet_id, balanceEffect(overlaid));

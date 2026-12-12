@@ -542,8 +542,40 @@ const suite = String.raw`async () => {
     await dvReopened.settle({ rowId: dvChild.rowId, leaseId: dvChildClaim.leaseId, outcome: { type: "retry", at: base + 2000, errorCode: "timeout" } });
     const dvReplay = await dvReopened.claimNext(base + 2000);
     check("attempted child replays the same frozen receipt version", !!dvReplay && dvReplay.row.body.expected_version === 3 && dvReplay.row.attemptCount === 2);
+    if (dvReplay) {
+      await dvReopened.settle({ rowId: dvChild.rowId, leaseId: dvReplay.leaseId, outcome: { type: "applied", resourceIds: [dvID] } });
+    }
   }
   await dvReopened.close();
+
+  // Subsequent mutations after a client-ID create's first edit carry a higher
+  // expected_version than the applied create's initial serverVersion; claimNext
+  // must preserve that newer version on first claim and on retry instead of
+  // downgrading it back to the create's initial version.
+  const dreID = "77777777-7777-4777-8777-777777777777";
+  const dre = await mod.openOfflineOutbox({ ownerId: "owner-dep-repeat-version", origin: depOrigin });
+  const dreCreate = await dre.enqueue({ operation: "transaction.create", idempotencyKey: crypto.randomUUID(), body: Object.assign({}, txBody, { id: dreID, amount: 28500 }) });
+  const dreCreateClaim = await dre.claimNext(base);
+  await dre.settle({ rowId: dreCreate.rowId, leaseId: dreCreateClaim.leaseId, outcome: { type: "applied", resourceIds: [dreID], resourceVersion: 1 } });
+  const dreFirstEdit = await dre.enqueue({ operation: "transaction.update", idempotencyKey: crypto.randomUUID(), targetId: dreID, body: Object.assign({}, updateBody, { expected_version: 1 }) });
+  const dreFirstClaim = await dre.claimNext(base + 1000);
+  check("first edit after client-ID create keeps version 1", !!dreFirstClaim && dreFirstClaim.row.body.expected_version === 1);
+  await dre.settle({ rowId: dreFirstEdit.rowId, leaseId: dreFirstClaim.leaseId, outcome: { type: "applied", resourceIds: [dreID], resourceVersion: 2 } });
+  const dreSecondEdit = await dre.enqueue({ operation: "transaction.update", idempotencyKey: crypto.randomUUID(), targetId: dreID, body: Object.assign({}, updateBody, { expected_version: 2, amount: 52000 }) });
+  const dreSecondClaim = await dre.claimNext(base + 2000);
+  check("second edit after client-ID create preserves expected_version 2", !!dreSecondClaim && dreSecondClaim.row.rowId === dreSecondEdit.rowId && dreSecondClaim.row.body.expected_version === 2);
+  if (dreSecondClaim) {
+    await dre.settle({ rowId: dreSecondEdit.rowId, leaseId: dreSecondClaim.leaseId, outcome: { type: "retry", at: base + 3000, errorCode: "timeout" } });
+    const dreSecondReplay = await dre.claimNext(base + 3000);
+    check("retried second edit keeps expected_version 2 instead of starving", !!dreSecondReplay && dreSecondReplay.row.body.expected_version === 2 && dreSecondReplay.row.attemptCount === 2);
+    if (dreSecondReplay) {
+      await dre.settle({ rowId: dreSecondEdit.rowId, leaseId: dreSecondReplay.leaseId, outcome: { type: "applied", resourceIds: [dreID], resourceVersion: 3 } });
+    }
+  }
+  const dreDelete = await dre.enqueue({ operation: "transaction.delete", idempotencyKey: crypto.randomUUID(), targetId: dreID, body: { expected_version: 3 } });
+  const dreDeleteClaim = await dre.claimNext(base + 4000);
+  check("delete after repeat edits preserves expected_version 3", !!dreDeleteClaim && dreDeleteClaim.row.rowId === dreDelete.rowId && dreDeleteClaim.row.body.expected_version === 3);
+  await dre.close();
 
   const dm = await mod.openOfflineOutbox({ ownerId: "owner-dep-missing-version", origin: depOrigin });
   const dmID = "99999999-9999-4999-8999-999999999999";

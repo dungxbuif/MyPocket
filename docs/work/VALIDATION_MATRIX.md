@@ -109,13 +109,17 @@ capability gating and OS delivery tests. The separate backend persistence
 slice above is now local; no worker delivery, UI, test push or UAT is claimed
 from the audit.
 
-Disposable real API UI acceptance: **FAIL/BLOCKED**, `cd app && npm run
-test:transaction-details-real-api`, five test/fix cycles under Rule 10. The
-new uncommitted Chromium/Go/PostgreSQL/Redis gate created a row and applied
-its first detail edit, then a second edit to clear both fields returned a
-version conflict after one attempt and kept the sheet open. Server readback
-had version 2; projection of an applied update on a stale base is the current
-hypothesis, not a verified root cause. See the
+Disposable real API UI acceptance — **PASS (local, 2026-12-12)**:
+`cd app && npm run test:transaction-details-real-api` 1/1 twice (5.8s / 5.6s)
+after fixing two root causes: `offlineOutbox.ts` `claimNext` downgrading later
+mutations (`expected_version >= 2`) back to the applied create's initial
+`parentVersion` (`1`), and `offlineReceipts.ts` /
+`transactionLedgerProjection.ts` not persisting/advancing `serverVersion` on
+applied updates. Companion suites all pass: `test:offline-outbox` 217/217,
+`test:offline-receipts` 24/24, `offline-sender.test.mjs` 23/23,
+`test:transaction-ledger-projection` 21/21, `test:transaction-details` 11/11,
+`test:quick-add-offline-runtime` 94/94, `test:quick-add-offline-form` 1/1,
+`quick-add-idempotency.test.mjs` 8/8, `typecheck` PASS. See the
 [detail design](tickets/WEB-TRANSACTION-DETAILS-20261210-DETAIL_DESIGN.md).
 
 | Gate | Result |

@@ -289,6 +289,41 @@ test("an applied update overlays only the old base and is not pending", () => {
   assert.equal(after.balanceDeltas.size, 0);
 });
 
+test("an applied update with verified serverVersion advances projected version for immediate repeat edits", () => {
+  const old = [baseRow({ version: 1, with: ["An"], location_label: "Quận 1" })];
+  const firstApplied = updateIntent({
+    state: "applied",
+    serverVersion: 2,
+    rowId: "row-u1",
+    body: { ...updateIntent().body, expected_version: 1, with: ["An", "Bình"] },
+  });
+  const afterFirst = projectTransactionLedger(old, [firstApplied], OWNER);
+  assert.equal(afterFirst.rows[0].version, 2);
+  assert.deepEqual(afterFirst.rows[0].with, ["An", "Bình"]);
+  assert.equal(afterFirst.rows[0].location_label, "Quận 1");
+  assert.equal(afterFirst.hasPending, false);
+
+  const secondWaiting = updateIntent({
+    state: "pending",
+    rowId: "row-u2",
+    sequence: 2,
+    body: { ...updateIntent().body, expected_version: 2, with: [], location_label: "" },
+  });
+  const chained = projectTransactionLedger(old, [firstApplied, secondWaiting], OWNER);
+  assert.equal(chained.rows[0].version, 2, "waiting second edit keeps verified version 2 until applied");
+  assert.deepEqual(chained.rows[0].with, []);
+  assert.equal(chained.rows[0].location_label, null);
+  assert.equal(chained.pendingIds.has("tx-1"), true);
+
+  // Once the server base catches up to version 2, firstApplied is skipped and only secondWaiting overlays.
+  const baseV2 = [baseRow({ version: 2, wallet_id: "wallet-2", category_id: "category-2", jar_id: "jar-9", type: "income", amount: 70000, occurred_at: "2026-12-09T20:00:00+07:00", included_in_reports: false, note: null, with: ["An", "Bình"], location_label: "Quận 1" })];
+  const caughtUp = projectTransactionLedger(baseV2, [firstApplied, secondWaiting], OWNER);
+  assert.equal(caughtUp.rows[0].version, 2);
+  assert.deepEqual(caughtUp.rows[0].with, []);
+  assert.equal(caughtUp.rows[0].location_label, null);
+  assert.equal(caughtUp.pendingIds.has("tx-1"), true);
+});
+
 test("an applied delete removes only the pre-write base row", () => {
   const old = projectTransactionLedger([baseRow()], [deleteIntent({ state: "applied" })], OWNER);
   assert.equal(old.rows.length, 0);

@@ -417,10 +417,10 @@ function assertMutationRejected(result, reason, label) {
 }
 
 test("accepts a matching update receipt at expected_version + 1", () => {
-  assert.deepEqual(validateMutationReceipt(updateIntent(), updateResponse()), { ok: true, resourceIds: ["tx-1"] });
+  assert.deepEqual(validateMutationReceipt(updateIntent(), updateResponse()), { ok: true, resourceIds: ["tx-1"], resourceVersion: 5 });
   assert.deepEqual(
     validateMutationReceipt(updateIntent(), updateResponse(updatedRow(), mutationMeta("transaction.update", { replayed: true }))),
-    { ok: true, resourceIds: ["tx-1"] },
+    { ok: true, resourceIds: ["tx-1"], resourceVersion: 5 },
   );
 });
 

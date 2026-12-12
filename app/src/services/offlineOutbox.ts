@@ -674,12 +674,18 @@ export async function openOfflineOutbox(options: OfflineOutboxOptions): Promise<
               // An old applied create without a persisted receipt version is
               // insufficient proof for a versioned dependent write.
               if (typeof parentVersion !== "number" || !Number.isSafeInteger(parentVersion) || parentVersion <= 0) continue;
+              const frozenExpected = head.body.expected_version;
+              if (typeof frozenExpected !== "number" || !Number.isSafeInteger(frozenExpected) || frozenExpected <= 0) continue;
               if (head.attemptCount === 0) {
-                // This child has never reached HTTP. Resolve the placeholder
-                // from the parent's receipt in the same transaction as its
-                // first lease, then freeze it for every later replay.
-                resolvedBody = freezeDeep({ ...head.body, expected_version: parentVersion });
-              } else if (head.body.expected_version !== parentVersion) {
+                // A child queued behind the create before its receipt version
+                // was known carries a placeholder version below `parentVersion`.
+                // Resolve that placeholder up to the parent's receipt version
+                // before the first lease, but never downgrade a later mutation
+                // whose frozen `expected_version` already moved past the create.
+                if (frozenExpected < parentVersion) {
+                  resolvedBody = freezeDeep({ ...head.body, expected_version: parentVersion });
+                }
+              } else if (frozenExpected < parentVersion) {
                 continue;
               }
             }

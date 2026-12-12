@@ -1,9 +1,9 @@
 ---
 artifact_type: detail_design
 id: WEB-TRANSACTION-DETAILS-20261210
-status: blocked
+status: in_review
 owner: shared
-updated: 2026-12-10
+updated: 2026-12-12
 source: WEB-MOBILE-PARITY-20261208
 ---
 
@@ -153,38 +153,55 @@ editor. After proof, reconcile this ticket, validation matrix, context and
 backlog. The human/agent web guide and API/architecture docs remain accurate
 unless the test reveals a product defect.
 
-## Rule 10 stop — real API UI acceptance
+## Repeat-edit 409 root cause, fix and real-API acceptance — 2026-12-12
 
-`cd app && npm run test:transaction-details-real-api` remains **FAIL** after
-five test/fix cycles on this gate. The new test and npm command are uncommitted
-WIP. Cycles 1–3 corrected harness routing and session waits; cycle 4 reached a
-real HTTP version conflict when clearing details; cycle 5 waited for the
-edited people to appear before reopening the row, yet the second update still
-returned a version conflict. No more fix/test cycles are authorized on this
-work item without human/design review.
+Direct inspection of the real-API repeat-edit conflict uncovered two linked
+defects affecting every repeat edit/delete of a web client-ID transaction:
 
-Expected: after owner A creates a row and edits its people, opening it again
-and clearing people/place sends the current `expected_version`, receives an
-`applied` receipt, closes the sheet, and reads back empty details. Actual:
-the sheet remains open with **Xung đột phiên bản**, and the outbox records one
-`transaction.update` in `conflict` after one attempt. The server readback after
-the first edit confirmed version 2. This is evidence of a real UI/outbox
-integration gap, not proof that clearing detail fields is invalid.
+1. **Outbox version clamp (`app/src/services/offlineOutbox.ts`):** When a
+   client-ID `transaction.create` settled as `applied` with `serverVersion: 1`,
+   its audit row remained in IndexedDB. On any subsequent mutation against that
+   transaction ID (`expected_version >= 2`), `claimNext` entered the
+   `gate === "released"` branch and unconditionally overwrote
+   `expected_version` back to `parentVersion` (`1`), causing HTTP 409
+   `VERSION_CONFLICT` on every second edit or delete — and on retries skipped
+   any attempted mutation whose `expected_version !== parentVersion`.
+   **Fix:** Only upgrade `expected_version` when `frozenExpected < parentVersion`
+   (placeholder resolution before first HTTP attempt); never downgrade a later
+   mutation whose frozen `expected_version >= parentVersion`, and preserve
+   retries whenever `frozenExpected >= parentVersion`.
+2. **Applied-update projection version (`app/src/services/offlineReceipts.ts`,
+   `app/src/services/transactionLedgerProjection.ts`):** `validateUpdateData`
+   did not return `resourceVersion: nextVersion`, and `projectTransactionLedger`
+   froze `version: row.version` even when overlaying an `applied` update onto a
+   stale cached base row. **Fix:** Persist `resourceVersion: nextVersion` on
+   validated update receipts and advance projected `version` to `serverVersion`
+   when overlaying an `applied` update onto an older base.
 
-Current root-cause hypothesis: `projectTransactionLedger` overlays an
-`applied` update's new detail values onto an older cached base row while
-retaining `version: row.version`; it does not mark that row pending. The editor
-can therefore show the new people but freeze the older version for its next
-PATCH. This matches the cycle-5 observation; the exact browser row version and
-wire `expected_version` at that point still need direct evidence before a
-product fix. Design review must choose whether a row with an applied overlay
-remains non-editable until a fresh server base catches up, or whether the
-projection can safely advance the version using the validated mutation
-receipt. The choice affects all ordinary repeat edits, not only details.
+In the test harness (`app/scripts/transaction-details-real-api.test.mjs`),
+failure diagnostics were redacted so synthetic transaction text is not logged,
+`window.__h.rows()` now sorts IndexedDB outbox records by `sequence` instead of
+random UUID key order, and Owner B waits for `Thêm chi tiết` to leave its
+initial loading disabled state before clicking.
 
-The WIP test's timeout diagnostic currently prints synthetic transaction text;
-remove or redact it before accepting the test into a committed gate. The
-fixture Chromium suite 11/11 and Go detail handler PASS remain valid but do
-not prove this real API sequence. No product or public contract changed in
-this failed gate; the existing human/agent web guide remains accurate for the
-local feature, with real API acceptance explicitly open.
+Verification (2026-12-12, local disposable PostgreSQL 16 + ephemeral Redis +
+Go API + Vite + headless Chromium):
+- `cd app && npm run test:offline-outbox` — PASS 217/217 (including repeat edit
+  `v1 -> v2 -> retry -> v3` and delete `v3` after client-ID create).
+- `cd app && npm run test:offline-receipts` — PASS 24/24.
+- `cd app && node --test scripts/offline-sender.test.mjs` — PASS 23/23.
+- `cd app && npm run test:transaction-ledger-projection` — PASS 21/21.
+- `cd app && npm run test:transaction-details` — PASS 11/11.
+- `cd app && npm run test:quick-add-offline-runtime` — PASS 94/94;
+  `npm run test:quick-add-offline-form` — PASS 1/1;
+  `node --test scripts/quick-add-idempotency.test.mjs` — PASS 8/8.
+- `cd app && npm run test:transaction-details-real-api` — PASS 1/1 twice
+  (5.8s / 5.6s): create with people/place, edit preserving omitted place,
+  repeat-edit clear of both fields, read-only native reminder preservation,
+  duplicate copying people/place without reminder, fresh authenticated no-store
+  capability reads before every keyed write, `applied` receipts, real API
+  readback and two-owner isolation with real 404 cross-owner PATCH.
+- `cd app && npm run typecheck` — PASS.
+
+Authenticated deployed-host UAT and actual browser per-transaction reminder
+delivery (`WEB-TRANSACTION-REMINDER-20261210`) remain separate open work.

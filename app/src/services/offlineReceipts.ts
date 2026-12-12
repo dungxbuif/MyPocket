@@ -366,7 +366,7 @@ function validateUpdateData(
       return { ok: false, reason: "invalid_resource" };
     }
   }
-  return { ok: true, resourceIds: [intent.targetId] };
+  return { ok: true, resourceIds: [intent.targetId], resourceVersion: nextVersion };
 }
 
 function validateDeleteData(
