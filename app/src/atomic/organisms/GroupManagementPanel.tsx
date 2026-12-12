@@ -9,8 +9,10 @@ import { Heading } from "../atoms/Heading";
 import { SegmentedControl } from "../atoms/SegmentedControl";
 import { BaseSwitch } from "../atoms/BaseSwitch";
 import { BaseCategoryTree, type BaseCategoryTreeItem } from "../molecules/BaseCategoryTree";
+import { WalletScopeSelector } from "../molecules/WalletScopeSelector";
 import { categoryPresentationFor } from "../atoms/categoryPresentation";
 import { fetchCategories, type Category } from "../../services/categories";
+import { fetchWallets, type Wallet } from "../../services/wallets";
 
 const GROUP_TEXT = {
   title: "Quản lý nhóm",
@@ -37,29 +39,45 @@ type ScreenState = "loading" | "ready" | "error";
 
 export function GroupManagementPanel() {
   const [categories, setCategories] = useState<Category[]>([]);
+  const [wallets, setWallets] = useState<Wallet[]>([]);
+  const [walletScopeID, setWalletScopeID] = useState<string | null>(null);
   const [kind, setKind] = useState<CategoryKind>("expense");
   const [showInactive, setShowInactive] = useState(false);
   const [state, setState] = useState<ScreenState>("loading");
   const navigate = useNavigate();
-  const load = async () => { setState("loading"); try { setCategories(await fetchCategories()); setState("ready"); } catch { setState("error"); } };
+  const load = async () => {
+    setState("loading");
+    try {
+      const [nextCategories, nextWallets] = await Promise.all([
+        fetchCategories(),
+        fetchWallets().catch(() => [] as Wallet[]),
+      ]);
+      setCategories(nextCategories);
+      setWallets(nextWallets);
+      setState("ready");
+    } catch {
+      setState("error");
+    }
+  };
   useEffect(() => { void load(); }, []);
   const visibleCategories = useMemo(() => {
-    if (showInactive) return categories;
-    const visibleIDs = new Set(categories.filter(item => item.is_active !== false).map(item => item.id));
-    for (const item of categories) {
-      if (item.is_active !== false) {
-        let parentID = item.parent_id;
-        while (parentID) {
-          visibleIDs.add(parentID);
-          parentID = categories.find(candidate => candidate.id === parentID)?.parent_id ?? null;
-        }
+    const matchesWallet = (item: Category) =>
+      !walletScopeID || item.wallet_ids.length === 0 || item.wallet_ids.includes(walletScopeID);
+    const eligible = categories.filter((item) => matchesWallet(item) && (showInactive || item.is_active !== false));
+    const visibleIDs = new Set(eligible.map((item) => item.id));
+    for (const item of eligible) {
+      let parentID = item.parent_id;
+      while (parentID) {
+        visibleIDs.add(parentID);
+        parentID = categories.find((candidate) => candidate.id === parentID)?.parent_id ?? null;
       }
     }
-    return categories.filter(item => visibleIDs.has(item.id));
-  }, [categories, showInactive]);
+    return categories.filter((item) => visibleIDs.has(item.id));
+  }, [categories, showInactive, walletScopeID]);
   const roots = useMemo(() => visibleCategories.filter((item) => !item.parent_id && item.kind === kind).sort((left, right) => Number(visibleCategories.some((item) => item.parent_id === right.id)) - Number(visibleCategories.some((item) => item.parent_id === left.id))), [visibleCategories, kind]);
   return <section className="space-y-3">
     <PageBackHeader title={GROUP_TEXT.title} backTo="/account" backLabel={GROUP_TEXT.back} />
+    <WalletScopeSelector wallets={wallets} selectedID={walletScopeID} onSelect={setWalletScopeID} />
     <SegmentedControl value={kind} options={KIND_OPTIONS} onChange={setKind} />
     <SurfaceCard padding="md"><BaseSwitch label={GROUP_TEXT.showInactive} checked={showInactive} onChange={event => setShowInactive(event.target.checked)} /></SurfaceCard>
     <BaseButton variant="outline" className="w-full" onClick={() => void navigate({ to: "/account/groups/new", search: { kind } })}><PlusCircle size={20} />{GROUP_TEXT.add}</BaseButton>

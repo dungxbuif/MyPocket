@@ -1,5 +1,5 @@
 /* Primitive values from docs/design/atoms/base-cards and system/DESIGN. */
-@theme {
+@theme static {
   --font-sans: Manrope, system-ui, -apple-system, sans-serif;
   --color-brand: #4caf50;
   --color-brand-hover: #006e1c;
@@ -33,6 +33,18 @@
   --color-orange: #f97316;
   --color-orange-soft: #fff7ed;
   --color-orange-line: #ffedd5;
+  --color-chart-1: #006e1c;
+  --color-chart-2: #0d9488;
+  --color-chart-3: #d97706;
+  --color-chart-4: #ba1a1a;
+  --color-chart-5: #4f46e5;
+  --color-chart-6: #7c3aed;
+  --color-chart-7: #0284c7;
+  --color-chart-8: #e11d48;
+  --color-chart-grid: #e5e7eb;
+  --color-chart-axis: #6b7280;
+  --color-chart-tooltip-bg: #1b1c1c;
+  --color-chart-tooltip-ink: #ffffff;
   --radius-card: 12px;
   --radius-reference-card: 24px;
   --radius-badge: 16px;

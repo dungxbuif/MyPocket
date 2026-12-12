@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Tags } from "lucide-react";
 
 import { BaseButton } from "../atoms/BaseButton";
+import { AnimatedAmount } from "../atoms/AnimatedAmount";
 import { SectionTitle } from "../atoms/SectionTitle";
 import { StatusMessage } from "../atoms/StatusMessage";
 import { SurfaceCard } from "../atoms/SurfaceCard";
@@ -18,7 +19,6 @@ import { accountMonthKey, formatAccountDateTime } from "../../services/accountTi
 import { buildWeekReportTotals } from "../../services/weekReport";
 import { fetchMonthSummary, type MonthSummary } from "../../services/months";
 import { monthLabel } from "../../services/monthJarLogic";
-import { formatVND } from "../utils/format";
 import { fetchMoneyInsider, type InsiderSummary } from "../../services/insider";
 import { OverviewMoneyInsiderCard, OverviewReportCard } from "../molecules/OverviewReferenceCards";
 
@@ -78,6 +78,18 @@ export function OverviewPanel({ masked, refreshKey = 0 }: { masked: boolean; ref
     () => buildWeekReportTotals(transactions, timezone),
     [transactions, timezone],
   );
+  const recentExpenseSparkline = useMemo(() => {
+    const byDay = new Map<string, number>();
+    for (const tx of transactions) {
+      if (tx.type !== "expense" || tx.included_in_reports === false) continue;
+      const dayKey = tx.occurred_at.slice(0, 10);
+      byDay.set(dayKey, (byDay.get(dayKey) ?? 0) + tx.amount);
+    }
+    return [...byDay.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-10)
+      .map(([, total]) => total);
+  }, [transactions]);
 
   if (loading) return <StatusMessage>Đang tải tổng quan...</StatusMessage>;
   if (error) return <StatusMessage tone="danger">{error}</StatusMessage>;
@@ -101,7 +113,7 @@ export function OverviewPanel({ masked, refreshKey = 0 }: { masked: boolean; ref
       </SurfaceCard>
 
       {insider ? <OverviewMoneyInsiderCard value={insider} masked={masked} onOpen={() => void navigate({ to: "/reports" })} /> : null}
-      {!monthLoading && !monthError && monthSummary ? <OverviewReportCard summary={monthSummary} week={weekTotals} masked={masked} onOpen={() => void navigate({ to: "/reports" })} /> : null}
+      {!monthLoading && !monthError && monthSummary ? <OverviewReportCard summary={monthSummary} week={weekTotals} sparkline={recentExpenseSparkline} masked={masked} onOpen={() => void navigate({ to: "/reports" })} /> : null}
 
       <SurfaceCard radius="reference" padding="lg">
         <SectionTitle title="Giao dịch gần đây" action="Xem tất cả" onAction={() => void navigate({ to: "/transactions" })} />
@@ -116,5 +128,12 @@ export function OverviewPanel({ masked, refreshKey = 0 }: { masked: boolean; ref
 }
 
 function MonthMetric({ label, amount, masked }: { label: string; amount: number; masked: boolean }) {
-  return <div><Text size="xs" tone="secondary">{label}</Text><Text numeric weight="bold">{masked ? "••••••" : formatVND(amount)}</Text></div>;
+  return (
+    <div>
+      <Text size="xs" tone="secondary">{label}</Text>
+      <div className="mt-0.5">
+        <AnimatedAmount amount={amount} masked={masked} size="sm" weight="bold" tone="ink" />
+      </div>
+    </div>
+  );
 }

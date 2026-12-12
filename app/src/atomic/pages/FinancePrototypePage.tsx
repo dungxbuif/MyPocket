@@ -473,7 +473,7 @@ export function FinancePrototypePage() {
         onFeedbackSubmitted={() => setFeedbackRefresh(value => value + 1)}
         refreshKey={transactionRefresh}
         immersive={tab === "assistant"}
-        showHeader={tab !== "assistant" && location.pathname !== "/jars" && !location.pathname.startsWith("/months/") && !location.pathname.startsWith("/account/groups") && !location.pathname.startsWith("/account/wallets")}
+        showHeader={location.pathname === "/" || location.pathname === "/account"}
       >
         {tab === "assistant" ? null : <QuickAddQueueStatus snapshot={queueSnapshot} rows={ownerQueueRows} onRetry={() => { void queueLifecycleRef.current?.retryNow(); }} onReloadServer={() => { void navigate({ to: "/transactions" }); setTransactionRefresh(value => value + 1); }} onDiscard={rowId => { void discardTerminalMutation(rowId); }} onCancelUnsentCreate={rowId => { void cancelUnsentCreate(rowId); }} onQueueDeleteAfterCreate={rowId => { void queueDeleteAfterCreate(rowId); }} />}
         {location.pathname === "/" ? <OverviewPanel masked={masked} refreshKey={transactionRefresh} /> : null}
@@ -487,14 +487,42 @@ export function FinancePrototypePage() {
             <FinanceAssistantPanel ownerID={auth.user?.id ?? ""} masked={masked} handoff={assistantHandoff} />
           </>
         ) : null}
-        {tab === "reports" ? <ReportsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} masked={masked} requestedMonth={reportMonthFromSearch(location.searchStr)} onMonthChange={(month) => { void navigate({ to: "/reports", search: { month } }); }} /> : null}
-        {tab === "account" ? (location.pathname === "/account/budgets" ? <BudgetsPanel masked={masked} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value=>value+1)} /> : location.pathname === "/account/recurring" ? <RecurringPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/travel" ? <TravelModePanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} masked={masked} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/portfolio" ? <PortfolioPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/obligations" ? <ObligationsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/credit" ? <CreditLedgerPanel ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/notifications" ? <NotificationsPanel ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/bank-imports" ? <BankNotificationImportsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/api-keys" ? <ApiKeysPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/settings" ? <SettingsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/groups/new" || /\/account\/groups\/[^/]+\/edit$/.test(location.pathname) ? <GroupEditorPage /> : location.pathname.startsWith("/account/groups") ? <GroupManagementPanel /> : location.pathname === "/account/wallets" ? <WalletManagementPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh((value) => value + 1)} /> : walletDetailID ? <WalletDetailRoutePanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} walletId={walletDetailID} refreshKey={transactionRefresh} onBack={() => { void navigate({ to: "/account/wallets" }); }} onChanged={() => setTransactionRefresh((value) => value + 1)} onQueueChanged={() => { void queueLifecycleRef.current?.refresh(); }} /> : location.pathname.startsWith("/account/feedback") ? <FeedbackPanel refreshKey={feedbackRefresh} /> : <AccountPanel user={auth.user} onLogout={() => void handleLogout()} loggingOut={isLoggingOut} onTimezoneChange={user => setAuth(current => ({ ...current, user }))} />) : null}
+        {tab === "reports" ? (
+          <>
+            <PageBackHeader title="Báo cáo" backTo="/" backLabel="Về tổng quan" />
+            <ReportsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} masked={masked} requestedMonth={reportMonthFromSearch(location.searchStr)} onMonthChange={(month) => { void navigate({ to: "/reports", search: { month } }); }} />
+          </>
+        ) : null}
+        {tab === "account" ? (
+          <>
+            {accountSubrouteBackTitle(location.pathname) ? (
+              <PageBackHeader title={accountSubrouteBackTitle(location.pathname)!} backTo="/account" backLabel="Về tài khoản" />
+            ) : null}
+            {location.pathname === "/account/budgets" ? <BudgetsPanel masked={masked} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value=>value+1)} /> : location.pathname === "/account/recurring" ? <RecurringPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/travel" ? <TravelModePanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} masked={masked} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/portfolio" ? <PortfolioPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/obligations" ? <ObligationsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/credit" ? <CreditLedgerPanel ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh(value => value + 1)} /> : location.pathname === "/account/notifications" ? <NotificationsPanel ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/bank-imports" ? <BankNotificationImportsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/api-keys" ? <ApiKeysPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/settings" ? <SettingsPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} /> : location.pathname === "/account/groups/new" || /\/account\/groups\/[^/]+\/edit$/.test(location.pathname) ? <GroupEditorPage /> : location.pathname.startsWith("/account/groups") ? <GroupManagementPanel /> : location.pathname === "/account/wallets" ? <WalletManagementPanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} refreshKey={transactionRefresh} onChanged={() => setTransactionRefresh((value) => value + 1)} /> : walletDetailID ? <WalletDetailRoutePanel key={auth.user?.id ?? ""} ownerID={auth.user?.id ?? ""} walletId={walletDetailID} refreshKey={transactionRefresh} onBack={() => { void navigate({ to: "/account/wallets" }); }} onChanged={() => setTransactionRefresh((value) => value + 1)} onQueueChanged={() => { void queueLifecycleRef.current?.refresh(); }} /> : location.pathname.startsWith("/account/feedback") ? <FeedbackPanel refreshKey={feedbackRefresh} /> : <AccountPanel user={auth.user} onLogout={() => void handleLogout()} loggingOut={isLoggingOut} onTimezoneChange={user => setAuth(current => ({ ...current, user }))} />}
+          </>
+        ) : null}
       </MobileAppShell>
       {quickAddOpen ? <QuickAddSheet onClose={() => { setQuickAddOpen(false); void queueLifecycleRef.current?.refresh(); }} onQueueChanged={() => { void queueLifecycleRef.current?.refresh(); }} onAiEntry={() => { setQuickAddOpen(false); setAiEntryOpen(true); }} onSaved={() => { setTransactionRefresh((value) => value + 1); void queueLifecycleRef.current?.refresh(); }} /> : null}
       {aiEntryOpen ? <AiEntrySheet onClose={() => setAiEntryOpen(false)} onSaved={() => setTransactionRefresh(value => value + 1)} /> : null}
     </>
     </AccountTimezoneProvider>
   );
+}
+
+function accountSubrouteBackTitle(pathname: string): string | null {
+  switch (pathname) {
+    case "/account/budgets": return "Ngân sách";
+    case "/account/recurring": return "Giao dịch định kỳ";
+    case "/account/travel": return "Chế độ du lịch";
+    case "/account/portfolio": return "Tài sản tích lũy";
+    case "/account/obligations": return "Sổ nợ";
+    case "/account/credit": return "Sổ tín dụng";
+    case "/account/notifications": return "Thông báo";
+    case "/account/bank-imports": return "Thông báo ngân hàng";
+    case "/account/api-keys": return "API Keys";
+    case "/account/settings": return "Cài đặt";
+    default: return pathname.startsWith("/account/feedback") ? "Phản hồi" : null;
+  }
 }
 
 function tabFromPath(pathname: string): PrototypeTab {

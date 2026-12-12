@@ -99,11 +99,14 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
+    "@number-flow/react": "^0.6.2",
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/react-router": "^1.170.35",
     "@vitejs/plugin-react": "^5.0.0",
+    "echarts": "^6.1.0",
     "html2canvas": "^1.4.1",
     "lucide-react": "^0.468.0",
+    "motion": "^15.0.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "tailwindcss": "^4.3.3",

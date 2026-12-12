@@ -1,5 +1,6 @@
 import { apiRequest } from "./api";
 import { getStoredToken } from "./auth";
+import type { Transaction } from "./transactions";
 
 export type MonthlyReportTotals = {
   income: number;
@@ -47,9 +48,46 @@ export type MonthlyReportFilters = {
   granularity?: "day" | "week";
 };
 
+export type ReportTransactionPage = {
+  items: Transaction[];
+  total: number;
+  limit: number;
+  offset: number;
+  month: string;
+  timezone: string;
+  as_of: string;
+};
+
+export type MonthlyReportDrilldownFilters = {
+  month?: string;
+  walletID?: string;
+  categoryID?: string;
+  kind?: "all" | "income" | "expense";
+  snapshotID?: string;
+  targetID?: string;
+  limit?: number;
+  offset?: number;
+};
+
 export function fetchMonthlyReport(month: string, filters: MonthlyReportFilters = {}): Promise<MonthlyReport> {
   const query = new URLSearchParams({ month });
   if (filters.walletID) query.set("wallet_id", filters.walletID);
   if (filters.granularity) query.set("granularity", filters.granularity);
   return apiRequest<MonthlyReport>(`/api/v1/reports/monthly?${query.toString()}`, {}, getStoredToken());
+}
+
+export function fetchMonthlyReportTransactions(filters: MonthlyReportDrilldownFilters): Promise<ReportTransactionPage> {
+  const query = new URLSearchParams();
+  if (filters.snapshotID && filters.targetID) {
+    query.set("snapshot_id", filters.snapshotID);
+    query.set("target_id", filters.targetID);
+  } else {
+    if (filters.month) query.set("month", filters.month);
+    if (filters.walletID) query.set("wallet_id", filters.walletID);
+    if (filters.categoryID) query.set("category_id", filters.categoryID);
+    if (filters.kind) query.set("kind", filters.kind);
+  }
+  if (filters.limit != null) query.set("limit", String(filters.limit));
+  if (filters.offset != null) query.set("offset", String(filters.offset));
+  return apiRequest<ReportTransactionPage>(`/api/v1/reports/monthly/transactions?${query.toString()}`, {}, getStoredToken());
 }

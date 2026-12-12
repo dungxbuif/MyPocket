@@ -16,6 +16,20 @@ shared_fields:
 updated: 2026-12-12
 ---
 
+## Reports & Overview ECharts + Mobile Layout Parity — local, 2026-12-13
+
+Upgraded web chart primitives and report UX using tree-shaken lazy-loaded Apache ECharts (`echarts/core`), `@number-flow/react`, and `motion` (`motion/react`), plus aligned web shell headers, top `WalletScopeSelector` placement, and grouped Account menu sections with native mobile (`MonthlyReportsView.swift`, `MoreView.swift`, `SecondaryFeatureViews.swift`). See [design](tickets/WEB-REPORTS-ECHARTS-UI-20261213-DETAIL_DESIGN.md).
+
+| Gate | Result |
+| --- | --- |
+| `cd app && npm audit --audit-level=high` | PASS (0 vulnerabilities after adding `echarts`, `@number-flow/react`, `motion`). |
+| `cd app && npm run check:design && npm run test:design && npm run typecheck && npm run build` | PASS (0 literal colors outside `theme.css`, 347 valid links, `echartsClient` split into dedicated lazy chunk). |
+| `cd app && npm run test:reports-owner-switch` | PASS 15/15 (owner isolation, month nav, URL/Back, 375/1440 px layout). |
+| `cd app && npm run test:reports-real-api` | PASS 1/1 (real Go/PostgreSQL/Redis/Chromium, API/SQL parity, wallet scope, owner isolation). |
+| `cd app && npm run test:overview-shortcuts && npm run test:native-shell-navigation && npm run test:native-shell-navigation-ui` | PASS (3/3 + 3/3 + 3/3). |
+| `cd app && npm run test:pwa-offline-bootstrap && npm run test:release-gate` | PASS (coherent offline precache includes lazy ECharts chunk). |
+| Live interactive visual browser UAT (`http://127.0.0.1:4173`) | PASS — verified Overview gauge + sparkline, `/reports` `← Báo cáo` + top `WalletScopeSelector` + Thu/Chi bar + Waterfall + Area/Bar/Cumulative/Calendar Heatmap + Donut/Treemap + real `/reports/monthly/transactions` drill-down + Money Insider gauge/donut + `Tiết kiệm & Mục tiêu` tab + `/reports/savings/transactions` drill-down + grouped `/account` + `/account/portfolio` back header with zero console/network errors and zero overflow. |
+
 ## Live interactive local full-stack UAT — local, 2026-12-12
 
 Executed interactive end-to-end UAT in a real browser against a disposable

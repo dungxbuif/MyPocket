@@ -10,6 +10,24 @@ shared_fields: [status]
 
 # Changelog
 
+## Unreleased: Web Reports ECharts redesign & Mobile Layout Parity — 2026-12-13
+
+- **Reports & Overview Interactive Charts (`WEB-REPORTS-ECHARTS-UI-20261213`):**
+  Upgraded `BaseCharts.tsx`, `ReportsPanel.tsx`, `OverviewReferenceCards.tsx`, and
+  `OverviewPanel.tsx` with tree-shaken lazy-loaded Apache ECharts (`echarts/core`),
+  `@number-flow/react` animated VND metrics, and `motion` (`motion/react`)
+  transitions: `Thu / Chi` gradient bar chart, `Dòng tiền` Waterfall, `Vùng / Cột
+  / Tích lũy / Lịch nhiệt` Calendar Heatmap + `Theo ngày / Theo tuần` granularity,
+  `Vòng tròn` Donut & `Bản đồ khối` Treemap with real
+  `/api/v1/reports/monthly/transactions` drill-down, Money Insider `Chi/Thu`
+  gauge, Overview sparkline & gauge, and the `Tiết kiệm & Mục tiêu` tab backed by
+  `/api/v1/reports/savings` + `/api/v1/reports/savings/transactions`.
+- **Mobile Layout Alignment:** Anchored `WalletScopeSelector` consistently at the
+  top below the screen header on `/reports` and `/account/groups`, scoped
+  `AppHeader` (`Tổng số dư`) to `/` and `/account`, added unified `PageBackHeader`
+  across `/reports` and `/account/*` sub-routes, and grouped `AccountPanel` into
+  native mobile sections matching `MoreView.swift`.
+
 ## Unreleased: Web parity continuation (Travel real-API, repeat-edit 409 fix, Assistant omitted-fields, Reminder worker sender, PWA offline bootstrap) — 2026-12-12
 
 - **Offline repeat-edit version fix (`WEB-TRANSACTION-DETAILS-20261210`):**

@@ -18,6 +18,11 @@ shared_fields:
 updated: 2026-12-12
 ---
 
+## Web Reports ECharts & Mobile Layout Parity — 2026-12-13
+
+- **DONE (local, verified):** `WEB-REPORTS-ECHARTS-UI-20261213` — upgraded `/reports` and `/` (Overview) visualizations using tree-shaken lazy-loaded Apache ECharts (`echarts/core`), `@number-flow/react`, and `motion` (Bar, Cashflow Waterfall, Area/Bar/Cumulative/Calendar Heatmap, Donut/Treemap with real `/reports/monthly/transactions` drill-down, Money Insider Gauge, `Tiết kiệm & Mục tiêu` tab via `/reports/savings` + drill-down, Overview sparkline & gauge).
+- **DONE (local, verified):** Mobile layout alignment — `WalletScopeSelector` anchored at top of `/reports` and `/account/groups`, `AppHeader` restricted to `/` and `/account`, unified `PageBackHeader` on `/reports` and `/account/*` sub-routes, and `AccountPanel` grouped into native mobile sections.
+
 ## Web parity continuation resolved items — 2026-12-12
 
 - **DONE (local, verified):** `WEB-TRAVEL-VISIBLE-PARITY-20261210` real-API browser gate (`npm run test:travel-real-api` 1/1, `de148b7c`).

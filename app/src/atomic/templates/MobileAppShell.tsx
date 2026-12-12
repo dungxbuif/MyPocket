@@ -36,7 +36,7 @@ export function MobileAppShell({
     <main ref={captureRoot} className="mypocket-app-root min-h-screen bg-canvas text-ink">
       <div className={`mx-auto min-h-screen max-w-[430px] bg-canvas shadow-shell ${immersive ? "pb-0" : "pb-28"}`}>
         {showHeader && !immersive ? <AppHeader masked={masked} onToggleMask={onToggleMask} refreshKey={refreshKey} /> : null}
-        <section className="space-y-3 px-4">{children}</section>
+        <section className={`space-y-3 px-4 ${showHeader || immersive ? "" : "pt-3"}`}>{children}</section>
         {immersive ? null : <BottomNavigation tab={tab} onTabChange={onTabChange} onAdd={onAdd} onAiAdd={onAiAdd} />}
         {immersive ? null : <FeedbackFloatingBubble captureRoot={captureRoot} onSubmitted={onFeedbackSubmitted} />}
         {immersive ? null : <PwaInstallPrompt />}

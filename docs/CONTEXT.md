@@ -22,6 +22,15 @@ shared_fields:
 updated: 2026-12-12
 ---
 
+## Web Reports ECharts & Mobile Layout Parity — local, 2026-12-13
+
+Upgraded `/reports` and `/` (Overview) charts with tree-shaken lazy-loaded Apache ECharts (`echarts/core`), `@number-flow/react` animated VND readouts, and `motion` transitions, and aligned web shell/page layouts with native mobile (`MonthlyReportsView.swift`, `MoreView.swift`, `SecondaryFeatureViews.swift`):
+- `WalletScopeSelector` is now anchored at the top below the page header on `/reports` (shared across `Thu chi & Xu hướng` and `Tiết kiệm & Mục tiêu`), `/transactions`, and `/account/groups`.
+- `AppHeader` (`Tổng số dư`) renders only on `/` and `/account`; `/reports` and `/account/*` sub-routes use unified `PageBackHeader`.
+- `AccountPanel` menu rows are grouped into native sections (`Ví`, `Ghi giao dịch thông minh`, `Định kì & Tiện ích`, `Riêng của MyPocket`, `Hỗ trợ & Cài đặt`).
+- `/reports` adds `Thu / Chi` vs `Dòng tiền` Waterfall, `Vùng / Cột / Tích lũy / Lịch nhiệt` Calendar Heatmap + `Theo ngày / Theo tuần` granularity, `Vòng tròn / Bản đồ khối` Treemap with real `/api/v1/reports/monthly/transactions` drill-down, Money Insider `Chi/Thu` gauge, and the `Tiết kiệm & Mục tiêu` (`/api/v1/reports/savings`) tab with goal/surplus drill-down.
+- Verified with `npm audit --audit-level=high`, `check:design`, `test:design`, `typecheck`, `build`, `test:reports-owner-switch` (15/15), `test:reports-real-api` (1/1), `test:overview-shortcuts` (3/3), `test:native-shell-navigation` (3/3), `test:native-shell-navigation-ui` (3/3), `test:pwa-offline-bootstrap` (1/1), `test:release-gate`, and live visual browser UAT.
+
 ## Web parity continuation checkpoint — local, 2026-12-12
 
 All five local parity slices in `codex/mypocket-parity-continuation` are now

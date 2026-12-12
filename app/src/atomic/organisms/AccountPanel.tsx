@@ -57,42 +57,66 @@ export function AccountPanel({
   };
 
   return (
-    <>
+    <div className="space-y-4">
       <ProfileHeroCard user={user} />
-      <BaseButton variant="primary" size="md" type="button" onClick={onLogout} loading={loggingOut} loadingLabel="Đang đăng xuất…" className="w-full">Đăng xuất</BaseButton>
-      <SurfaceCard radius="md" className="overflow-hidden">
-        <AccountMenuRow to="/account/wallets" icon={Wallet} label="Ví của tôi" />
-        <Divider className="mx-4" />
-        <AccountMenuRow to="/account/groups" icon={Layers3} label="Nhóm" />
-        <Divider className="mx-4" />
-        <AccountMenuRow to="/account/budgets" icon={PieChart} label="Ngân sách" />
-        <Divider className="mx-4" />
-        <AccountMenuRow to="/account/recurring" icon={Repeat2} label="Giao dịch định kỳ" />
-        <Divider className="mx-4" />
-        <AccountMenuRow to="/account/obligations" icon={HandCoins} label="Sổ nợ" />
-        <Divider className="mx-4" />
-        <AccountMenuRow to="/account/travel" icon={Plane} label="Travel Mode" />
-        <Divider className="mx-4" />
-        <AccountMenuRow to="/account/portfolio" icon={ChartNoAxesCombined} label="Danh mục đầu tư" />
-        <Divider className="mx-4" />
-        <AccountMenuRow to="/account/credit" icon={CreditCard} label="Sổ tín dụng" />
-        <Divider className="mx-4" />
-        <AccountMenuRow to="/account/notifications" icon={Bell} label="Thông báo" />
-        <Divider className="mx-4" />
-        <AccountMenuRow to="/account/bank-imports" icon={Landmark} label="Nhập thông báo ngân hàng" />
-        <Divider className="mx-4" />
-        <AccountMenuRow to="/account/api-keys" icon={KeyRound} label="API Keys" />
-        <Divider className="mx-4" />
-        <AccountMenuRow to="/account/settings" icon={Settings} label="Cài đặt" />
-        <Divider className="mx-4" />
-        <AccountMenuRow onClick={() => void navigate({ to: "/months/$month", params: { month: accountMonthKey(new Date(), timezone) } })} icon={CalendarDays} label="Tháng" />
-        <Divider className="mx-4" />
-        <AccountMenuRow to="/reports" icon={BarChart3} label="Báo cáo" />
-        <Divider className="mx-4" />
-        <AccountMenuRow to="/assistant" icon={MessageCircle} label="Trợ lý tài chính" />
-        <Divider className="mx-4" />
-        <AccountMenuRow to="/account/feedback" icon={MessageSquareText} label="Phản hồi" />
-      </SurfaceCard>
+
+      <div className="space-y-1.5">
+        <Text size="xs" weight="bold" tone="secondary" className="px-1 uppercase tracking-wide">Ví</Text>
+        <SurfaceCard radius="md" className="overflow-hidden">
+          <AccountMenuRow to="/account/wallets" icon={Wallet} label="Ví của tôi" />
+          <Divider className="mx-4" />
+          <AccountMenuRow to="/account/groups" icon={Layers3} label="Nhóm" />
+          <Divider className="mx-4" />
+          <AccountMenuRow to="/account/budgets" icon={PieChart} label="Ngân sách" />
+        </SurfaceCard>
+      </div>
+
+      <div className="space-y-1.5">
+        <Text size="xs" weight="bold" tone="secondary" className="px-1 uppercase tracking-wide">Ghi giao dịch thông minh</Text>
+        <SurfaceCard radius="md" className="overflow-hidden">
+          <AccountMenuRow to="/account/bank-imports" icon={Landmark} label="Nhập thông báo ngân hàng" />
+          <Divider className="mx-4" />
+          <AccountMenuRow to="/account/notifications" icon={Bell} label="Thông báo" />
+        </SurfaceCard>
+      </div>
+
+      <div className="space-y-1.5">
+        <Text size="xs" weight="bold" tone="secondary" className="px-1 uppercase tracking-wide">Định kì & Tiện ích</Text>
+        <SurfaceCard radius="md" className="overflow-hidden">
+          <AccountMenuRow to="/account/recurring" icon={Repeat2} label="Giao dịch định kỳ" />
+          <Divider className="mx-4" />
+          <AccountMenuRow to="/account/obligations" icon={HandCoins} label="Sổ nợ" />
+          <Divider className="mx-4" />
+          <AccountMenuRow to="/account/travel" icon={Plane} label="Travel Mode" />
+        </SurfaceCard>
+      </div>
+
+      <div className="space-y-1.5">
+        <Text size="xs" weight="bold" tone="secondary" className="px-1 uppercase tracking-wide">Riêng của MyPocket</Text>
+        <SurfaceCard radius="md" className="overflow-hidden">
+          <AccountMenuRow to="/reports" icon={BarChart3} label="Báo cáo" />
+          <Divider className="mx-4" />
+          <AccountMenuRow onClick={() => void navigate({ to: "/months/$month", params: { month: accountMonthKey(new Date(), timezone) } })} icon={CalendarDays} label="Tháng" />
+          <Divider className="mx-4" />
+          <AccountMenuRow to="/account/portfolio" icon={ChartNoAxesCombined} label="Danh mục đầu tư" />
+          <Divider className="mx-4" />
+          <AccountMenuRow to="/account/credit" icon={CreditCard} label="Sổ tín dụng" />
+          <Divider className="mx-4" />
+          <AccountMenuRow to="/assistant" icon={MessageCircle} label="Trợ lý tài chính" />
+        </SurfaceCard>
+      </div>
+
+      <div className="space-y-1.5">
+        <Text size="xs" weight="bold" tone="secondary" className="px-1 uppercase tracking-wide">Hỗ trợ & Cài đặt</Text>
+        <SurfaceCard radius="md" className="overflow-hidden">
+          <AccountMenuRow to="/account/settings" icon={Settings} label="Cài đặt" />
+          <Divider className="mx-4" />
+          <AccountMenuRow to="/account/api-keys" icon={KeyRound} label="API Keys" />
+          <Divider className="mx-4" />
+          <AccountMenuRow to="/account/feedback" icon={MessageSquareText} label="Phản hồi" />
+        </SurfaceCard>
+      </div>
+
       <SurfaceCard padding="md" className="space-y-3">
         <Text weight="semibold">Múi giờ</Text>
         <Text size="sm" tone="secondary">Ngày và tháng trong báo cáo dùng múi giờ này. Đổi múi giờ không thay đổi thời điểm giao dịch đã lưu.</Text>
@@ -105,6 +129,8 @@ export function AccountPanel({
         {timezoneMessage ? <StatusMessage>{timezoneMessage}</StatusMessage> : null}
         <BaseButton className="w-full" disabled={savingTimezone || timezoneValue === user?.timezone} loading={savingTimezone} onClick={() => void saveTimezone()}>Lưu múi giờ</BaseButton>
       </SurfaceCard>
-    </>
+
+      <BaseButton variant="danger" size="md" type="button" onClick={onLogout} loading={loggingOut} loadingLabel="Đang đăng xuất…" className="w-full">Đăng xuất</BaseButton>
+    </div>
   );
 }

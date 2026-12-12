@@ -28,19 +28,21 @@ export function WalletScopeSelector({ wallets, selectedID, onSelect, onAdd, onEd
     onSelect(id);
   };
   return <>
-    <BaseButton
-      variant="chip"
-      size="sm"
-      className="mx-auto flex w-fit min-w-[12rem] justify-center gap-2"
-      aria-label="Chọn ví giao dịch"
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      onClick={() => setOpen(true)}
-    >
-      <IconBadge icon={walletIcon(selected)} size="sm" shape="circle" tone={selected?.type === "goal" ? "success" : selected?.type === "credit" ? "categoryTeal" : "categorySlate"} />
-      <Text as="span" size="sm" weight="semibold" className="max-w-[10rem] truncate">{selected?.name ?? "Tổng cộng"}</Text>
-      <ChevronDown size={17} aria-hidden="true" />
-    </BaseButton>
+    <div className="flex justify-center">
+      <BaseButton
+        variant="chip"
+        size="sm"
+        className="min-w-[12rem] justify-center gap-2"
+        aria-label="Chọn ví giao dịch"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+      >
+        <IconBadge icon={walletIcon(selected)} size="sm" shape="circle" tone={selected?.type === "goal" ? "success" : selected?.type === "credit" ? "categoryTeal" : "categorySlate"} />
+        <Text as="span" size="sm" weight="semibold" className="max-w-[10rem] truncate">{selected?.name ?? "Tổng cộng"}</Text>
+        <ChevronDown size={17} aria-hidden="true" />
+      </BaseButton>
+    </div>
     {open ? <BaseBottomSheet
       presentation="form"
       title="Chọn Ví"
