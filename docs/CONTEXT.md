@@ -68,9 +68,11 @@ implemented, verified and committed (not deployed to production):
    `cd backend && go vet ./... && go test -p 1 ./... -count=1` all PASS.
 
 Remaining open work before production release:
-- Per-transaction reminder client/SW/capability slice (`cmd/worker/main.go`
-  wiring + versioned `sw.js` push parser + capability API + QuickAdd reminder
-  control + real-device OS push test).
+- Real-device OS push delivery test once `WEB_PUSH_ENABLED=true` + VAPID secrets
+  are configured (the local client/SW parser, capability gate, QuickAdd reminder
+  control and `cmd/worker/main.go` wiring are now complete in `181267c6`, and
+  interactive local full-stack UAT across all 6 flows + SQL readback passed on
+  2026-12-12).
 - Configured live FPT provider run and authenticated deployed-host UAT after
   release deployment.
 

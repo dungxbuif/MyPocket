@@ -23,9 +23,10 @@ updated: 2026-12-12
 - **DONE (local, verified):** `WEB-TRAVEL-VISIBLE-PARITY-20261210` real-API browser gate (`npm run test:travel-real-api` 1/1, `de148b7c`).
 - **DONE (local, verified):** `WEB-TRANSACTION-DETAILS-20261210` repeat-edit 409 root cause fixed (`offlineOutbox.ts` version clamp + `offlineReceipts.ts`/`transactionLedgerProjection.ts` applied update `serverVersion`), `npm run test:transaction-details-real-api` PASS 1/1 twice (`30ed6755`).
 - **RESOLVED (local, verified):** `WEB-ASSISTANT-OMITTED-FIELDS-20261210` — omitted optional fields on `propose_update_transaction` and `propose_update_category` now preserve existing DB values; explicit clears (`note: ""`, `parent_id: ""`, `wallet_ids: []`) render clearly before confirm (`18e6e84e`).
-- **DONE (local, unwired):** `WEB-TRANSACTION-REMINDER-20261210` worker sender/transport slice with all five review send-gates verified RED→GREEN under `-race` on disposable PostgreSQL 16 schema 64 (`658087b1`). Next open slice: versioned SW push parser, capability API, web editor control, `cmd/worker/main.go` activation, and real-device OS delivery test.
+- **DONE (local, verified):** `WEB-TRANSACTION-REMINDER-20261210` complete local stack — backend persistence, worker repository, worker sender with all 5 review gates (`658087b1`), plus versioned SW push parser, `transaction_reminders_v1` capability gate, QuickAdd reminder control, and `cmd/worker/main.go` activation behind `WEB_PUSH_ENABLED` (`181267c6`).
 - **DONE (local, verified):** `WEB-PWA-FULL-OFFLINE-BOOTSTRAP-20261210` coherent `mypocket-web-v2` hashed-asset precache + deterministic Chromium full-offline reload gate (`npm run test:pwa-offline-bootstrap` PASS 1/1 twice, `27aa0744`).
-- **Remaining open before release:** Per-transaction reminder client/SW/capability slice, configured FPT provider test, and authenticated deployed-host UAT (deployment not run yet).
+- **DONE (local, verified):** Full interactive local UAT across all 6 flows (375 px & 1440 px) against real production `app/dist` + Go API + PostgreSQL 16 schema 64 + Redis, independently verified via read-only SQL (2026-12-12).
+- **Remaining open before release:** Real-device OS Web Push delivery test (requires prod/staging VAPID secrets), configured FPT provider test, and authenticated deployed-host UAT after merge/deploy.
 
 ## Offline transaction continuation — 2026-12-10
 

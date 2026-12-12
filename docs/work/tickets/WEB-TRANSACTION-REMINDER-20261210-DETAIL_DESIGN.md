@@ -400,3 +400,34 @@ Verification (2026-12-12, disposable PostgreSQL 16 migrated to schema 64):
 - `cd backend && go test -race ./internal/infrastructure/push/... ./cmd/worker/... -count=1` — PASS (including 15/15 `TestTransactionReminder*` unit + PostgreSQL integration tests).
 - `cd backend && TEST_DATABASE_URL=<disposable schema 64> go test -race ./internal/infrastructure/repository -run '^TestTransactionReminder' -count=1` — PASS.
 - `cd backend && go vet ./...` and `gofmt` — PASS.
+
+### Client, SW parser, capability gate and worker wiring — 2026-12-12
+
+Completed the remaining local reminder delivery slice (`181267c6`):
+- **Service Worker (`app/public/sw.js`):** Parses only versioned allowlisted
+  `{ version: 1, kind: "transaction_reminder", tag }` with opaque tag
+  validation; renders fixed native copy (`MyPocket` / `Bạn có một nhắc nhở giao dịch.`)
+  and opens allowlisted `/transactions` on click. Unknown versions, absent or
+  malicious payloads fail closed to the generic daily reminder; zero cache,
+  network or logging in push handlers (`daily-reminder-service-worker.test.mjs`
+  PASS 7/7).
+- **Capability & Worker Activation (`backend/internal/controller/http/sync_capabilities.go`,
+  `daily_reminder_handler.go`, `backend/cmd/worker/main.go`):** Advertises
+  `transaction_reminders_v1` alongside `transaction_details_v1`, sets
+  `Cache-Control: no-store` on `/api/v1/notifications/daily-reminder`, and
+  activates `runTransactionReminderPass` inside `cmd/worker/main.go` only when
+  `WEB_PUSH_ENABLED=true` and VAPID configuration validates.
+- **Web Editor & Outbox/Receipts/Projection (`QuickAddSheet.tsx`,
+  `TransactionFields.tsx`, `transactions.ts`, `offlineOutbox.ts`,
+  `offlineReceipts.ts`, `transactionLedgerProjection.ts`):** Unlocks editable
+  `Nhắc nhở giao dịch` (default 7 days at 08:00 account timezone, explicit clear
+  `remind_at: ""`, omitted on duplicate) only when fresh
+  `transaction_reminders_v1` + operational server push + supported browser Push
+  API + registered subscription are all proved; otherwise offers click-only
+  browser registration when operational or preserves read-only `Nhắc nhở:` by
+  omission.
+- **Gates:** `test:transaction-details` 11/11, `test:transaction-details-real-api`
+  1/1, `daily-reminder-service-worker.test.mjs` 7/7, `test:pwa-offline-bootstrap`
+  1/1, `check:design`, `test:design`, `typecheck`, `build`, `go test ./cmd/worker/... ./internal/controller/http/...`
+  all PASS. Real-device OS push delivery (with VAPID secrets configured) and
+  deployed-host UAT remain separate release gates.

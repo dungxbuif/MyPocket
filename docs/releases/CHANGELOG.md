@@ -29,15 +29,19 @@ shared_fields: [status]
   rendered clearly on the review card before confirm and keep `expected_version`
   CAS protection. Verified with Go RED→GREEN tests, Chromium 18/18, and
   real-API siblings acceptance 1/1.
-- **Per-transaction reminder worker sender & transport (`WEB-TRANSACTION-REMINDER-20261210`):**
-  Added additive `WebPushOptionsTransport.SendWithOptions` (1..900s TTL, opaque
-  Topic) and unwired worker sender (`backend/cmd/worker/transaction_reminder.go`)
-  with explicit `"version":1` payload, future `available_at` skip, post-DNS
-  final transaction/lease recheck immediately before send, half-open 15-minute
-  retry cutoff (`window_expired`), and lease-fenced result counters. Verified
-  under `go test -race` on disposable PostgreSQL 16 schema 64. Worker activation
-  in `cmd/worker/main.go` remains gated on the service-worker payload parser
-  and capability slice.
+- **Per-transaction reminder end-to-end local stack (`WEB-TRANSACTION-REMINDER-20261210`):**
+  Completed additive `WebPushOptionsTransport.SendWithOptions`, worker sender
+  with all five review send-gates (`658087b1`), versioned SW push parser
+  (`version: 1`, `kind: "transaction_reminder"`, fixed native copy, `/transactions`
+  click route), `transaction_reminders_v1` capability + `no-store` push status,
+  capability-gated QuickAdd reminder control (default 7 days at 08:00, explicit
+  clear `""`, omitted on duplicate, click-only browser registration), and
+  `cmd/worker/main.go` activation behind `WEB_PUSH_ENABLED` (`181267c6`).
+- **Live interactive local full-stack UAT (2026-12-12):**
+  Verified real login, Overview, Transactions repeat-edit clear (zero 409, v3 in
+  SQL), native reminder preservation, Travel Mode lifecycle, Assistant
+  omitted-field preservation & explicit-clear confirmation cards (SQL verified),
+  all secondary routes, and 375 px / 1440 px desktop layouts with zero errors.
 - **PWA full-offline bootstrap (`WEB-PWA-FULL-OFFLINE-BOOTSTRAP-20261210`):**
   Upgraded `app/public/sw.js` (`mypocket-web-v2`) to precache `/` + manifest +
   icon + all referenced `/assets/*` bundles coherently without caching `/api/`

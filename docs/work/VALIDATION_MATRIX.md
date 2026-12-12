@@ -16,6 +16,23 @@ shared_fields:
 updated: 2026-12-12
 ---
 
+## Live interactive local full-stack UAT — local, 2026-12-12
+
+Executed interactive end-to-end UAT in a real browser against a disposable
+production-built (`app/dist`) + Go API + PostgreSQL 16 (schema 64) + Redis +
+loopback AI advisor stack on `127.0.0.1:4173`, with every mutation independently
+verified in PostgreSQL:
+
+| Flow | Result |
+| --- | --- |
+| Flow 1: Real login form + Overview (`375x812`) | PASS — balance (`31.802.000 đ` → `31.750.000 đ`), wallets, bottom nav, zero overflow, zero 4xx/5xx. |
+| Flow 2: Transactions create, edit, repeat-edit clear & native reminder preservation | PASS — created `"UAT Cà phê chiều"` (v1), edited `Với` (v2), reloaded & cleared both `Với`/`Địa điểm` (v3 in SQL, zero HTTP 409); edited native-reminder row (`version=2`, `remind_at` `2026-12-20 01:00:00Z` preserved in SQL, no editable switch while push disabled). |
+| Flow 3: Travel Mode (`/account/travel`) | PASS — created wallet-scoped `"Đà Lạt UAT"`, activated, viewed ledger, completed and reopened (`active=f, completed_at=NULL` in SQL). |
+| Flow 4: Finance Assistant omitted-fields preservation & explicit clears (`/assistant`) | PASS — confirmed all 4 cards; SQL confirmed Card 1 preserved `occurred_at` (`2026-12-08 03:00:00Z`) & `note` (`Ghi chú gốc bảo toàn`), Card 2 showed `Xóa ghi chú` and cleared `note` to `NULL`, Card 3 preserved `parent_id`/`wallet_ids`/`icon_key`, Card 4 showed `Bỏ nhóm cha` + `Tất cả ví (bỏ giới hạn)` and cleared `parent_id`/`wallet_ids` while preserving `icon_key=coffee`. |
+| Flow 5: Secondary routes (`/budgets`, `/jars`, `/reports`, `/account`, `/account/wallets`, `/account/groups`, `/account/settings`) | PASS — all HTTP 200, real data rendered, `bodyWidth=375`, zero errors. |
+| Flow 6: Desktop viewport (`1440x900`) | PASS — `/`, `/transactions`, `/assistant`, `/account/travel` verified clean with `bodyWidth=1440`, zero errors. |
+| Reminder client/SW/capability/worker wiring (`181267c6`) | PASS — `daily-reminder-service-worker.test.mjs` 7/7, `test:transaction-details` 11/11, `test:transaction-details-real-api` 1/1, `test:pwa-offline-bootstrap` 1/1, `check:design`, `test:design`, `typecheck`, `build`, `go test ./cmd/worker/... ./internal/controller/http/...`. |
+
 ## PWA full-offline bootstrap — local, 2026-12-12
 
 Coherent production shell + hashed `/assets/*` precaching in `app/public/sw.js`
