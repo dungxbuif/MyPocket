@@ -533,6 +533,237 @@ func TestAdvisorConfirmTransactionUpdatePreservesExistingJar(t *testing.T) {
 	}
 }
 
+func TestAdvisorConfirmTransactionUpdatePreservesOmittedFieldsAndSupportsExplicitClear(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	transactionID := "11111111-1111-4111-8111-111111111111"
+	categoryID := "33333333-3333-4333-8333-333333333333"
+	jarID := "44444444-4444-4444-8444-444444444444"
+	existingNote := "Ghi chú ban đầu"
+	existingInstant := time.Date(2026, 9, 10, 10, 0, 0, 0, time.UTC)
+
+	t.Run("omitted optional fields preserve existing row values", func(t *testing.T) {
+		transactions, wallets, categories, users, jars := advisorJarLinkedTransactionDependencies(transactionID, categoryID, jarID)
+		transactions.existing.Note = &existingNote
+		transactions.existing.OccurredAt = existingInstant
+		transactions.existing.IncludedInReports = false
+		store := &advisorActionStore{messages: []entity.AdvisorMessage{{
+			ConversationID: "conversation-1", Generation: 4, Role: entity.AdvisorRoleAssistant,
+			Parts: []entity.AdvisorPart{{Type: "transaction_confirmation", Data: map[string]any{"view": map[string]any{
+				"action_id": "tx-omit-1", "action": "update_transaction", "conversation_id": "conversation-1", "generation": int64(4),
+				"transaction_id": transactionID, "wallet_id": "22222222-2222-4222-8222-222222222222", "category_id": categoryID,
+				"type": entity.TransactionTypeExpense, "amount": int64(250), "expected_version": int64(1),
+			}}}},
+		}}}
+		engine := gin.New()
+		engine.Use(func(c *gin.Context) { c.Set(contextUserIDKey, "owner-1"); c.Next() })
+		engine.POST("/actions/:action_id/confirm", (&AdvisorHandler{
+			Service: &usecase.AdvisorService{Store: store}, Transactions: transactions, Wallets: wallets,
+			Categories: categories, Users: users, Jars: jars,
+		}).ConfirmAction)
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/actions/tx-omit-1/confirm", strings.NewReader(`{"conversation_id":"conversation-1","generation":4}`))
+		request.Header.Set("Content-Type", "application/json")
+		engine.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+		}
+		if gotInstant, ok := transactions.updated["occurred_at"].(time.Time); !ok || !gotInstant.Equal(existingInstant) {
+			t.Fatalf("omitted occurred_at was not preserved: got=%v want=%v", transactions.updated["occurred_at"], existingInstant)
+		}
+		if gotNote, ok := transactions.updated["note"].(*string); !ok || gotNote == nil || *gotNote != existingNote {
+			t.Fatalf("omitted note was not preserved: got=%#v want=%q", transactions.updated["note"], existingNote)
+		}
+		if gotReport, ok := transactions.updated["included_in_reports"].(bool); !ok || gotReport {
+			t.Fatalf("omitted included_in_reports=false was overwritten: got=%#v", transactions.updated["included_in_reports"])
+		}
+	})
+
+	t.Run("explicit empty note clears note while preserving omitted occurred_at", func(t *testing.T) {
+		transactions, wallets, categories, users, jars := advisorJarLinkedTransactionDependencies(transactionID, categoryID, jarID)
+		transactions.existing.Note = &existingNote
+		transactions.existing.OccurredAt = existingInstant
+		store := &advisorActionStore{messages: []entity.AdvisorMessage{{
+			ConversationID: "conversation-1", Generation: 4, Role: entity.AdvisorRoleAssistant,
+			Parts: []entity.AdvisorPart{{Type: "transaction_confirmation", Data: map[string]any{"view": map[string]any{
+				"action_id": "tx-clear-1", "action": "update_transaction", "conversation_id": "conversation-1", "generation": int64(4),
+				"transaction_id": transactionID, "wallet_id": "22222222-2222-4222-8222-222222222222", "category_id": categoryID,
+				"type": entity.TransactionTypeExpense, "amount": int64(250), "note": "", "expected_version": int64(1),
+			}}}},
+		}}}
+		engine := gin.New()
+		engine.Use(func(c *gin.Context) { c.Set(contextUserIDKey, "owner-1"); c.Next() })
+		engine.POST("/actions/:action_id/confirm", (&AdvisorHandler{
+			Service: &usecase.AdvisorService{Store: store}, Transactions: transactions, Wallets: wallets,
+			Categories: categories, Users: users, Jars: jars,
+		}).ConfirmAction)
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/actions/tx-clear-1/confirm", strings.NewReader(`{"conversation_id":"conversation-1","generation":4}`))
+		request.Header.Set("Content-Type", "application/json")
+		engine.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+		}
+		if gotNote, ok := transactions.updated["note"].(*string); !ok || gotNote != nil {
+			t.Fatalf("explicit empty note must clear note to nil: got=%#v", transactions.updated["note"])
+		}
+		if gotInstant, ok := transactions.updated["occurred_at"].(time.Time); !ok || !gotInstant.Equal(existingInstant) {
+			t.Fatalf("omitted occurred_at was not preserved on note clear: got=%v want=%v", transactions.updated["occurred_at"], existingInstant)
+		}
+	})
+}
+
+type advisorCategoryVersionedStub struct {
+	categories      map[string]entity.Category
+	updated         *entity.Category
+	updatedWallets  []string
+	expectedVersion int64
+}
+
+func (s *advisorCategoryVersionedStub) EnsurePersonalDefaults(string) error { return nil }
+func (s *advisorCategoryVersionedStub) ListVisible(string) ([]entity.Category, error) {
+	items := make([]entity.Category, 0, len(s.categories))
+	for _, item := range s.categories {
+		items = append(items, item)
+	}
+	return items, nil
+}
+func (s *advisorCategoryVersionedStub) FindVisible(_, id string) (*entity.Category, error) {
+	item, ok := s.categories[id]
+	if !ok {
+		return nil, errors.New("not found")
+	}
+	copy := item
+	copy.WalletIDs = append([]string(nil), item.WalletIDs...)
+	return &copy, nil
+}
+func (s *advisorCategoryVersionedStub) FindPersonal(_, id string) (*entity.Category, error) {
+	return s.FindVisible("", id)
+}
+func (s *advisorCategoryVersionedStub) SetActive(string, string, bool) (*entity.Category, error) {
+	return nil, errors.New("unsupported")
+}
+func (s *advisorCategoryVersionedStub) Create(string, *entity.Category) error { return nil }
+func (s *advisorCategoryVersionedStub) Update(string, *entity.Category) error { return nil }
+func (s *advisorCategoryVersionedStub) Delete(string, string) error           { return nil }
+func (s *advisorCategoryVersionedStub) ReplaceWallets(string, *entity.Category, []string) error {
+	return nil
+}
+func (s *advisorCategoryVersionedStub) ValidateWallets(string, []string) error { return nil }
+func (s *advisorCategoryVersionedStub) UpdateWithVersion(_, id string, expectedVersion int64, category *entity.Category, walletIDs []string) error {
+	current, ok := s.categories[id]
+	if !ok {
+		return errors.New("not found")
+	}
+	if current.Version != expectedVersion {
+		return repository.ErrCategoryVersionConflict
+	}
+	s.expectedVersion = expectedVersion
+	copy := *category
+	copy.Version = current.Version + 1
+	copy.WalletIDs = append([]string(nil), walletIDs...)
+	s.updated = &copy
+	s.updatedWallets = append([]string(nil), walletIDs...)
+	category.Version = copy.Version
+	category.WalletIDs = append([]string(nil), walletIDs...)
+	return nil
+}
+
+func TestAdvisorConfirmCategoryUpdatePreservesOmittedFieldsAndSupportsExplicitClear(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ownerID := "owner-1"
+	parentID := "44444444-4444-4444-8444-444444444444"
+	categoryID := "33333333-3333-4333-8333-333333333333"
+	walletID := "22222222-2222-4222-8222-222222222222"
+
+	newCategories := func() *advisorCategoryVersionedStub {
+		return &advisorCategoryVersionedStub{categories: map[string]entity.Category{
+			parentID:   {ID: parentID, OwnerID: &ownerID, Kind: "expense", Name: "Cha", IconKey: "folder", IsActive: true, Version: 1},
+			categoryID: {ID: categoryID, OwnerID: &ownerID, ParentID: &parentID, Kind: "expense", Name: "Cũ", IconKey: "coffee", WalletIDs: []string{walletID}, IsActive: true, Version: 2},
+		}}
+	}
+
+	t.Run("omitted optional fields preserve parent, wallets and icon", func(t *testing.T) {
+		cats := newCategories()
+		store := &advisorActionStore{messages: []entity.AdvisorMessage{{
+			ConversationID: "conversation-1", Generation: 4, Role: entity.AdvisorRoleAssistant,
+			Parts: []entity.AdvisorPart{{Type: "category_confirmation", Data: map[string]any{"view": map[string]any{
+				"action_id": "cat-omit-1", "action": "update_category", "conversation_id": "conversation-1", "generation": int64(4),
+				"category_id": categoryID, "name": "Mới", "kind": "expense", "expected_version": int64(2),
+			}}}},
+		}}}
+		engine := gin.New()
+		engine.Use(func(c *gin.Context) { c.Set(contextUserIDKey, ownerID); c.Next() })
+		engine.POST("/actions/:action_id/confirm", (&AdvisorHandler{Service: &usecase.AdvisorService{Store: store}, Categories: cats}).ConfirmAction)
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/actions/cat-omit-1/confirm", strings.NewReader(`{"conversation_id":"conversation-1","generation":4}`))
+		request.Header.Set("Content-Type", "application/json")
+		engine.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+		}
+		if cats.updated == nil || cats.updated.ParentID == nil || *cats.updated.ParentID != parentID {
+			t.Fatalf("omitted parent_id was cleared: %+v", cats.updated)
+		}
+		if cats.updated.IconKey != "coffee" {
+			t.Fatalf("omitted icon_key was reset: got=%q want=coffee", cats.updated.IconKey)
+		}
+		if len(cats.updatedWallets) != 1 || cats.updatedWallets[0] != walletID {
+			t.Fatalf("omitted wallet_ids were cleared: %#v", cats.updatedWallets)
+		}
+	})
+
+	t.Run("explicit empty parent_id and wallet_ids clear them while preserving version check", func(t *testing.T) {
+		cats := newCategories()
+		store := &advisorActionStore{messages: []entity.AdvisorMessage{{
+			ConversationID: "conversation-1", Generation: 4, Role: entity.AdvisorRoleAssistant,
+			Parts: []entity.AdvisorPart{{Type: "category_confirmation", Data: map[string]any{"view": map[string]any{
+				"action_id": "cat-clear-1", "action": "update_category", "conversation_id": "conversation-1", "generation": int64(4),
+				"category_id": categoryID, "name": "Mới", "kind": "expense", "parent_id": "", "wallet_ids": []any{}, "expected_version": int64(2),
+			}}}},
+		}}}
+		engine := gin.New()
+		engine.Use(func(c *gin.Context) { c.Set(contextUserIDKey, ownerID); c.Next() })
+		engine.POST("/actions/:action_id/confirm", (&AdvisorHandler{Service: &usecase.AdvisorService{Store: store}, Categories: cats}).ConfirmAction)
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/actions/cat-clear-1/confirm", strings.NewReader(`{"conversation_id":"conversation-1","generation":4}`))
+		request.Header.Set("Content-Type", "application/json")
+		engine.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+		}
+		if cats.updated == nil || cats.updated.ParentID != nil {
+			t.Fatalf("explicit clear parent_id did not clear parent: %+v", cats.updated)
+		}
+		if len(cats.updatedWallets) != 0 {
+			t.Fatalf("explicit clear wallet_ids did not clear wallets: %#v", cats.updatedWallets)
+		}
+		if cats.updated.IconKey != "coffee" {
+			t.Fatalf("omitted icon_key should stay coffee when clearing parent/wallets: got=%q", cats.updated.IconKey)
+		}
+	})
+
+	t.Run("stale expected_version still returns 409 conflict", func(t *testing.T) {
+		cats := newCategories()
+		store := &advisorActionStore{messages: []entity.AdvisorMessage{{
+			ConversationID: "conversation-1", Generation: 4, Role: entity.AdvisorRoleAssistant,
+			Parts: []entity.AdvisorPart{{Type: "category_confirmation", Data: map[string]any{"view": map[string]any{
+				"action_id": "cat-stale-1", "action": "update_category", "conversation_id": "conversation-1", "generation": int64(4),
+				"category_id": categoryID, "name": "Mới", "kind": "expense", "expected_version": int64(1),
+			}}}},
+		}}}
+		engine := gin.New()
+		engine.Use(func(c *gin.Context) { c.Set(contextUserIDKey, ownerID); c.Next() })
+		engine.POST("/actions/:action_id/confirm", (&AdvisorHandler{Service: &usecase.AdvisorService{Store: store}, Categories: cats}).ConfirmAction)
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/actions/cat-stale-1/confirm", strings.NewReader(`{"conversation_id":"conversation-1","generation":4}`))
+		request.Header.Set("Content-Type", "application/json")
+		engine.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusConflict {
+			t.Fatalf("stale expected_version must conflict: status=%d body=%s", recorder.Code, recorder.Body.String())
+		}
+	})
+}
+
 func TestAdvisorConfirmRecategorizeJarLinkedTransactionUsesJarValidationDependencies(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	transactionID := "11111111-1111-4111-8111-111111111111"

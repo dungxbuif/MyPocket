@@ -1,9 +1,9 @@
 ---
 artifact_type: bug
 id: WEB-ASSISTANT-OMITTED-FIELDS-20261210
-status: blocked
+status: resolved
 owner: shared
-updated: 2026-12-10
+updated: 2026-12-12
 source: WEB-ASSISTANT-GENERIC-CONFIRMATION-20261210
 ---
 
@@ -42,16 +42,40 @@ Hypothesis: model argument omission becomes an unreviewed data mutation
 because proposal validation and the confirm dispatcher do not distinguish
 "unchanged" from "clear" for these update actions.
 
-## Decision required before fix
+## Resolution and verification (2026-12-12)
 
-Choose the update contract for omitted fields. Recommended: an omitted field
-means **preserve the current value**, while an explicit clear uses a distinct,
-validated representation and is shown on the review card. Keep the persisted
-row version/snapshot check so a stale card cannot apply. A full replacement
-contract is possible only if the tool requires all affected fields and the
-card shows them before confirm. This is an API/proposal semantics decision;
-`AGENTS.md` Rule 10 and the debugging standard require design review before
-changing it. No product fix has been made in this work item.
+Approved contract implemented end to end:
+
+1. **Proposal tools (`backend/internal/usecase/ai_advisor_tools.go`):**
+   - `propose_update_transaction` persists only explicitly supplied optional
+     fields (`occurred_at`, `note`, `included_in_reports`). Passing `"note": ""`
+     persists an explicit clear (`""`), while omitting `note`, `occurred_at`, or
+     `included_in_reports` omits the key from the persisted view.
+   - `propose_update_category` persists only explicitly supplied optional fields
+     (`parent_id`, `wallet_ids`, `icon_key`). Passing `"parent_id": ""` or
+     `"wallet_ids": []` persists an explicit clear, while omitting them omits
+     the keys from the persisted view.
+2. **Confirmation dispatch (`backend/internal/controller/http/ai_advisor_handler.go`,
+   `backend/internal/infrastructure/repository/category_postgres.go`):**
+   - `CategoryPostgresRepository.FindPersonal` now loads `WalletIDs` so update
+     dispatch sees the complete current category row.
+   - `ConfirmAction` for `update_transaction` and `update_category` rebuilds the
+     canonical payload from the existing persisted row, preserves omitted
+     optional fields (and server-owned `jar_id`), applies explicit clears only
+     when present in the persisted proposal view, and preserves atomic
+     `expected_version` conflict checks.
+3. **Web review card (`app/src/atomic/molecules/FinanceAssistantPart.tsx`):**
+   - Explicit clears (`Ghi chú: Xóa ghi chú`, `Nhóm cha: Bỏ nhóm cha`,
+     `Ví áp dụng: Tất cả ví (bỏ giới hạn)`) and explicit optional values
+     (`Tính vào báo cáo`, `Nhóm cha`, `Ví áp dụng`, `Biểu tượng`) are rendered
+     before confirm and checked in first-dispatch proof.
+
+Verification (2026-12-12):
+- RED → GREEN backend tests: `go test ./internal/usecase/... ./internal/controller/http/... -count=1` PASS (new `TestAdvisorUpdateProposalsDistinguishOmissionFromExplicitClear`, `TestAdvisorConfirmTransactionUpdatePreservesOmittedFieldsAndSupportsExplicitClear`, `TestAdvisorConfirmCategoryUpdatePreservesOmittedFieldsAndSupportsExplicitClear`).
+- `cd app && node --test scripts/ai-advisor-generic-confirmation-ui.test.mjs` — PASS 18/18 (including explicit-clear card display and proof at 375 px).
+- `cd app && node --test scripts/assistant-generic-siblings-real-api.test.mjs` — PASS 1/1 (SQL + API verify preserved `occurred_at`/`note` on `update_transaction` and preserved `parent_id`/`wallet_ids`/`icon_key` on `update_category`).
+- `cd app && node --test scripts/assistant-generic-real-api.test.mjs` — PASS 1/1.
+- `cd app && npm run check:design && npm run typecheck` — PASS.
 
 ## Scope and trace
 

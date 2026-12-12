@@ -30,13 +30,12 @@
 //    API and read-only SQL state, replay with no second write, applied
 //    reload, 375/1440 layout, and fresh owner-B document isolation with real
 //    cross-owner 404s.
-// 7. Explicitly reproduces the omitted-field effects the independent design
-//    review flagged as possibly destructive:
+// 7. Verifies the omitted-field preservation contract
+//    (WEB-ASSISTANT-OMITTED-FIELDS-20261210):
 //      * update_transaction with omitted occurred_at/note (card shows neither)
-//        — actual persisted result is recorded, not silently accepted;
-//      * update_category with omitted wallet_ids/parent_id/icon_key.
-//    Those are API/proposal semantics decisions; this test documents the real
-//    behavior with loud diagnostics so a human can resolve the semantics.
+//        preserves the existing transaction instant, note and report flag;
+//      * update_category with omitted wallet_ids/parent_id/icon_key preserves
+//        the existing wallet links, parent category and icon.
 //
 // Run from the app directory:
 //   node --test scripts/assistant-generic-siblings-real-api.test.mjs
@@ -980,13 +979,12 @@ test("real-API assistant siblings acceptance: update/delete/recategorize transac
     );
     assert.equal((await txRowsAll(ownerA.id)).length, preUpdate.length, "SQL confirms the update created no extra row");
     assert.equal(updateRowSQL[8], "true", "SQL confirms the omitted included_in_reports kept the row reportable");
-    // OMITTED-FIELD EFFECT — recorded honestly, not accepted as parity. The
-    // canonical replacement handler defaulted the omitted instant to now and
-    // wrote the omitted note as null; the card showed neither change.
-    assert.notEqual(updateRowSQL[7], SEED_INSTANT_SQL, "the omitted occurred_at did not keep the seeded instant");
-    assert.equal((await txExistsAtOrAfter(seed.tUpdate.id, updateEvidence.clickStartedAtISO))[0][0], "1", "the omitted occurred_at reset the row instant to the server's now (destructive omission effect)");
-    assert.equal(updateRowSQL[6], "", "SQL confirms the omitted note was cleared by the complete-replacement update (destructive omission effect)");
-    t.diagnostic(`OMITTED-FIELD EFFECT (reported, not accepted as parity): update_transaction proposal omitted occurred_at and note; after confirm the row instant was reset to server now (was ${SEED_INSTANT_SQL}) and the note was cleared (was ${JSON.stringify(UPDATE_NOTE)}), while included_in_reports stayed true. The persisted card displayed neither change before the click.`);
+    // WEB-ASSISTANT-OMITTED-FIELDS-20261210: omitted optional fields on
+    // update_transaction must preserve the existing row values instead of
+    // resetting occurred_at to now or clearing note.
+    assert.equal(updateRowSQL[7], SEED_INSTANT_SQL, "SQL confirms the omitted occurred_at preserved the seeded instant");
+    assert.equal(updateRowSQL[6], UPDATE_NOTE, "SQL confirms the omitted note preserved the seeded note");
+    assert.equal(updateRowAPI.note, UPDATE_NOTE, "API readback confirms the omitted note was preserved");
 
     // ------------------------------------------------------------------
     // Scenario 2 — delete_transaction.
@@ -1036,7 +1034,6 @@ test("real-API assistant siblings acceptance: update/delete/recategorize transac
     assert.equal(recatRowSQL[7], SEED_INSTANT_SQL, "the recategorize dispatch preserved the row instant (rebuilt from the row)");
     assert.equal(recatRowSQL[8], "true", "the recategorize dispatch preserved the report flag");
     assert.equal((await txRowsAll(ownerA.id)).length, afterDelete.length, "the recategorize added no row");
-    t.diagnostic("OMITTED-FIELD CONTRAST: recategorize_transaction omits nothing destructive — its confirm payload is rebuilt from the current row, so note/instant/report flag were preserved while update_transaction's complete replacement cleared them.");
 
     // ------------------------------------------------------------------
     // Scenario 4 — transfer_wallet.
@@ -1065,7 +1062,7 @@ test("real-API assistant siblings acceptance: update/delete/recategorize transac
 
     const afterTransfer = await txRowsAll(ownerA.id);
     assert.equal(afterTransfer.length, rowsBeforeTransfer.length + 2, "exactly two transfer leg rows were created");
-    const transferLegs = await sqlRows(`SELECT id, wallet_id, type, amount::text, transfer_id, included_in_reports::text FROM transactions WHERE owner_id = ${sqlLiteral(ownerA.id)} AND transfer_id IS NOT NULL ORDER BY wallet_id`);
+    const transferLegs = await sqlRows(`SELECT id, wallet_id, type, amount::text, transfer_id, included_in_reports::text FROM transactions WHERE owner_id = ${sqlLiteral(ownerA.id)} AND transfer_id IS NOT NULL ORDER BY type`);
     assert.equal(transferLegs.length, 2, "SQL sees exactly the two opposite rows sharing the transfer identity");
     const [legOut, legIn] = transferLegs;
     assert.equal(legOut[1], seed.w1.id, "the expense leg leaves the source wallet");
@@ -1130,11 +1127,10 @@ test("real-API assistant siblings acceptance: update/delete/recategorize transac
     assert.equal(updateCategoryEvidence.observedStatus, 200, "the update_category first dispatch returned the updated category");
 
     const updatedCategoryRow = (await categoryRow(seed.cu.id))[0];
-    assert.deepEqual(updatedCategoryRow, ["2", "tag", "", categoryNameTargetUpdated, "expense"], "SQL confirms the proposed name/kind at version 2");
-    assert.ok(updatedCategoryRow[2] !== seed.cp.id, "the omitted parent_id cleared the parent link (destructive omission effect)");
-    assert.equal(updatedCategoryRow[1], "tag", "the omitted icon_key reset the icon to the default (destructive omission effect)");
-    assert.deepEqual(await categoryLinks(seed.cu.id), [], "SQL confirms the omitted wallet_ids cleared the wallet scope (destructive omission effect)");
-    t.diagnostic(`OMITTED-FIELD EFFECT (reported, not accepted as parity): update_category proposal omitted wallet_ids/parent_id/icon_key; after confirm SQL wallet links=0 (was 1), parent_id='' (was ${seed.cp.id}), icon_key='tag' (was 'coffee'), while the proposed name/kind change applied at version 2. The persisted card displayed none of those side effects before the click.`);
+    // WEB-ASSISTANT-OMITTED-FIELDS-20261210: omitted optional fields on
+    // update_category must preserve the existing parent, icon and wallet links.
+    assert.deepEqual(updatedCategoryRow, ["2", "coffee", seed.cp.id, categoryNameTargetUpdated, "expense"], "SQL confirms the proposed name/kind at version 2 while preserving icon_key and parent_id");
+    assert.deepEqual(await categoryLinks(seed.cu.id), [[seed.w1.id]], "SQL confirms the omitted wallet_ids preserved the existing wallet scope");
 
     // ------------------------------------------------------------------
     // Replay every action through the API: no second write anywhere.
@@ -1143,7 +1139,7 @@ test("real-API assistant siblings acceptance: update/delete/recategorize transac
       transactions: await txRowsAll(ownerA.id),
       updatedRow: await txRow(seed.tUpdate.id),
       recatRow: await txRow(seed.tRecat.id),
-      tranferLegs: await sqlRows(`SELECT id, wallet_id, type, amount::text, transfer_id, included_in_reports::text FROM transactions WHERE owner_id = ${sqlLiteral(ownerA.id)} AND transfer_id IS NOT NULL ORDER BY wallet_id`),
+      tranferLegs: await sqlRows(`SELECT id, wallet_id, type, amount::text, transfer_id, included_in_reports::text FROM transactions WHERE owner_id = ${sqlLiteral(ownerA.id)} AND transfer_id IS NOT NULL ORDER BY type`),
       updatedCategory: await categoryRow(seed.cu.id),
       createdCategory: await categoryRow(sCreateCategory.resourceID),
       createdCategoryLinks: await categoryLinks(sCreateCategory.resourceID),
@@ -1156,7 +1152,7 @@ test("real-API assistant siblings acceptance: update/delete/recategorize transac
     assert.deepEqual(await txRow(seed.tUpdate.id), snapshotBeforeReplay.updatedRow, "the updated transaction is unchanged after all replays");
     assert.deepEqual(await txRow(seed.tRecat.id), snapshotBeforeReplay.recatRow, "the recategorized transaction is unchanged after all replays");
     assert.deepEqual(
-      await sqlRows(`SELECT id, wallet_id, type, amount::text, transfer_id, included_in_reports::text FROM transactions WHERE owner_id = ${sqlLiteral(ownerA.id)} AND transfer_id IS NOT NULL ORDER BY wallet_id`),
+      await sqlRows(`SELECT id, wallet_id, type, amount::text, transfer_id, included_in_reports::text FROM transactions WHERE owner_id = ${sqlLiteral(ownerA.id)} AND transfer_id IS NOT NULL ORDER BY type`),
       snapshotBeforeReplay.tranferLegs,
       "the transfer pair is unchanged after all replays",
     );
@@ -1241,7 +1237,7 @@ test("real-API assistant siblings acceptance: update/delete/recategorize transac
       assert.equal(bConfirmA.status, 404, `owner B receives a real owner-scoped 404 for the cross-owner confirm of A's ${scenario.action}`);
     }
     assert.deepEqual(await txRowsAll(ownerA.id), snapshotBeforeReplay.transactions, "SQL confirms owner B's rejected confirms changed no owner-A transaction");
-    assert.deepEqual((await categoryRow(seed.cu.id))[0], ["2", "tag", "", categoryNameTargetUpdated, "expense"], "owner A's updated category is untouched after owner B's attempts");
+    assert.deepEqual((await categoryRow(seed.cu.id))[0], ["2", "coffee", seed.cp.id, categoryNameTargetUpdated, "expense"], "owner A's updated category is untouched after owner B's attempts");
     assert.deepEqual((await categoryRow(sCreateCategory.resourceID))[0], ["1", "tag", "", categoryNameCreated, "expense"], "owner A's created category is untouched after owner B's attempts");
     assert.equal(await conversationCount(ownerB.id), 0, "owner B gained no advisor conversation");
     assert.equal((await sqlRows(`SELECT count(*) FROM transactions WHERE owner_id = ${sqlLiteral(ownerB.id)}`))[0][0], "0", "owner B has no transaction row");
@@ -1309,7 +1305,7 @@ test("real-API assistant siblings acceptance: update/delete/recategorize transac
       && (pathnameOf(request.url).startsWith("/api/v1/transactions") || pathnameOf(request.url).startsWith("/api/v1/categories")));
     assert.deepEqual(allFinancialWrites, [], "the browser issued no direct transaction or category write; only the confirm endpoint mutated finance");
 
-    console.log("PASS: real-API assistant siblings acceptance — the real Go advisor loop drove twenty scripted loopback OpenAI-compatible turns (fresh get_transaction/get_category/get_wallet_balances reads, including the update run's wallet and category snapshot reads, then propose_update_transaction, propose_delete_transaction, propose_recategorize_transaction, propose_transfer_wallet, propose_create_category, propose_update_category, then final text), each synchronous message persisted one pending confirmation card bound to owner A's conversation, and at 375 px each card painted its proposal with no auto-write and sent exactly one real confirm under owner A's Bearer with the observed first dispatch matching the contract (update 200 on a versioned row, delete 204 removing only that row, recategorize 200 changing only the category while preserving note/instant, transfer 201 creating two opposite excluded-from-report legs that moved the balances, create_category 201 for one version-1 owner category with no financial row, update_category 200 at version 2). API and read-only SQL agreed on every persisted effect, replays returned applied with no second write, reloads painted all six applied read-only cards at 375 px and 1440 px without overflow, and a fresh owner-B document painted no A data and received real 404s for A's conversation and cross-owner confirms. The review-flagged omitted-field effects were reproduced and recorded, NOT accepted as parity: an update_transaction proposal without occurred_at/note reset the row instant to server now and cleared the note, and an update_category proposal without wallet_ids/parent_id/icon_key cleared the wallet scope and parent and reset the icon to the default.");
+    console.log("PASS: real-API assistant siblings acceptance — the real Go advisor loop drove twenty scripted loopback OpenAI-compatible turns (fresh get_transaction/get_category/get_wallet_balances reads, including the update run's wallet and category snapshot reads, then propose_update_transaction, propose_delete_transaction, propose_recategorize_transaction, propose_transfer_wallet, propose_create_category, propose_update_category, then final text), each synchronous message persisted one pending confirmation card bound to owner A's conversation, and at 375 px each card painted its proposal with no auto-write and sent exactly one real confirm under owner A's Bearer with the observed first dispatch matching the contract (update 200 on a versioned row preserving omitted occurred_at/note/included_in_reports, delete 204 removing only that row, recategorize 200 changing only the category while preserving note/instant, transfer 201 creating two opposite excluded-from-report legs that moved the balances, create_category 201 for one version-1 owner category with no financial row, update_category 200 at version 2 preserving omitted parent_id/wallet_ids/icon_key). API and read-only SQL agreed on every persisted effect, replays returned applied with no second write, reloads painted all six applied read-only cards at 375 px and 1440 px without overflow, and a fresh owner-B document painted no A data and received real 404s for A's conversation and cross-owner confirms.");
   } finally {
     try { socket?.close(); } catch { /* ignore */ }
     try { chrome?.kill("SIGKILL"); } catch { /* ignore */ }

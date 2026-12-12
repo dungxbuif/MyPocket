@@ -310,11 +310,42 @@ func (h *AdvisorHandler) ConfirmAction(c *gin.Context) {
 			Fail(c, http.StatusNotFound, Problem{Code: problemCodeTransactionNotFound, Title: problemTitleNotFound, Detail: transactionNotFoundMessage})
 			return
 		}
-		// The current AI update proposal edits ordinary transaction fields only.
-		// Preserve the server-owned jar assignment instead of letting the complete
-		// replacement payload's omitted jar_id clear it accidentally.
-		view["jar_id"] = existing.JarID
-		payload, marshalErr := json.Marshal(view)
+		// Rebuild the replacement payload from the current row so omitted
+		// optional fields (occurred_at, note, included_in_reports) and
+		// server-owned fields (jar_id) are preserved. Only an explicit
+		// empty string "" on note clears the stored note. The persisted
+		// expected_version still guards against stale cards.
+		occurredAt := existing.OccurredAt.UTC().Format(time.RFC3339)
+		if proposedInstant := strings.TrimSpace(stringValue(view["occurred_at"])); proposedInstant != "" {
+			occurredAt = proposedInstant
+		}
+		var note any = existing.Note
+		if rawNote, hasNote := view["note"]; hasNote && rawNote != nil {
+			if text, ok := rawNote.(string); ok {
+				if strings.TrimSpace(text) == "" {
+					note = nil
+				} else {
+					note = text
+				}
+			}
+		}
+		includedInReports := existing.IncludedInReports
+		if rawReport, hasReport := view["included_in_reports"]; hasReport {
+			if flag, ok := rawReport.(bool); ok {
+				includedInReports = flag
+			}
+		}
+		payload, marshalErr := json.Marshal(map[string]any{
+			"wallet_id":           stringValue(view["wallet_id"]),
+			"category_id":         stringValue(view["category_id"]),
+			"jar_id":              existing.JarID,
+			"type":                stringValue(view["type"]),
+			"amount":              numberValue(view["amount"]),
+			"occurred_at":         occurredAt,
+			"note":                note,
+			"included_in_reports": includedInReports,
+			"expected_version":    numberValue(view["expected_version"]),
+		})
 		if marshalErr != nil {
 			advisorFailure(c, marshalErr)
 			return
@@ -350,7 +381,63 @@ func (h *AdvisorHandler) ConfirmAction(c *gin.Context) {
 			advisorFailure(c, errors.New("category action unavailable"))
 			return
 		}
-		c.Params = gin.Params{{Key: "id", Value: strings.TrimSpace(stringValue(view["category_id"]))}}
+		categoryID := strings.TrimSpace(stringValue(view["category_id"]))
+		existing, findErr := h.Categories.FindPersonal(owner, categoryID)
+		if findErr != nil || existing == nil {
+			Fail(c, http.StatusNotFound, Problem{Code: problemCodeCategoryNotFound, Title: problemTitleNotFound, Detail: categoryNotFoundMessage})
+			return
+		}
+		// Preserve omitted optional fields (parent_id, wallet_ids, icon_key)
+		// from the current personal category while honoring explicit clear
+		// representations (parent_id: "", wallet_ids: []). expected_version
+		// still guards against concurrent edits.
+		var parentID any = existing.ParentID
+		if rawParent, hasParent := view["parent_id"]; hasParent && rawParent != nil {
+			if text, ok := rawParent.(string); ok {
+				if trimmed := strings.TrimSpace(text); trimmed == "" {
+					parentID = nil
+				} else {
+					parentID = trimmed
+				}
+			}
+		}
+		walletIDs := append([]string(nil), existing.WalletIDs...)
+		if rawWallets, hasWallets := view["wallet_ids"]; hasWallets && rawWallets != nil {
+			switch items := rawWallets.(type) {
+			case []any:
+				next := make([]string, 0, len(items))
+				for _, item := range items {
+					if id, ok := item.(string); ok {
+						next = append(next, id)
+					}
+				}
+				walletIDs = next
+			case []string:
+				walletIDs = append([]string(nil), items...)
+			}
+		}
+		iconKey := existing.IconKey
+		if rawIcon, hasIcon := view["icon_key"]; hasIcon && rawIcon != nil {
+			if trimmed := strings.TrimSpace(stringValue(rawIcon)); trimmed != "" {
+				iconKey = trimmed
+			}
+		}
+		payload, marshalErr := json.Marshal(map[string]any{
+			"name":             stringValue(view["name"]),
+			"kind":             stringValue(view["kind"]),
+			"parent_id":        parentID,
+			"wallet_ids":       walletIDs,
+			"icon_key":         iconKey,
+			"expected_version": numberValue(view["expected_version"]),
+		})
+		if marshalErr != nil {
+			advisorFailure(c, marshalErr)
+			return
+		}
+		request.Body = io.NopCloser(bytes.NewReader(payload))
+		request.ContentLength = int64(len(payload))
+		c.Request = request
+		c.Params = gin.Params{{Key: "id", Value: categoryID}}
 		(&CategoryHandler{Categories: usecase.NewCategoryInteractor(h.Categories)}).UpdateCategory(c)
 	case "assign_jar":
 		h.applyJarAssignments(c, owner, view)

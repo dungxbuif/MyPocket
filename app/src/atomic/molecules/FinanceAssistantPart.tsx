@@ -651,6 +651,8 @@ const GENERIC_ACTION_COPY: Record<GenericAction, { title: string; subtitle: stri
   update_category: { title: "Sửa danh mục", subtitle: "Cập nhật danh mục", confirm: "Xác nhận sửa danh mục", destructive: false },
 };
 
+type OptionalFieldState = "omitted" | "clear" | "set";
+
 type GenericProposal = {
   action: GenericAction;
   name: string;
@@ -663,6 +665,13 @@ type GenericProposal = {
   destinationWalletID: string;
   occurredAt: string;
   note: string;
+  noteState: OptionalFieldState;
+  includedInReports: boolean | null;
+  parentID: string;
+  parentState: OptionalFieldState;
+  walletIDsCount: number;
+  walletScopeState: OptionalFieldState;
+  iconKey: string;
 };
 
 function rfc3339Instant(value: string): boolean {
@@ -677,6 +686,27 @@ function rfc3339Instant(value: string): boolean {
 function decodedGenericProposal(view: UnknownRecord): GenericProposal | null {
   const action = stringValue(view.action).trim();
   if (!(action === "create_transaction" || action === "update_transaction" || action === "delete_transaction" || action === "recategorize_transaction" || action === "transfer_wallet" || action === "create_category" || action === "update_category")) return null;
+  const rawNote = view.note;
+  const noteText = typeof rawNote === "string" ? rawNote : "";
+  const noteState: OptionalFieldState = typeof rawNote === "string"
+    ? (rawNote.trim() === "" ? (action === "update_transaction" ? "clear" : "omitted") : "set")
+    : "omitted";
+  const includedInReports = typeof view.included_in_reports === "boolean" ? view.included_in_reports : null;
+  const rawParent = view.parent_id;
+  const parentID = typeof rawParent === "string" ? rawParent.trim() : "";
+  const parentState: OptionalFieldState = typeof rawParent === "string"
+    ? (parentID === "" ? (action === "update_category" ? "clear" : "omitted") : "set")
+    : "omitted";
+  const rawWalletIDs = view.wallet_ids;
+  let walletIDsCount = 0;
+  let walletScopeState: OptionalFieldState = "omitted";
+  if (Array.isArray(rawWalletIDs)) {
+    const validWallets = rawWalletIDs.filter((item): item is string => typeof item === "string" && item.trim() !== "");
+    walletIDsCount = validWallets.length;
+    if (walletIDsCount > 0) walletScopeState = "set";
+    else if (action === "update_category") walletScopeState = "clear";
+  }
+  const iconKey = stringValue(view.icon_key).trim();
   const proposal: GenericProposal = {
     action,
     name: stringValue(view.name).trim(),
@@ -688,16 +718,23 @@ function decodedGenericProposal(view: UnknownRecord): GenericProposal | null {
     sourceWalletID: stringValue(view.source_wallet_id).trim(),
     destinationWalletID: stringValue(view.destination_wallet_id).trim(),
     occurredAt: stringValue(view.occurred_at).trim(),
-    note: stringValue(view.note),
+    note: noteText,
+    noteState,
+    includedInReports,
+    parentID,
+    parentState,
+    walletIDsCount,
+    walletScopeState,
+    iconKey,
   };
   const expectedVersion = numberValue(view.expected_version);
   const ownsVersion = expectedVersion !== null && expectedVersion >= 1;
   // The Go proposal tools keep smaller tool-valid shapes actionable here:
-  // occurred_at is optional on create/update/transfer (the canonical handler
-  // defaults an omitted instant to now) and a category kind may be "debt".
-  // The canonical transaction handler requires category_id on create/update,
-  // so this card requires it too and never offers a confirm it cannot
-  // execute.
+  // occurred_at is optional on create/update/transfer (create/transfer default
+  // to now; update preserves the existing transaction instant) and a category
+  // kind may be "debt". The canonical transaction handler requires category_id
+  // on create/update, so this card requires it too and never offers a confirm
+  // it cannot execute.
   const instantOptional = proposal.occurredAt === "" || rfc3339Instant(proposal.occurredAt);
   const categoryKindOk = proposal.typeRaw === "income" || proposal.typeRaw === "expense" || proposal.typeRaw === "debt";
   const ordinaryTransactionFields = !!proposal.walletID
@@ -742,9 +779,14 @@ function transactionResourceMatches(value: unknown, proposal: GenericProposal, o
   if (proposal.categoryID && stringValue(row.category_id) !== proposal.categoryID) return false;
   if (numberValue(row.amount) === null || proposal.amount !== null && numberValue(row.amount) !== proposal.amount) return false;
   if (proposal.typeRaw && stringValue(row.type) !== proposal.typeRaw) return false;
-  // An absent proposal instant means the canonical handler defaulted occurred_at
-  // to now, so the resource date is never compared against the proposal.
+  // An absent proposal instant preserves the row instant on update (or defaults
+  // to now on create), so the resource date is compared only when proposed.
   if (proposal.occurredAt && proposal.action !== "recategorize_transaction" && !sameInstant(stringValue(row.occurred_at), proposal.occurredAt)) return false;
+  if (proposal.action === "update_transaction") {
+    if (proposal.noteState === "clear" && stringValue(row.note).trim() !== "") return false;
+    if (proposal.noteState === "set" && stringValue(row.note).trim() !== proposal.note.trim()) return false;
+    if (proposal.includedInReports !== null && typeof row.included_in_reports === "boolean" && row.included_in_reports !== proposal.includedInReports) return false;
+  }
   return true;
 }
 
@@ -776,7 +818,14 @@ function categoryResourceMatches(value: unknown, proposal: GenericProposal, owne
   // matching owner_id is never proof of this owner's confirmed category.
   const owner = stringValue(row.owner_id).trim();
   if (!owner || owner !== ownerID) return false;
-  return stringValue(row.name) === proposal.name && stringValue(row.kind) === proposal.typeRaw;
+  if (stringValue(row.name) !== proposal.name || stringValue(row.kind) !== proposal.typeRaw) return false;
+  if (proposal.action === "update_category") {
+    if (proposal.parentState === "clear" && stringValue(row.parent_id).trim() !== "") return false;
+    if (proposal.parentState === "set" && stringValue(row.parent_id).trim() !== proposal.parentID) return false;
+    if (proposal.walletScopeState === "clear" && Array.isArray(row.wallet_ids) && row.wallet_ids.length !== 0) return false;
+    if (proposal.iconKey && stringValue(row.icon_key).trim() !== proposal.iconKey) return false;
+  }
+  return true;
 }
 
 /** The first server dispatch returns the canonical domain handler result, not
@@ -796,8 +845,10 @@ function genericConfirmProof(body: unknown, httpStatus: number, proposal: Generi
   }
 }
 
-/** Native `AssistantActionProposal.rows`: only present proposal fields become
- *  detail rows, with generic wallet/category references and the shared mask. */
+/** Native `AssistantActionProposal.rows`: only present proposal fields (and
+ *  explicit clears on updates) become detail rows, with generic wallet/category
+ *  references and the shared mask. Omitted update fields preserve existing DB
+ *  values and stay hidden. */
 function genericProposalRows(proposal: GenericProposal, masked: boolean): { label: string; value: string; emphasized: boolean }[] {
   const rows: { label: string; value: string; emphasized: boolean }[] = [];
   if (proposal.name) rows.push({ label: "Tên", value: proposal.name, emphasized: true });
@@ -808,7 +859,16 @@ function genericProposalRows(proposal: GenericProposal, masked: boolean): { labe
   if (proposal.destinationWalletID) rows.push({ label: "Đến ví", value: "Ví đích đã chọn", emphasized: false });
   if (proposal.walletID) rows.push({ label: "Ví", value: "Ví đã chọn", emphasized: false });
   if (proposal.categoryID) rows.push({ label: "Danh mục", value: "Danh mục đã chọn", emphasized: false });
-  if (proposal.note) rows.push({ label: "Ghi chú", value: proposal.note, emphasized: false });
+  if (proposal.parentState === "clear") rows.push({ label: "Nhóm cha", value: "Bỏ nhóm cha", emphasized: false });
+  else if (proposal.parentState === "set") rows.push({ label: "Nhóm cha", value: "Danh mục cha đã chọn", emphasized: false });
+  if (proposal.walletScopeState === "clear") rows.push({ label: "Ví áp dụng", value: "Tất cả ví (bỏ giới hạn)", emphasized: false });
+  else if (proposal.walletScopeState === "set") rows.push({ label: "Ví áp dụng", value: `${proposal.walletIDsCount} ví đã chọn`, emphasized: false });
+  if (proposal.iconKey) rows.push({ label: "Biểu tượng", value: proposal.iconKey, emphasized: false });
+  if (proposal.noteState === "clear") rows.push({ label: "Ghi chú", value: "Xóa ghi chú", emphasized: false });
+  else if (proposal.noteState === "set") rows.push({ label: "Ghi chú", value: proposal.note, emphasized: false });
+  if (proposal.action === "update_transaction" && proposal.includedInReports !== null) {
+    rows.push({ label: "Tính vào báo cáo", value: proposal.includedInReports ? "Có" : "Không", emphasized: false });
+  }
   if (rows.length === 0 && proposal.transactionID) rows.push({ label: "Giao dịch", value: "Giao dịch đã chọn", emphasized: false });
   return rows;
 }

@@ -219,6 +219,84 @@ func TestAdvisorTransactionProposalsRequireCategoryUUID(t *testing.T) {
 	}
 }
 
+func TestAdvisorUpdateProposalsDistinguishOmissionFromExplicitClear(t *testing.T) {
+	registry := NewAdvisorToolRegistry(NewFinanceQueryService(&financeReaderStub{}))
+	walletID := "11111111-1111-4111-8111-111111111111"
+	categoryID := "22222222-2222-4222-8222-222222222222"
+	parentID := "44444444-4444-4444-8444-444444444444"
+	transactionID := "33333333-3333-4333-8333-333333333333"
+
+	txnTool, _ := registry.Lookup("propose_update_transaction")
+	omittedTxn, err := txnTool.Execute(context.Background(), Principal{OwnerID: "owner-1"}, json.RawMessage(`{"transaction_id":"`+transactionID+`","wallet_id":"`+walletID+`","category_id":"`+categoryID+`","type":"expense","amount":50000,"expected_version":1}`))
+	if err != nil {
+		t.Fatalf("omitted transaction update rejected: %v", err)
+	}
+	var omittedTxnView map[string]any
+	if err := json.Unmarshal(omittedTxn.View, &omittedTxnView); err != nil {
+		t.Fatal(err)
+	}
+	for _, omittedKey := range []string{"occurred_at", "note", "included_in_reports"} {
+		if _, present := omittedTxnView[omittedKey]; present {
+			t.Fatalf("omitted %s must not be persisted into update_transaction view: %s", omittedKey, omittedTxn.View)
+		}
+	}
+
+	clearNoteTxn, err := txnTool.Execute(context.Background(), Principal{OwnerID: "owner-1"}, json.RawMessage(`{"transaction_id":"`+transactionID+`","wallet_id":"`+walletID+`","category_id":"`+categoryID+`","type":"expense","amount":50000,"note":"","included_in_reports":false,"expected_version":1}`))
+	if err != nil {
+		t.Fatalf("explicit clear note rejected: %v", err)
+	}
+	var clearNoteView map[string]any
+	if err := json.Unmarshal(clearNoteTxn.View, &clearNoteView); err != nil {
+		t.Fatal(err)
+	}
+	if note, ok := clearNoteView["note"].(string); !ok || note != "" {
+		t.Fatalf("explicit clear note must persist as empty string: %s", clearNoteTxn.View)
+	}
+	if flag, ok := clearNoteView["included_in_reports"].(bool); !ok || flag {
+		t.Fatalf("explicit included_in_reports=false must persist: %s", clearNoteTxn.View)
+	}
+
+	catTool, _ := registry.Lookup("propose_update_category")
+	omittedCat, err := catTool.Execute(context.Background(), Principal{OwnerID: "owner-1"}, json.RawMessage(`{"category_id":"`+categoryID+`","name":"Cà phê mới","kind":"expense","expected_version":1}`))
+	if err != nil {
+		t.Fatalf("omitted category update rejected: %v", err)
+	}
+	var omittedCatView map[string]any
+	if err := json.Unmarshal(omittedCat.View, &omittedCatView); err != nil {
+		t.Fatal(err)
+	}
+	for _, omittedKey := range []string{"parent_id", "wallet_ids", "icon_key"} {
+		if _, present := omittedCatView[omittedKey]; present {
+			t.Fatalf("omitted %s must not be persisted into update_category view: %s", omittedKey, omittedCat.View)
+		}
+	}
+
+	clearCat, err := catTool.Execute(context.Background(), Principal{OwnerID: "owner-1"}, json.RawMessage(`{"category_id":"`+categoryID+`","name":"Cà phê mới","kind":"expense","parent_id":"","wallet_ids":[],"icon_key":"tag","expected_version":1}`))
+	if err != nil {
+		t.Fatalf("explicit category clears rejected: %v", err)
+	}
+	var clearCatView map[string]any
+	if err := json.Unmarshal(clearCat.View, &clearCatView); err != nil {
+		t.Fatal(err)
+	}
+	if parent, ok := clearCatView["parent_id"].(string); !ok || parent != "" {
+		t.Fatalf("explicit clear parent_id must persist as empty string: %s", clearCat.View)
+	}
+	if wallets, ok := clearCatView["wallet_ids"].([]any); !ok || len(wallets) != 0 {
+		t.Fatalf("explicit clear wallet_ids must persist as empty array: %s", clearCat.View)
+	}
+	if icon, ok := clearCatView["icon_key"].(string); !ok || icon != "tag" {
+		t.Fatalf("explicit icon_key must persist: %s", clearCat.View)
+	}
+	// Non-empty invalid parent_id is still rejected, while a valid UUID is accepted.
+	if _, err := catTool.Execute(context.Background(), Principal{OwnerID: "owner-1"}, json.RawMessage(`{"category_id":"`+categoryID+`","name":"Cà phê mới","kind":"expense","parent_id":"not-a-uuid","expected_version":1}`)); err == nil {
+		t.Fatal("invalid non-empty parent_id must be rejected")
+	}
+	if _, err := catTool.Execute(context.Background(), Principal{OwnerID: "owner-1"}, json.RawMessage(`{"category_id":"`+categoryID+`","name":"Cà phê mới","kind":"expense","parent_id":"`+parentID+`","wallet_ids":["`+walletID+`"],"expected_version":1}`)); err != nil {
+		t.Fatalf("valid explicit parent_id/wallet_ids rejected: %v", err)
+	}
+}
+
 func TestAdvisorToolRejectsOwnerOverrideAndUnknownFields(t *testing.T) {
 	reader := &financeReaderStub{bundle: entity.FactBundle{Results: []entity.FinanceResult{{QueryKey: "q1"}}}}
 	registry := NewAdvisorToolRegistry(NewFinanceQueryService(reader))

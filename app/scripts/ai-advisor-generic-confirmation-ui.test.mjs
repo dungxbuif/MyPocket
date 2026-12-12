@@ -148,6 +148,8 @@ const VIEWS = {
   "transfer-noon": { action_id: "act-transfer-noon", action: "transfer_wallet", conversation_id: "conv-1", generation: 2, status: "pending", source_wallet_id: W_A, destination_wallet_id: W_B, amount: 120000, occurred_at: "", note: "" },
   "cat-debt": { action_id: "act-cat-debt", action: "create_category", conversation_id: "conv-1", generation: 2, status: "pending", name: "Vay mẹ", kind: "debt" },
   "cat-create-long": { action_id: "act-cat-create-long", action: "create_category", conversation_id: "conv-1", generation: 2, status: "pending", name: LONG_NAME, kind: "expense" },
+  "update-clear-note": { action_id: "act-update-clear-note", action: "update_transaction", conversation_id: "conv-1", generation: 2, status: "pending", transaction_id: TXN_ID, wallet_id: W_A, category_id: CAT_FOOD, type: "expense", amount: 50000, note: "", included_in_reports: false, expected_version: 1 },
+  "cat-update-clear": { action_id: "act-cat-update-clear", action: "update_category", conversation_id: "conv-1", generation: 2, status: "pending", category_id: CAT_OTHER, name: "Giải trí", kind: "expense", parent_id: "", wallet_ids: [], icon_key: "tag", expected_version: 2 },
 };
 const PART_TYPES = {
   create: "transaction_creation_proposal",
@@ -158,6 +160,8 @@ const PART_TYPES = {
   "cat-create": "category_creation_proposal",
   "cat-update": "category_update_proposal",
   "create-minimal": "transaction_creation_proposal",
+  "update-clear-note": "transaction_update_proposal",
+  "cat-update-clear": "category_update_proposal",
   "update-noon": "transaction_update_proposal",
   "transfer-noon": "wallet_transfer_proposal",
   "cat-debt": "category_creation_proposal",
@@ -264,6 +268,7 @@ function firstDispatchResponse() {
   if (kind() === "create-minimal") return json({ data: { id: "49494949-4949-4549-8549-494949494949", owner_id: owner, wallet_id: W_A, category_id: CAT_FOOD, type: "expense", amount: 900000, occurred_at: SERVER_NOW, note: null, included_in_reports: true }, meta: mutationMeta("transaction.create", "act-create-minimal") }, 201);
   if (kind() === "update") return json({ data: { id: TXN_ID, owner_id: owner, wallet_id: W_A, category_id: CAT_FOOD, type: "expense", amount: 50000, occurred_at: "2026-12-06T02:00:00Z", note: "Sửa tiền", included_in_reports: true, version: 2 }, meta: mutationMeta("transaction.update", "act-update", [{ id: TXN_ID, version: 2 }]) }, 200);
   if (kind() === "update-noon") return json({ data: { id: TXN_ID, owner_id: owner, wallet_id: W_A, category_id: CAT_FOOD, type: "expense", amount: 50000, occurred_at: SERVER_NOW, note: null, included_in_reports: true, version: 2 }, meta: mutationMeta("transaction.update", "act-update-noon", [{ id: TXN_ID, version: 2 }]) }, 200);
+  if (kind() === "update-clear-note") return json({ data: { id: TXN_ID, owner_id: owner, wallet_id: W_A, category_id: CAT_FOOD, type: "expense", amount: 50000, occurred_at: "2026-12-06T02:00:00Z", note: null, included_in_reports: false, version: 2 }, meta: mutationMeta("transaction.update", "act-update-clear-note", [{ id: TXN_ID, version: 2 }]) }, 200);
   if (kind() === "recategorize") return json({ data: { id: TXN_ID, owner_id: owner, wallet_id: W_A, category_id: CAT_OTHER, type: "expense", amount: 40000, occurred_at: "2026-12-05T08:30:00Z", note: null, included_in_reports: true, version: 4 }, meta: mutationMeta("transaction.update", "act-recat", [{ id: TXN_ID, version: 4 }]) }, 200);
   if (kind() === "delete") return new Response(null, { status: 204 });
   if (kind() === "transfer" || kind() === "transfer-noon") {
@@ -277,6 +282,7 @@ function firstDispatchResponse() {
   }
   if (kind() === "cat-create") return json({ data: { id: "85858585-8585-4585-8585-858585858585", owner_id: owner, name: "Sở thích", kind: "expense", version: 1 } }, 200);
   if (kind() === "cat-update") return json({ data: { id: CAT_OTHER, owner_id: owner, name: "Giải trí", kind: "expense", version: 3 } }, 200);
+  if (kind() === "cat-update-clear") return json({ data: { id: CAT_OTHER, owner_id: owner, name: "Giải trí", kind: "expense", parent_id: null, wallet_ids: [], icon_key: "tag", version: 3 } }, 200);
   if (kind() === "cat-debt") {
     const row = state.categoryNoOwner
       ? { id: "97979797-9797-4597-8597-979797979797", name: "Vay mẹ", kind: "debt", version: 1 }
@@ -869,5 +875,32 @@ test("a same-owner re-login during the confirm cannot finish the old action", { 
     assert.equal(recorded.filter((item) => item.method === "POST").length, 1, "the old action is never extended with another request");
     assert.ok(recorded.every((item) => item.auth === "Bearer token-owner-a"), "the in-flight confirm keeps its original token");
     assert.equal(await evaluate("window.__h.hasConfirmButton()"), true, "the proposal stays actionable for the current session");
+  });
+});
+
+test("375px: update cards explicitly display cleared optional fields before confirm", { timeout: 300_000 }, async () => {
+  await withBrowser("/assistant?kind=update-clear-note&mode=resource", async (port) => {
+    await waitForText("Sửa giao dịch", "the clear-note transaction update card");
+    const txBody = await text();
+    assert.match(txBody, /Ghi chú/, "explicit note clear renders the note row");
+    assert.match(txBody, /Xóa ghi chú/, "explicit note clear explains that the note will be cleared");
+    assert.match(txBody, /Tính vào báo cáo/, "explicit included_in_reports renders the report row");
+    assert.match(txBody, /Không/, "explicit included_in_reports=false renders Không");
+    assert.equal(await evaluate("window.__h.clickText('Xác nhận sửa giao dịch')"), true);
+    await waitForText("Đã thực hiện sau khi bạn xác nhận.", "clear-note confirm succeeds with matching cleared resource");
+    await assertNoOverflow("375px clear-note update card");
+
+    await goto(port, "/assistant?kind=cat-update-clear&mode=resource");
+    await waitForText("Sửa danh mục", "the clear-fields category update card");
+    const catBody = await text();
+    assert.match(catBody, /Nhóm cha/, "explicit parent clear renders the parent row");
+    assert.match(catBody, /Bỏ nhóm cha/, "explicit parent clear explains parent removal");
+    assert.match(catBody, /Ví áp dụng/, "explicit wallet_ids=[] renders the wallet scope row");
+    assert.match(catBody, /Tất cả ví \(bỏ giới hạn\)/, "explicit wallet_ids=[] explains clearing wallet scope");
+    assert.match(catBody, /Biểu tượng/, "explicit icon_key renders the icon row");
+    assert.match(catBody, /tag/, "explicit icon_key value is visible");
+    assert.equal(await evaluate("window.__h.clickText('Xác nhận sửa danh mục')"), true);
+    await waitForText("Đã thực hiện sau khi bạn xác nhận.", "category clear confirm succeeds with matching cleared resource");
+    await assertNoOverflow("375px clear-fields category card");
   });
 });

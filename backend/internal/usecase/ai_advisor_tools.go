@@ -944,14 +944,40 @@ func (t *transactionUpdateProposalTool) Definition() ToolDefinition {
 	p := transactionProposalProperties()
 	p["transaction_id"] = map[string]any{"type": "string", "format": "uuid"}
 	p["expected_version"] = map[string]any{"type": "integer", "minimum": 1}
-	return readDefinition(t.Name(), "Prepare an owner-scoped transaction edit with its required category_id for review; occurred_at may be omitted to use the current time, and transfer/credit rows remain on their dedicated flows", p, []string{"transaction_id", "wallet_id", "category_id", "type", "amount", "expected_version"})
+	p["occurred_at"] = map[string]any{"type": "string", "format": "date-time", "description": "Optional RFC 3339 timestamp; omit to preserve the existing transaction instant"}
+	p["note"] = map[string]any{"type": "string", "maxLength": 1024, "description": "Optional note; omit to preserve the existing note, or pass an empty string \"\" to explicitly clear it"}
+	p["included_in_reports"] = map[string]any{"type": "boolean", "description": "Optional report inclusion flag; omit to preserve the existing value"}
+	return readDefinition(t.Name(), "Prepare an owner-scoped transaction edit with its required category_id for review; omitted occurred_at, note and included_in_reports preserve the current transaction values; pass note as \"\" only to explicitly clear the note; transfer/credit rows remain on their dedicated flows", p, []string{"transaction_id", "wallet_id", "category_id", "type", "amount", "expected_version"})
 }
 func (t *transactionUpdateProposalTool) Execute(_ context.Context, _ Principal, raw json.RawMessage) (entity.FinanceResult, error) {
 	var a transactionUpdateProposalArgs
 	if DecodeAdvisorToolArgs(raw, &a) != nil || !validID(a.TransactionID) || !validExpectedVersion(a.ExpectedVersion) || validateTransactionProposal(a.transactionCreateProposalArgs) != nil {
 		return entity.FinanceResult{}, ErrAdvisorToolInvalid
 	}
-	return proposalResult("update_transaction", "transaction_update_proposal", map[string]any{"action_id": uuid.NewString(), "action": "update_transaction", "transaction_id": a.TransactionID, "wallet_id": a.WalletID, "category_id": a.CategoryID, "type": a.Type, "amount": a.Amount, "occurred_at": a.OccurredAt, "note": a.Note, "included_in_reports": a.IncludedInReports, "expected_version": a.ExpectedVersion})
+	payload := map[string]any{
+		"action_id":        uuid.NewString(),
+		"action":           "update_transaction",
+		"transaction_id":   a.TransactionID,
+		"wallet_id":        a.WalletID,
+		"category_id":      a.CategoryID,
+		"type":             a.Type,
+		"amount":           a.Amount,
+		"expected_version": a.ExpectedVersion,
+	}
+	if occurredAt := strings.TrimSpace(a.OccurredAt); occurredAt != "" {
+		payload["occurred_at"] = occurredAt
+	}
+	if a.Note != nil {
+		if trimmed := strings.TrimSpace(*a.Note); trimmed == "" {
+			payload["note"] = ""
+		} else {
+			payload["note"] = *a.Note
+		}
+	}
+	if a.IncludedInReports != nil {
+		payload["included_in_reports"] = *a.IncludedInReports
+	}
+	return proposalResult("update_transaction", "transaction_update_proposal", payload)
 }
 
 type transactionDeleteProposalTool struct{}
@@ -1033,20 +1059,71 @@ func (t *categoryCreateProposalTool) Execute(_ context.Context, _ Principal, raw
 	return proposalResult("create_category", "category_creation_proposal", map[string]any{"action_id": uuid.NewString(), "action": "create_category", "name": strings.TrimSpace(a.Name), "kind": a.Kind, "parent_id": a.ParentID, "wallet_ids": a.WalletIDs, "icon_key": a.IconKey})
 }
 
+func validateCategoryUpdateProposal(a categoryCreateProposalArgs) error {
+	a.Name = strings.TrimSpace(a.Name)
+	if a.Name == "" || len(a.Name) > 200 {
+		return ErrAdvisorToolInvalid
+	}
+	if a.Kind != CategoryKindExpense && a.Kind != CategoryKindIncome && a.Kind != CategoryKindDebt {
+		return ErrAdvisorToolInvalid
+	}
+	// On update, parent_id may be omitted (preserve current), "" (explicitly
+	// clear parent), or a valid UUID (set parent).
+	if a.ParentID != nil && strings.TrimSpace(*a.ParentID) != "" && !validID(*a.ParentID) {
+		return ErrAdvisorToolInvalid
+	}
+	if len(a.WalletIDs) > 100 {
+		return ErrAdvisorToolInvalid
+	}
+	for _, id := range a.WalletIDs {
+		if !validID(id) {
+			return ErrAdvisorToolInvalid
+		}
+	}
+	if len(a.IconKey) > 64 {
+		return ErrAdvisorToolInvalid
+	}
+	return nil
+}
+
 type categoryUpdateProposalTool struct{}
 
 func (t *categoryUpdateProposalTool) Name() string { return "propose_update_category" }
 func (t *categoryUpdateProposalTool) Definition() ToolDefinition {
 	p := categoryProperties(true)
 	p["expected_version"] = map[string]any{"type": "integer", "minimum": 1}
-	return readDefinition(t.Name(), "Prepare an owner-scoped category edit for explicit review; never update directly", p, []string{"category_id", "name", "kind", "expected_version"})
+	p["parent_id"] = map[string]any{"type": "string", "description": "Optional parent category UUID; omit to preserve the existing parent, or pass an empty string \"\" to explicitly remove the parent"}
+	p["wallet_ids"] = map[string]any{"type": "array", "maxItems": 100, "items": map[string]any{"type": "string", "format": "uuid"}, "description": "Optional wallet scope UUIDs; omit to preserve the existing wallet links, or pass an empty array [] to apply to all wallets"}
+	p["icon_key"] = map[string]any{"type": "string", "maxLength": 64, "description": "Optional icon key; omit to preserve the existing icon"}
+	return readDefinition(t.Name(), "Prepare an owner-scoped category edit for explicit review; omitted parent_id, wallet_ids and icon_key preserve the current category values; pass parent_id as \"\" to clear the parent or wallet_ids as [] to clear wallet restrictions; never update directly", p, []string{"category_id", "name", "kind", "expected_version"})
 }
 func (t *categoryUpdateProposalTool) Execute(_ context.Context, _ Principal, raw json.RawMessage) (entity.FinanceResult, error) {
 	var a categoryUpdateProposalArgs
-	if DecodeAdvisorToolArgs(raw, &a) != nil || !validID(a.CategoryID) || !validExpectedVersion(a.ExpectedVersion) || validateCategoryProposal(a.categoryCreateProposalArgs) != nil {
+	if DecodeAdvisorToolArgs(raw, &a) != nil || !validID(a.CategoryID) || !validExpectedVersion(a.ExpectedVersion) || validateCategoryUpdateProposal(a.categoryCreateProposalArgs) != nil {
 		return entity.FinanceResult{}, ErrAdvisorToolInvalid
 	}
-	return proposalResult("update_category", "category_update_proposal", map[string]any{"action_id": uuid.NewString(), "action": "update_category", "category_id": a.CategoryID, "name": strings.TrimSpace(a.Name), "kind": a.Kind, "parent_id": a.ParentID, "wallet_ids": a.WalletIDs, "icon_key": a.IconKey, "expected_version": a.ExpectedVersion})
+	payload := map[string]any{
+		"action_id":        uuid.NewString(),
+		"action":           "update_category",
+		"category_id":      a.CategoryID,
+		"name":             strings.TrimSpace(a.Name),
+		"kind":             a.Kind,
+		"expected_version": a.ExpectedVersion,
+	}
+	if a.ParentID != nil {
+		if trimmed := strings.TrimSpace(*a.ParentID); trimmed == "" {
+			payload["parent_id"] = ""
+		} else {
+			payload["parent_id"] = trimmed
+		}
+	}
+	if a.WalletIDs != nil {
+		payload["wallet_ids"] = a.WalletIDs
+	}
+	if iconKey := strings.TrimSpace(a.IconKey); iconKey != "" {
+		payload["icon_key"] = iconKey
+	}
+	return proposalResult("update_category", "category_update_proposal", payload)
 }
 
 type transactionRecategorizeProposalTool struct{}

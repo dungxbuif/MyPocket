@@ -25,6 +25,18 @@ Disposable real Go API/PostgreSQL/Redis/Vite/Chromium browser acceptance for `/a
 | `cd app && npm run test:travel-real-api` | PASS 1/1: wallet-scoped trip create with icon (one POST, real 201), activate, exact Go PATCH edit/clear (`""`) and `wallet_id:null` all-wallet change, linked ledger with server totals/day groups matching API + read-only SQL, complete/reopen lifecycle, 375/1440 px layout without overflow, fresh owner-B isolation with real 404s, zero token/password leaks, and disposable DB cleanup. |
 | `cd app && npm run test:travel-visible-parity` | PASS 7/7 Chromium + pure contract. |
 
+## Assistant update omitted-fields preservation — local, 2026-12-12
+
+Resolved [WEB-ASSISTANT-OMITTED-FIELDS-20261210](bugs/WEB-ASSISTANT-OMITTED-FIELDS-20261210.md): omitted optional fields on `propose_update_transaction` (`occurred_at`, `note`, `included_in_reports`) and `propose_update_category` (`parent_id`, `wallet_ids`, `icon_key`) now preserve existing DB values on `ConfirmAction`, while explicit clears (`note: ""`, `parent_id: ""`, `wallet_ids: []`) render clearly on the review card before confirm and keep `expected_version` CAS checks intact.
+
+| Gate | Result |
+| --- | --- |
+| `cd backend && go test ./internal/usecase/... ./internal/controller/http/... -count=1` | RED first on new omitted-field preservation and explicit-clear tests, then PASS all tests. |
+| `cd app && node --test scripts/ai-advisor-generic-confirmation-ui.test.mjs` | PASS 18/18 (375 px explicit-clear card rows + proof checks). |
+| `cd app && node --test scripts/assistant-generic-siblings-real-api.test.mjs` | PASS 1/1 (SQL + API verify preserved `occurred_at`/`note` on `update_transaction` and preserved `parent_id`/`wallet_ids`/`icon_key` on `update_category`). |
+| `cd app && node --test scripts/assistant-generic-real-api.test.mjs` | PASS 1/1. |
+| `cd app && npm run check:design && npm run typecheck` | PASS. |
+
 ## Per-transaction reminder backend persistence — local, 2026-12-10
 
 Migration `000064_transaction_reminders` and the transaction repository sync

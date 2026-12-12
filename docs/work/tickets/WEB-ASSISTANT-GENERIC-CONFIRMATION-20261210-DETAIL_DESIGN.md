@@ -251,6 +251,19 @@ scripted, so configured FPT provider and deployed-host UAT remain open.
 The same run **reproduced** unreviewed changes on update proposals:
 `update_transaction` moved an omitted instant to now and cleared an omitted
 note; `update_category` cleared omitted wallet links/parent and reset its
-icon. This is a product parity defect, not a test failure. Details and the
-required semantics decision are tracked in
+icon. Details and resolution are tracked in
 [WEB-ASSISTANT-OMITTED-FIELDS-20261210](../bugs/WEB-ASSISTANT-OMITTED-FIELDS-20261210.md).
+
+### Omitted-field preservation fix and re-verification — 2026-12-12
+
+Implemented the approved omitted-field contract across `propose_update_transaction`,
+`propose_update_category`, `ConfirmAction`, `CategoryPostgresRepository.FindPersonal`,
+and `FinanceAssistantPart.tsx`: omitted optional fields preserve current DB values,
+while explicit clears (`note: ""`, `parent_id: ""`, `wallet_ids: []`) are persisted,
+rendered on the review card before confirm, and verified on first dispatch while
+keeping `expected_version` CAS protection intact.
+- `cd backend && go test ./internal/usecase/... ./internal/controller/http/... -count=1`: PASS.
+- `cd app && node --test scripts/ai-advisor-generic-confirmation-ui.test.mjs`: PASS 18/18.
+- `cd app && node --test scripts/assistant-generic-siblings-real-api.test.mjs`: PASS 1/1 (SQL + API verify preserved `occurred_at`/`note` and `parent_id`/`wallet_ids`/`icon_key`).
+- `cd app && node --test scripts/assistant-generic-real-api.test.mjs`: PASS 1/1.
+Configured FPT provider and deployed-host UAT remain open.

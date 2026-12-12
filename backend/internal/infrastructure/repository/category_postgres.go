@@ -160,6 +160,14 @@ func (r *CategoryPostgresRepository) FindPersonal(ownerID, id string) (*entity.C
 	if err := r.db.Where("id = ? AND owner_id = ? AND is_system = ?", id, ownerID, false).First(&item).Error; err != nil {
 		return nil, err
 	}
+	if err := r.db.Table("category_wallets").
+		Select("category_wallets.wallet_id").
+		Joins("JOIN wallets ON wallets.id = category_wallets.wallet_id").
+		Where("category_wallets.category_id = ? AND wallets.owner_id = ?", id, ownerID).
+		Order("category_wallets.wallet_id").
+		Pluck("category_wallets.wallet_id", &item.WalletIDs).Error; err != nil {
+		return nil, err
+	}
 	return &item, nil
 }
 
