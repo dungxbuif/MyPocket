@@ -459,9 +459,11 @@ creates. This is local code in the parity worktree, not released on
   positive integer `version` and valid financial fields; corrupt or foreign
   snapshots fail closed. No new server endpoint or schema is involved.
 - Known gaps: no page-level mutation rows after the sheet closes, no server-copy
-  or new-intent conflict recovery, no delete of an offline-created row, and no
-  full-network-offline PWA reload proof. The browser acceptance below simulates
-  API transport loss while its app document is reachable.
+  or new-intent conflict recovery, and no delete of an offline-created row before
+  its create is settled on deployed prod. Local full-network-offline PWA reload
+  is now proven on the built bundle (`mypocket-web-v2` in `app/public/sw.js`,
+  `cd app && npm run test:pwa-offline-bootstrap` PASS 1/1 twice); deployed-host
+  UAT remains open.
 - Local evidence: `offline-receipts` 18/18, `offline-sender` 21/21,
   `sync-capabilities` 24/24, real-Chromium outbox 72/72, real-Chromium runtime
   72/72 and `quick-add-offline-form` (verified edit/delete, missing version,

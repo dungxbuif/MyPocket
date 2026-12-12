@@ -91,6 +91,7 @@
     "test:jar-assistant-handoff": "node --test --test-concurrency=1 scripts/jar-assistant-handoff-ui.test.mjs",
     "test:wallet-management-owner-switch": "node --test scripts/wallet-management-owner-switch-ui.test.mjs",
     "test:release-gate": "node --test scripts/pwa-release-gate.test.mjs && npm run test:ai",
+    "test:pwa-offline-bootstrap": "node --test scripts/pwa-offline-bootstrap.test.mjs",
     "test:travel-visible-parity": "node --test --test-concurrency=1 scripts/travel-visible-parity-ui.test.mjs && node scripts/travel-contract.test.mjs",
     "test:travel-real-api": "node --test scripts/travel-real-api.test.mjs",
     "test:travel-manual-link": "node --test --test-concurrency=1 scripts/travel-manual-link-ui.test.mjs && node scripts/travel-manual-link-service.test.mjs",

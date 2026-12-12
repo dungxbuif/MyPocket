@@ -16,6 +16,17 @@ shared_fields:
 updated: 2026-12-12
 ---
 
+## PWA full-offline bootstrap — local, 2026-12-12
+
+Coherent production shell + hashed `/assets/*` precaching in `app/public/sw.js`
+(`mypocket-web-v2`; [design](tickets/WEB-PWA-FULL-OFFLINE-BOOTSTRAP-20261210-DETAIL_DESIGN.md)).
+
+| Gate | Result |
+| --- | --- |
+| `cd app && npm run test:pwa-offline-bootstrap` | PASS 1/1 twice (2.81s / 2.81s): production `vite build`, first online visit precaches `/` + manifest + icon + all hashed `/assets/*`, full CDP offline `/transactions` deep-link reload runs JS/CSS from CacheStorage with zero server contact, paints owner-scoped cached ledger + stale banner, isolates owner B, and leaves CacheStorage free of `/api/` and owner data. |
+| `cd app && node --test scripts/daily-reminder-service-worker.test.mjs` | PASS 5/5 (push/notificationclick invariants unchanged). |
+| `cd app && node --test scripts/pwa-release-gate.test.mjs` | PASS 2/2. |
+
 ## Travel visible parity real-API browser acceptance — local, 2026-12-12
 
 Disposable real Go API/PostgreSQL/Redis/Vite/Chromium browser acceptance for `/account/travel` ([Travel visible parity design](tickets/WEB-TRAVEL-VISIBLE-PARITY-20261210-DETAIL_DESIGN.md)).

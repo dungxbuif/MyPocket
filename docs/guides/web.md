@@ -140,8 +140,12 @@ có và nghiệm thu có đăng nhập trên host vẫn còn mở.
 
 ## Khi mất mạng
 
-Sau khi trang đã được tải và service worker đã hoạt động, trình duyệt có thể
-mở lại phần vỏ ứng dụng khi mất mạng. Điều đó chưa chứng minh dữ liệu tài chính
+Sau khi trang đã được tải và service worker đã hoạt động (`mypocket-web-v2` lưu
+sẵn tài liệu gốc `/`, manifest, icon và các gói `/assets/*` có mã băm mà tài liệu
+gốc tham chiếu — không bao giờ lưu `/api/` hay dữ liệu chủ tài khoản vào
+CacheStorage), trình duyệt có thể mở lại phần vỏ ứng dụng và tải lại đường dẫn
+sâu như `/transactions` khi mất mạng toàn phần để xem bản chụp gần nhất theo chủ
+tài khoản từ IndexedDB. Điều đó chưa chứng minh dữ liệu tài chính
 được cập nhật hoặc mọi thao tác đều dùng được ngoại tuyến. Biểu mẫu thêm giao
 dịch/chuyển ví có thể báo **đang chờ đồng bộ**: khoản đó đã lưu trên thiết bị
 nhưng **chưa được máy chủ xác nhận**. Dùng **Thử đồng bộ lại** và kiểm tra sổ

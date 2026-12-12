@@ -1,9 +1,9 @@
 ---
 artifact_type: detail_design
 id: WEB-PWA-FULL-OFFLINE-BOOTSTRAP-20261210
-status: blocked
+status: in_review
 owner: shared
-updated: 2026-12-10
+updated: 2026-12-12
 source: WEB-MOBILE-PARITY-20261208
 ---
 
@@ -94,28 +94,35 @@ Browser HTTP caching can sometimes mask the missing service-worker assets, so
 the gate checks CacheStorage contents explicitly as well as rendering and
 zero server contact. This is local test evidence, not deployed-host UAT.
 
-## Loop-guard checkpoint — 2026-12-10
+## Implementation and verification — 2026-12-12
 
-Stopped before a product change under `AGENTS.md` Rule 10. OpenCode GLM-5.3
-created the production-build Chromium gate but needed five fix/test cycles to
-stabilize its document-navigation assertions. The current test still fails,
-most recently timing out while waiting for service-worker control on the first
-online visit. Earlier attempts failed the coherent CacheStorage assertion and
-captured a controlled offline HTML document with an empty React root. No change
-to `app/public/sw.js` was made; `app/scripts/pwa-offline-bootstrap.test.mjs` and
-its package script are an uncommitted WIP test. Attempt log:
-`/tmp/mypocket-glm-pwa-bootstrap.log`.
+Implemented coherent production shell precaching in `app/public/sw.js`
+(`CACHE_NAME = "mypocket-web-v2"`) and audited/stabilized the production-build
+Chromium acceptance gate (`app/scripts/pwa-offline-bootstrap.test.mjs`):
 
-Best current hypothesis: the production worker genuinely lacks install-time
-hashed asset precache, while the CDP test also has timing variability around
-first navigation, worker control and browser HTTP cache. The next design review
-should choose a deterministic navigation/worker-control probe (or an isolated
-CacheStorage-first worker test) before another fix/test cycle. Keep the full
-network-offline browser acceptance as the final gate. This local PWA slice is
-blocked; the overall mobile parity goal is still open.
+- On `install`, `app/public/sw.js` fetches `/`, `/manifest.webmanifest`,
+  `/pwa-icon.svg`, extracts every same-origin `/assets/*` module script,
+  stylesheet, and modulepreload URL referenced by `/` HTML, caches every
+  referenced hashed asset first, and only then writes `/` into CacheStorage.
+- On later online navigations, `cacheCoherentRoot` requires `text/html`, warms
+  every referenced `/assets/*` bundle before replacing `/`, and leaves the prior
+  coherent set intact on any error.
+- Static `/assets/*` and shell resource GETs (without query strings) use
+  exact-URL cache-first inside `mypocket-web-v2`; missing assets never fall back
+  to root HTML. `/api/` and unrecognized URLs are never cached or intercepted.
+- Daily-reminder push/notificationclick behavior remains untouched (`event.data`
+  ignored, fixed generic copy).
 
-An unreviewed `app/public/sw.js` diff subsequently appeared in the shared
-worktree. It is separate from this checkpoint and has no passing offline gate
-evidence here; do not treat its presence as completed PWA bootstrap.
+Verification (2026-12-12, production `vite build` + real headless Chromium):
+- `cd app && npm run test:pwa-offline-bootstrap` — PASS 1/1 twice (2.81s / 2.81s):
+  first online visit precaches `/` + manifest + icon + all hashed `/assets/*`,
+  full CDP network offline + dead-server backstop reload of `/transactions` runs
+  the real JS/CSS from CacheStorage with zero server contact, renders owner A's
+  IndexedDB cached ledger with stale banner, isolates owner B's cached ledger,
+  and proves CacheStorage contains zero `/api/` or owner data.
+- `cd app && node --test scripts/daily-reminder-service-worker.test.mjs` — PASS 5/5.
+- `cd app && node --test scripts/pwa-release-gate.test.mjs` — PASS 2/2.
+
+Deployed-host UAT on the protected host remains separate.
 
 Trace: [backlog](../BACKLOG.md), [mobile parity design](WEB-MOBILE-PARITY-20261208-DETAIL_DESIGN.md), [offline audit](WEB-OFFLINE-PARITY-20261208-AUDIT.md), [web guide](../../guides/web.md), [validation](../VALIDATION_MATRIX.md).
