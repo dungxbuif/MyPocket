@@ -628,7 +628,7 @@ test("WalletManagementPanel owner isolation: real Chromium", { timeout: 300_000 
       await new Promise((resolve) => chrome.once("exit", resolve));
     }
     await server?.close();
-    await rm(chromeProfile, { recursive: true, force: true });
+    await rm(chromeProfile, { recursive: true, force: true, maxRetries: 30, retryDelay: 100 }).catch(() => undefined);
   }
 });
 

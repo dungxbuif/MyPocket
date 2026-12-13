@@ -177,5 +177,5 @@ try {
   socket?.close();
   if(chrome && chrome.exitCode===null){chrome.kill();await new Promise(resolve=>chrome.once('exit',resolve));}
   await server.close();
-  await rm(profile,{recursive:true,force:true});
+  await rm(profile,{recursive:true,force:true,maxRetries:30,retryDelay:100}).catch(()=>undefined);
 }

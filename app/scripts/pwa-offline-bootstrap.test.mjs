@@ -306,7 +306,7 @@ async function withBrowser(run) {
       await new Promise((resolve) => chrome.once("exit", resolve));
     }
     await new Promise((resolve) => server.close(resolve));
-    await rm(chromeProfile, { recursive: true, force: true });
+    await rm(chromeProfile, { recursive: true, force: true, maxRetries: 30, retryDelay: 100 }).catch(() => undefined);
   }
 }
 

@@ -666,7 +666,7 @@ test("RecurringPanel strict interval and draft parity: real Chromium against the
       await new Promise(resolve => chrome.once("exit", resolve));
     }
     await server?.close();
-    await rm(chromeProfile, { recursive: true, force: true });
+    await rm(chromeProfile, { recursive: true, force: true, maxRetries: 30, retryDelay: 100 }).catch(() => undefined);
   }
 });
 

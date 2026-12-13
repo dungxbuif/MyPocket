@@ -93,7 +93,7 @@ const OWNERS = {
       { id: "cat-a-in", owner_id: null, parent_id: null, kind: "income", name: "Lương A", icon_key: "cash", is_system: false, is_active: true, wallet_ids: [] },
     ],
     ledger: [
-      { id: "txn-a", owner_id: "owner-a", wallet_id: "card-basic", category_id: "cat-a", type: "expense", amount: 25000, occurred_at: txnOccurredAt, note: "Cà phê A", included_in_reports: true, transfer_id: null, created_at: txnOccurredAt, updated_at: txnOccurredAt },
+      { id: "txn-a", owner_id: "owner-a", wallet_id: "card-basic", category_id: "cat-a", type: "expense", amount: 25000, occurred_at: txnOccurredAt, note: "Cà phê A", included_in_reports: true, transfer_id: null, version: 1, created_at: txnOccurredAt, updated_at: txnOccurredAt },
     ],
     creditItems: [
       { id: "txn-credit-a", owner_id: "owner-a", wallet_id: "card-credit", category_id: "cat-a", type: "expense", amount: 12000, credit_kind: "purchase", occurred_at: "2026-12-01T10:00:00Z", note: "Mua hàng của chủ A", included_in_reports: false, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z" },
@@ -107,7 +107,7 @@ const OWNERS = {
       { id: "cat-b", owner_id: null, parent_id: null, kind: "expense", name: "Cà phê B", icon_key: "coffee", is_system: false, is_active: true, wallet_ids: [] },
     ],
     ledger: [
-      { id: "txn-b", owner_id: "owner-b", wallet_id: "wallet-b", category_id: "cat-b", type: "expense", amount: 35000, occurred_at: "2026-12-01T10:00:00Z", note: "Cà phê B", included_in_reports: true, transfer_id: null, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z" },
+      { id: "txn-b", owner_id: "owner-b", wallet_id: "wallet-b", category_id: "cat-b", type: "expense", amount: 35000, occurred_at: "2026-12-01T10:00:00Z", note: "Cà phê B", included_in_reports: true, transfer_id: null, version: 1, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z" },
     ],
     creditItems: [],
   },
@@ -150,7 +150,7 @@ window.fetch = async function (input, init = {}) {
 
   if (pathName === "/api/v1/auth/profile") { state.profileOwner = owner; return json({ data: profileFor(owner) }); }
   if (pathName === "/api/v1/home") return json({ data: { greeting: "Chào", stats: { wallet_count: account.wallets.length, notes_count: 0 }, notice: "" } });
-  if (pathName === "/api/v1/sync/capabilities") return json({ data: { contract_version: 1, enabled: false, operations: [], receipt_metadata: "/meta/mutation", idempotency_key_required_for_offline: true, transaction_create_context: "explicit_travel_v1" } });
+  if (pathName === "/api/v1/sync/capabilities") return json({ data: { contract_version: 1, enabled: true, operations: ["transaction.create", "transfer.create", "transaction.update", "transaction.delete"], receipt_metadata: "/meta/mutation", idempotency_key_required_for_offline: true, transaction_create_context: "explicit_travel_v1", client_ids: true, versioned_writes: true } });
 
   if (method === "GET" && pathName === "/api/v1/wallets") {
     if (state.walletsUnauthorized) return json({ error: "Phiên đăng nhập của chủ B đã hết hạn (fixture)" }, 401);
@@ -168,19 +168,32 @@ window.fetch = async function (input, init = {}) {
     if (!existing) return json({ error: "not_found" }, 404);
     const body = JSON.parse(init.body || "{}");
     const oldAmount = existing.amount;
+    const nextVersion = (Number.isSafeInteger(body.expected_version) ? body.expected_version : existing.version || 1) + 1;
     Object.assign(existing, {
       amount: body.amount,
       note: body.note === undefined ? null : body.note,
       category_id: body.category_id,
       wallet_id: body.wallet_id,
       occurred_at: body.occurred_at,
+      version: nextVersion,
       updated_at: "2026-12-02T10:00:00Z",
     });
     if (existing.type === "expense") {
       const wallet = account.wallets.find((item) => item.id === existing.wallet_id);
       if (wallet) wallet.current_balance -= (existing.amount - oldAmount);
     }
-    return json({ data: existing });
+    return json({
+      data: existing,
+      meta: {
+        mutation: {
+          operation: "transaction.update",
+          idempotency_key: headers.get("Idempotency-Key") || "",
+          status: "applied",
+          replayed: false,
+          resources: [{ type: "transaction", id: existing.id, version: nextVersion }],
+        },
+      },
+    });
   }
 
   if (method === "GET" && pathName === "/api/v1/jars") return json({ data: { month: "2026-12", timezone: "Asia/Ho_Chi_Minh", actual_income: 0, total_spent: 0, unassigned_spent: 0, total_allocated: 0, total_allocation_percent: 0, over_income: false, over_one_hundred_percent: false, jars: [], items: [] } });
@@ -421,10 +434,13 @@ test("wallet detail route on the real root page: deep links, list->detail->ledge
   } finally {
     socket?.close();
     if (chrome && chrome.exitCode === null) {
-      chrome.kill();
-      await new Promise((resolve) => chrome.once("exit", resolve));
+      chrome.kill("SIGKILL");
+      await Promise.race([
+        new Promise((resolve) => chrome.once("exit", resolve)),
+        new Promise((resolve) => setTimeout(resolve, 3_000)),
+      ]);
     }
     await server?.close();
-    await rm(chromeProfile, { recursive: true, force: true });
+    await rm(chromeProfile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
   }
 });

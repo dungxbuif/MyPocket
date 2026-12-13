@@ -803,7 +803,7 @@ test("existing-row Travel link on the real root page: eligibility, wire contract
       await new Promise((resolve) => chrome.once("exit", resolve));
     }
     await server?.close();
-    await rm(chromeProfile, { recursive: true, force: true });
+    await rm(chromeProfile, { recursive: true, force: true, maxRetries: 30, retryDelay: 100 }).catch(() => undefined);
   }
 });
 

@@ -799,6 +799,6 @@ test("MonthDetailPanel owner isolation: real Chromium against the real panel", {
       await new Promise(resolve => chrome.once("exit", resolve));
     }
     await server?.close();
-    await rm(chromeProfile, { recursive: true, force: true });
+    await rm(chromeProfile, { recursive: true, force: true, maxRetries: 30, retryDelay: 100 }).catch(() => undefined);
   }
 });

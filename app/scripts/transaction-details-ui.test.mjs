@@ -540,7 +540,7 @@ test("Quick Add detail fields: create, edit, clear, duplicate, capability gate, 
   } finally {
     try { socket?.close(); } catch { /* already gone */ }
     try { chrome?.kill("SIGKILL"); } catch { /* already gone */ }
-    await rm(chromeProfile, { recursive: true, force: true }).catch(() => undefined);
+    await rm(chromeProfile, { recursive: true, force: true, maxRetries: 30, retryDelay: 100 }).catch(() => undefined);
     await server.close();
   }
 });

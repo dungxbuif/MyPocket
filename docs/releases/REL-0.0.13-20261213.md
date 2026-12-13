@@ -2,8 +2,9 @@
 artifact_type: release_note
 version: 0.0.13
 date: 2026-12-13
-status: in_progress
+status: failed
 source_tag: prod-0.0.13
+superseded_by: prod-0.0.14
 ---
 
 # MyPocket 0.0.13 — Web parity continuation, schema 64 reminders, ECharts Reports & mobile layout parity
@@ -62,9 +63,21 @@ See [CHANGELOG.md](CHANGELOG.md) and [VALIDATION_MATRIX.md](../work/VALIDATION_M
 
 ## Production acceptance
 
-Pending protected GitLab app pipeline, ops deployment pipeline, schema 64
-migration verification, and public read-only smoke checks on
-`https://money.dungxbuif.com`.
+Not promoted or deployed. Protected GitLab Pipeline `#178` passed `release:main`,
+`test:backend`, `test:promotion`, and `test:web`, then failed in
+`test:web:browser` (Job `#609`, 217/225):
+
+1. `app/scripts/wallet-detail-route-ui.test.mjs` timed out waiting for the
+   refreshed detail history because its fixture row lacked `version: 1` and its
+   mock `/api/v1/sync/capabilities` and `PATCH /api/v1/transactions/:id`
+   predated versioned `QuickAddSheet` mutation receipts.
+2. Six passing Chromium suites (`ai-advisor-budget-confirmation-ui`,
+   `ai-advisor-generic-confirmation-ui`, `ai-advisor-jar-assignment-ui`,
+   `daily-reminder-ui`, `pwa-offline-bootstrap`) threw `ENOTEMPTY` on
+   `rmdir .../Default` during temporary profile teardown under Linux ARM64
+   Docker.
+
+Superseded by `prod-0.0.14` ([REL-0.0.14-20261213.md](REL-0.0.14-20261213.md)).
 
 ## Known issues
 
