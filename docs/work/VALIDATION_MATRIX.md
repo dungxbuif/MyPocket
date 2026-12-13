@@ -16,6 +16,12 @@ shared_fields:
 updated: 2026-12-12
 ---
 
+## Final parity and OpenCode API skill check — 2026-12-13
+
+Release `prod-0.0.15` records successful local `scripts/test-local.sh`, iOS Simulator visual review and public read-only host checks. These establish the current web implementation and release path; authenticated production UAT, configured FPT provider generation and real-device Web Push remain open. The historical [parity matrix](tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md) now carries a current checkpoint above its older row-level evidence.
+
+The new project skill `.opencode/skills/mypocket-api` documents the current Swagger, MCP catalog, AI entry/advisor, monthly/savings reports, transactions, jars, Travel and portfolio routes. All 12 selected routes matched `backend/docs/swagger.json`; production `/api/v1/health` and `/api/v1/docs/doc.json` returned HTTP 200, and 7/7 selected routes appeared in live Swagger. Public Swagger document mounting and MCP registration were checked in `backend/cmd/api/main.go` and `application_router.go`. `sh scripts/test-local.sh` passed backend packages, promotion contract, npm audit, design/typecheck/build, and Chromium 225/225. OpenCode FPT GLM-5.3 and DeepSeek-V4.1-Flash both returned `Access denied` before the agent loaded the skill, so model-level skill invocation remains unverified until provider access is restored. See [skill ticket](tickets/OPENCODE-MYPOCKET-API-SKILL-20261213.md).
+
 ## Reports & Overview ECharts + Mobile Layout Parity — local, 2026-12-13
 
 Upgraded web chart primitives and report UX using tree-shaken lazy-loaded Apache ECharts (`echarts/core`), `@number-flow/react`, and `motion` (`motion/react`), plus aligned web shell headers, top `WalletScopeSelector` placement, and grouped Account menu sections with native mobile (`MonthlyReportsView.swift`, `MoreView.swift`, `SecondaryFeatureViews.swift`). See [design](tickets/WEB-REPORTS-ECHARTS-UI-20261213-DETAIL_DESIGN.md).

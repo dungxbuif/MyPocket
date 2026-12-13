@@ -10,6 +10,10 @@ shared_fields: [status]
 
 # Changelog
 
+## Documentation and agent integration — 2026-12-13
+
+- Added a project-discoverable OpenCode MyPocket API skill for the current Swagger/MCP and owner-safe REST workflows. Corrected web and AI-readable guidance for the Hũ tab, capability-gated transaction reminders and ordinary transaction offline queue. This documentation update does not change the deployed `prod-0.0.15` application.
+
 ## Unreleased: Web Reports ECharts redesign & Mobile Layout Parity — 2026-12-13
 
 - **Reports & Overview Interactive Charts (`WEB-REPORTS-ECHARTS-UI-20261213`):**

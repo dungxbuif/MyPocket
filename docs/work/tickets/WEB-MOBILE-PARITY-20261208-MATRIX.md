@@ -9,6 +9,10 @@ source: WEB-MOBILE-PARITY-20261208
 
 # Web–Mobile parity matrix (Task 1)
 
+## Final comparison checkpoint (2026-12-13)
+
+Source branch `codex/mypocket-parity-continuation` is clean at release receipt `prod-0.0.15` before the OpenCode skill documentation update. The latest release records local iOS Simulator side-by-side review for Overview, Transactions, Budgets, Account, Reports and Portfolio; full local backend/web/Chromium gates and a successful ops deployment. The release receipt separately confirms public host/deep-link/assets/health, not an authenticated production user journey. The older rows below are historical baseline evidence and contain pre-release wording (for example Budgets in bottom navigation and a read-only web reminder). The current bottom navigation has Hũ, with Budgets under Account; web per-transaction reminder editing is capability/Push/permission gated. Remaining acceptance is real-device OS push, configured FPT-provider generation and authenticated deployed-host UAT. See [release 0.0.15](../../releases/REL-0.0.15-20261213.md), [validation](../VALIDATION_MATRIX.md), [OpenCode skill ticket](OPENCODE-MYPOCKET-API-SKILL-20261213.md).
+
 Task 1 of [implementation plan](../../superpowers/plans/2026-12-08-mypocket-web-port.md): map every native `MoreDestination` and main-shell action to the root `app/` web route, service and behavior, with proof status and named missing browser acceptance checks. Spec: [detail design](WEB-MOBILE-PARITY-20261208-DETAIL_DESIGN.md).
 
 Proof statuses: `present` = web implementation exists with code/contract evidence; `partial` = web surface exists but is incomplete versus native; `absent` = no web route/service/panel; `platform-specific` = native-only capability with no meaningful web equivalent.
