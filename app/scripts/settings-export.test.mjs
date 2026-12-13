@@ -23,7 +23,7 @@ const previousFetch = globalThis.fetch;
 const previousLocalStorage = globalThis.localStorage;
 const previousSessionStorage = globalThis.sessionStorage;
 
-let storedSession = { token: "owner-a-token", user: { id: "owner-a", name: "A", email: "a@example.test", timezone: "Asia/Ho_Chi_Minh", timezone_confirmed: true, created_at: "2026-01-01T00:00:00Z" } };
+let storedSession = { token: "owner-a-token", sessionInstanceID: "sess-owner-a", user: { id: "owner-a", name: "A", email: "a@example.test", timezone: "Asia/Ho_Chi_Minh", timezone_confirmed: true, created_at: "2026-01-01T00:00:00Z" } };
 const storageWrites = [];
 
 globalThis.localStorage = {
@@ -214,10 +214,10 @@ test("an owner token switch is picked up per request; the previous owner's token
   responder = ledgerResponder([]);
   await service.fetchOwnerLedgerSnapshot(TIMEZONE);
   assert.equal(calls[0].options.headers.get("Authorization"), "Bearer owner-a-token");
-  storedSession = { token: "owner-b-token", user: { id: "owner-b", name: "B", email: "b@example.test", timezone: "Asia/Ho_Chi_Minh", timezone_confirmed: true, created_at: "2026-01-01T00:00:00Z" } };
+  storedSession = { token: "owner-b-token", sessionInstanceID: "sess-owner-b", user: { id: "owner-b", name: "B", email: "b@example.test", timezone: "Asia/Ho_Chi_Minh", timezone_confirmed: true, created_at: "2026-01-01T00:00:00Z" } };
   await service.fetchOwnerLedgerSnapshot(TIMEZONE);
   assert.equal(calls[3].options.headers.get("Authorization"), "Bearer owner-b-token");
-  storedSession = { token: "owner-a-token", user: { id: "owner-a", name: "A", email: "a@example.test", timezone: "Asia/Ho_Chi_Minh", timezone_confirmed: true, created_at: "2026-01-01T00:00:00Z" } };
+  storedSession = { token: "owner-a-token", sessionInstanceID: "sess-owner-a", user: { id: "owner-a", name: "A", email: "a@example.test", timezone: "Asia/Ho_Chi_Minh", timezone_confirmed: true, created_at: "2026-01-01T00:00:00Z" } };
 });
 
 // --- Orchestration: BOM, filename, empty, errors ---

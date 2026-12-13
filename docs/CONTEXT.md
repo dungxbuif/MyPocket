@@ -30,6 +30,7 @@ Upgraded `/reports` and `/` (Overview) charts with tree-shaken lazy-loaded Apach
 - `AccountPanel` menu rows are grouped into native sections (`Ví`, `Ghi giao dịch thông minh`, `Định kì & Tiện ích`, `Riêng của MyPocket`, `Hỗ trợ & Cài đặt`).
 - `/reports` adds `Thu / Chi` vs `Dòng tiền` Waterfall, `Vùng / Cột / Tích lũy / Lịch nhiệt` Calendar Heatmap + `Theo ngày / Theo tuần` granularity, `Vòng tròn / Bản đồ khối` Treemap with real `/api/v1/reports/monthly/transactions` drill-down, Money Insider `Chi/Thu` gauge, and the `Tiết kiệm & Mục tiêu` (`/api/v1/reports/savings`) tab with goal/surplus drill-down.
 - Verified with `npm audit --audit-level=high`, `check:design`, `test:design`, `typecheck`, `build`, `test:reports-owner-switch` (15/15), `test:reports-real-api` (1/1), `test:overview-shortcuts` (3/3), `test:native-shell-navigation` (3/3), `test:native-shell-navigation-ui` (3/3), `test:pwa-offline-bootstrap` (1/1), `test:release-gate`, and live visual browser UAT.
+- **CI/Release readiness (2026-12-13):** Updated `.gitlab-ci.yml` `MYPOCKET_MIGRATION_VERSION` to `"64"`, fixed `sessionInstanceID` fixture writes in `settings-export.test.mjs` and `api-keys.test.mjs`, wired all 12 new Alpine/Chromium parity suites into `.gitlab-ci.yml` (with root-Linux Chromium guards), and passed full `test:web` (306/306), new Chromium suites (50/50), `test:promotion`, and `CGO_ENABLED=0 go test ./...` (17/17 packages). Branch is clean and ready for merge/release.
 
 ## Web parity continuation checkpoint — local, 2026-12-12
 

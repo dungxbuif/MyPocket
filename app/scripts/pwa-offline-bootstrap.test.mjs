@@ -237,7 +237,11 @@ async function withBrowser(run) {
     const assetURLs = assetURLsFromHTML(html);
     assert.ok(assetURLs.length > 0, "the built index.html references hashed /assets/ bundles");
 
-    const chromeArgs = ["--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "about:blank"];
+    const chromeArgs = ["--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-background-timer-throttling", "--disable-renderer-backgrounding"];
+    if (process.platform === "linux" && typeof process.getuid === "function" && process.getuid() === 0) {
+      chromeArgs.push("--no-sandbox", "--disable-dev-shm-usage");
+    }
+    chromeArgs.push("--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "about:blank");
     chrome = spawn(chromePath, chromeArgs, { stdio: ["ignore", "ignore", "pipe"] });
     const endpoint = await new Promise((resolve, reject) => {
       let output = "";

@@ -20,7 +20,7 @@ const previousFetch = globalThis.fetch;
 const previousLocalStorage = globalThis.localStorage;
 const previousSessionStorage = globalThis.sessionStorage;
 
-let storedSession = { token: "owner-a-token", user: { id: "owner-a", name: "A", email: "a@example.test", timezone: "Asia/Ho_Chi_Minh", timezone_confirmed: true, created_at: "2026-01-01T00:00:00Z" } };
+let storedSession = { token: "owner-a-token", sessionInstanceID: "sess-owner-a", user: { id: "owner-a", name: "A", email: "a@example.test", timezone: "Asia/Ho_Chi_Minh", timezone_confirmed: true, created_at: "2026-01-01T00:00:00Z" } };
 const storageWrites = [];
 
 globalThis.localStorage = {
@@ -160,7 +160,7 @@ test("owner switch: every call reads the currently stored session token", async 
   responder = () => new Response(JSON.stringify({ data: [] }), { status: 200, headers: { "content-type": "application/json" } });
   await api.fetchAPIKeys();
   assert.equal(calls[0].options.headers.get("Authorization"), "Bearer owner-a-token");
-  storedSession = { token: "owner-b-token", user: { id: "owner-b", name: "B", email: "b@example.test", timezone: "Asia/Ho_Chi_Minh", timezone_confirmed: true, created_at: "2026-01-01T00:00:00Z" } };
+  storedSession = { token: "owner-b-token", sessionInstanceID: "sess-owner-b", user: { id: "owner-b", name: "B", email: "b@example.test", timezone: "Asia/Ho_Chi_Minh", timezone_confirmed: true, created_at: "2026-01-01T00:00:00Z" } };
   await api.revokeAPIKey("key-1");
   assert.equal(calls[1].options.headers.get("Authorization"), "Bearer owner-b-token", "the next owner's request can never reuse the previous token");
 });

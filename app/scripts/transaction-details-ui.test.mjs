@@ -320,7 +320,12 @@ test("Quick Add detail fields: create, edit, clear, duplicate, capability gate, 
   try {
     await server.listen();
     const port = server.httpServer.address().port;
-    chrome = spawn(chromePath, ["--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+    const chromeArgs = ["--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-background-timer-throttling", "--disable-renderer-backgrounding"];
+    if (process.platform === "linux" && typeof process.getuid === "function" && process.getuid() === 0) {
+      chromeArgs.push("--no-sandbox", "--disable-dev-shm-usage");
+    }
+    chromeArgs.push("--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "about:blank");
+    chrome = spawn(chromePath, chromeArgs, { stdio: ["ignore", "ignore", "pipe"] });
     const endpoint = await new Promise((resolve, reject) => {
       let output = "";
       const timeout = setTimeout(() => reject(new Error("Chrome startup timeout")), 15000);

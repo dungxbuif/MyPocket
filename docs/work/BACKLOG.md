@@ -22,6 +22,7 @@ updated: 2026-12-12
 
 - **DONE (local, verified):** `WEB-REPORTS-ECHARTS-UI-20261213` — upgraded `/reports` and `/` (Overview) visualizations using tree-shaken lazy-loaded Apache ECharts (`echarts/core`), `@number-flow/react`, and `motion` (Bar, Cashflow Waterfall, Area/Bar/Cumulative/Calendar Heatmap, Donut/Treemap with real `/reports/monthly/transactions` drill-down, Money Insider Gauge, `Tiết kiệm & Mục tiêu` tab via `/reports/savings` + drill-down, Overview sparkline & gauge).
 - **DONE (local, verified):** Mobile layout alignment — `WalletScopeSelector` anchored at top of `/reports` and `/account/groups`, `AppHeader` restricted to `/` and `/account`, unified `PageBackHeader` on `/reports` and `/account/*` sub-routes, and `AccountPanel` grouped into native mobile sections.
+- **DONE (local, verified):** CI/release readiness — `.gitlab-ci.yml` `MYPOCKET_MIGRATION_VERSION` bumped to `"64"`, `settings-export.test.mjs` (17/17) & `api-keys.test.mjs` session fixtures fixed, and all 12 Alpine/Chromium parity suites wired and verified green (306/306 unit + 50/50 browser + 17/17 Go packages + promotion contract).
 
 ## Web parity continuation resolved items — 2026-12-12
 

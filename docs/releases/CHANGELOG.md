@@ -27,6 +27,11 @@ shared_fields: [status]
   `AppHeader` (`Tổng số dư`) to `/` and `/account`, added unified `PageBackHeader`
   across `/reports` and `/account/*` sub-routes, and grouped `AccountPanel` into
   native mobile sections matching `MoreView.swift`.
+- **CI & Release Readiness:** Updated `.gitlab-ci.yml`
+  `MYPOCKET_MIGRATION_VERSION` to `"64"`, fixed `sessionInstanceID` storage
+  fixture assertions in `settings-export.test.mjs` and `api-keys.test.mjs`, and
+  wired all 12 new Alpine/Chromium parity suites into `test:web` and
+  `test:web:browser` (with root-Linux Chromium guards).
 
 ## Unreleased: Web parity continuation (Travel real-API, repeat-edit 409 fix, Assistant omitted-fields, Reminder worker sender, PWA offline bootstrap) — 2026-12-12
 

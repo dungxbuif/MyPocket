@@ -13,7 +13,7 @@ default:
   tags: [ci-build]
 
 variables:
-  MYPOCKET_MIGRATION_VERSION: "63"
+  MYPOCKET_MIGRATION_VERSION: "64"
 
 release:main:
   stage: validate
@@ -66,6 +66,8 @@ test:web:
     - npm run test:design
     - node --test scripts/pwa-release-gate.test.mjs
     - node scripts/ai-entry.test.mjs
+    - node scripts/travel-contract.test.mjs
+    - node scripts/travel-manual-link-service.test.mjs
     - >-
       node --test --test-concurrency=1 scripts/ci-chrome-placement.test.mjs
       scripts/obligations.test.mjs scripts/obligations-ui.test.mjs
@@ -85,6 +87,10 @@ test:web:
       scripts/sync-capabilities.test.mjs
       scripts/offline-receipts.test.mjs
       scripts/offline-sender.test.mjs
+      scripts/client-transaction-id.test.mjs
+      scripts/transaction-ledger-projection.test.mjs
+      scripts/quick-add-queue-status.test.mjs
+      scripts/transaction-details.test.mjs
       scripts/owner-scope-storage.test.mjs
       scripts/insider-auth.test.mjs scripts/portfolio-auth.test.mjs
       scripts/portfolio-correction-service.test.mjs
@@ -138,7 +144,13 @@ test:web:browser:
       scripts/daily-reminder-ui.test.mjs
       scripts/ai-advisor-sse-refresh-ui.test.mjs
       scripts/ai-advisor-jar-assignment-ui.test.mjs
+      scripts/ai-advisor-budget-confirmation-ui.test.mjs
+      scripts/ai-advisor-generic-confirmation-ui.test.mjs
       scripts/jar-assistant-handoff-ui.test.mjs
+      scripts/transaction-details-ui.test.mjs
+      scripts/travel-visible-parity-ui.test.mjs
+      scripts/travel-manual-link-ui.test.mjs
+      scripts/pwa-offline-bootstrap.test.mjs
 
 build:image:
   stage: build
