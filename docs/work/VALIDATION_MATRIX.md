@@ -16,6 +16,17 @@ shared_fields:
 updated: 2026-12-12
 ---
 
+## OpenClaw MyPocket skill correction — 2026-12-13
+
+| Gate | Result |
+| --- | --- |
+| Mistaken OpenCode skill removal | PASS: `be10d96a` reverts `e9557d2d`; `.opencode/skills/mypocket-api` no longer exists. |
+| Current MCP names | PASS: 86/86 backticked tool names in the OpenClaw skill reference match `backend/internal/controller/http/mcp_operation_catalog.go`. |
+| Installed skill discovery | PASS: `openclaw skills info mypocket-finance --json` reports `source=openclaw-workspace`, `eligible=true`, `modelVisible=true` and the intended `SKILL.md` path. |
+| Credential/finance effects | No credential file was read, no MyPocket record was queried or mutated, and no runtime configuration changed. |
+
+See [work item](tickets/OPENCLAW-MYPOCKET-FINANCE-SKILL-20261213.md).
+
 ## Reports & Overview ECharts + Mobile Layout Parity — local, 2026-12-13
 
 Upgraded web chart primitives and report UX using tree-shaken lazy-loaded Apache ECharts (`echarts/core`), `@number-flow/react`, and `motion` (`motion/react`), plus aligned web shell headers, top `WalletScopeSelector` placement, and grouped Account menu sections with native mobile (`MonthlyReportsView.swift`, `MoreView.swift`, `SecondaryFeatureViews.swift`). See [design](tickets/WEB-REPORTS-ECHARTS-UI-20261213-DETAIL_DESIGN.md).

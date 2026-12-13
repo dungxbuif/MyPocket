@@ -22,6 +22,10 @@ shared_fields:
 updated: 2026-12-12
 ---
 
+## OpenClaw MyPocket skill correction — 2026-12-13
+
+The owner corrected the target from OpenCode to OpenClaw. Commit `be10d96a` reverts the mistaken OpenCode skill/documentation commit. The installed `~/.openclaw/workspace/skills/mypocket-finance/SKILL.md` now points to a task-oriented MCP tool map covering the current API families. All 86 listed tool names match the backend operation catalog; OpenClaw reports the installed workspace skill eligible and visible. No application/API behavior changed. See [work item](work/tickets/OPENCLAW-MYPOCKET-FINANCE-SKILL-20261213.md) and [validation](work/VALIDATION_MATRIX.md).
+
 ## Web Reports ECharts & Mobile Layout Parity — local, 2026-12-13
 
 Upgraded `/reports` and `/` (Overview) charts with tree-shaken lazy-loaded Apache ECharts (`echarts/core`), `@number-flow/react` animated VND readouts, and `motion` transitions, and aligned web shell/page layouts with native mobile (`MonthlyReportsView.swift`, `MoreView.swift`, `SecondaryFeatureViews.swift`):

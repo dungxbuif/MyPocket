@@ -10,6 +10,10 @@ shared_fields: [status]
 
 # Changelog
 
+## Agent skill documentation — 2026-12-13
+
+- Corrected the target from OpenCode to the installed OpenClaw `mypocket-finance` skill, added a current MCP tool map, and reverted the mistaken OpenCode-only commit. MyPocket application and API behavior are unchanged.
+
 ## Unreleased: Web Reports ECharts redesign & Mobile Layout Parity — 2026-12-13
 
 - **Reports & Overview Interactive Charts (`WEB-REPORTS-ECHARTS-UI-20261213`):**

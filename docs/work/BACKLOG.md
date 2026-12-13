@@ -18,6 +18,10 @@ shared_fields:
 updated: 2026-12-12
 ---
 
+## OpenClaw MyPocket skill correction — 2026-12-13
+
+- **VERIFIED:** `OPENCLAW-MYPOCKET-FINANCE-SKILL-20261213` — mistaken OpenCode skill reverted; installed OpenClaw `mypocket-finance` skill updated for current MCP tool families. OpenClaw discovery passes and 86/86 referenced tool names match the backend catalog. No MyPocket runtime, API or UI change.
+
 ## Web Reports ECharts & Mobile Layout Parity — 2026-12-13
 
 - **DONE (local, verified):** `WEB-REPORTS-ECHARTS-UI-20261213` — upgraded `/reports` and `/` (Overview) visualizations using tree-shaken lazy-loaded Apache ECharts (`echarts/core`), `@number-flow/react`, and `motion` (Bar, Cashflow Waterfall, Area/Bar/Cumulative/Calendar Heatmap, Donut/Treemap with real `/reports/monthly/transactions` drill-down, Money Insider Gauge, `Tiết kiệm & Mục tiêu` tab via `/reports/savings` + drill-down, Overview sparkline & gauge).
