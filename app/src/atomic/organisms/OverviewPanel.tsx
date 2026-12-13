@@ -97,6 +97,14 @@ export function OverviewPanel({ masked, refreshKey = 0 }: { masked: boolean; ref
   return (
     <>
       <SurfaceCard radius="reference" padding="lg">
+        <SectionTitle title="Ví của tôi" action="Quản lý" onAction={() => void navigate({ to: "/account/wallets" })} />
+        {wallets.length === 0 ? <StatusMessage variant="plain">Chưa có ví.</StatusMessage> : <div className="mt-3 divide-y divide-row">{wallets.slice(0, 3).map((wallet) => <WalletCard key={wallet.id} wallet={wallet} masked={masked} onActivate={() => void navigate({ to: "/account/wallets" })} />)}</div>}
+      </SurfaceCard>
+
+      {!monthLoading && !monthError && monthSummary ? <OverviewReportCard summary={monthSummary} week={weekTotals} sparkline={recentExpenseSparkline} masked={masked} onOpen={() => void navigate({ to: "/reports" })} /> : null}
+      {insider ? <OverviewMoneyInsiderCard value={insider} masked={masked} onOpen={() => void navigate({ to: "/reports" })} /> : null}
+
+      <SurfaceCard radius="reference" padding="lg">
         <SectionTitle title="Tổng kết tháng" action="Xem chi tiết" onAction={() => void navigate({ to: "/months/$month", params: { month } })} />
         {monthLoading ? <StatusMessage variant="plain">Đang tải tổng kết tháng...</StatusMessage> : null}
         {monthError ? <div className="space-y-2"><StatusMessage tone="danger" variant="plain">Không tải được tổng kết tháng.</StatusMessage><BaseButton variant="ghost" size="sm" onClick={() => setMonthRetry((value) => value + 1)}>Thử lại</BaseButton></div> : null}
@@ -107,13 +115,6 @@ export function OverviewPanel({ masked, refreshKey = 0 }: { masked: boolean; ref
           <BaseButton variant="ghost" size="sm" className="mt-2" onClick={() => void navigate({ to: "/jars", search: { month } })}>Hũ tháng</BaseButton>
         </> : null}
       </SurfaceCard>
-      <SurfaceCard radius="reference" padding="lg">
-        <SectionTitle title="Ví của tôi" action="Quản lý" onAction={() => void navigate({ to: "/account/wallets" })} />
-        {wallets.length === 0 ? <StatusMessage variant="plain">Chưa có ví.</StatusMessage> : <div className="mt-3 divide-y divide-row">{wallets.slice(0, 3).map((wallet) => <WalletCard key={wallet.id} wallet={wallet} masked={masked} onActivate={() => void navigate({ to: "/account/wallets" })} />)}</div>}
-      </SurfaceCard>
-
-      {insider ? <OverviewMoneyInsiderCard value={insider} masked={masked} onOpen={() => void navigate({ to: "/reports" })} /> : null}
-      {!monthLoading && !monthError && monthSummary ? <OverviewReportCard summary={monthSummary} week={weekTotals} sparkline={recentExpenseSparkline} masked={masked} onOpen={() => void navigate({ to: "/reports" })} /> : null}
 
       <SurfaceCard radius="reference" padding="lg">
         <SectionTitle title="Giao dịch gần đây" action="Xem tất cả" onAction={() => void navigate({ to: "/transactions" })} />

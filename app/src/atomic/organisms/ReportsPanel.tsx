@@ -237,7 +237,7 @@ export function ReportsPanel({ ownerID, masked, requestedMonth, onMonthChange }:
       <div className="space-y-4">
         <div className="space-y-4">
           <MotionReveal>
-            <SurfaceCard padding="md">
+            <SurfaceCard radius="reference" padding="lg">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <SectionTitle title="Tổng quan báo cáo" action={reportMonthLabel(month)} />
                 {savingsRatePercent != null ? (
@@ -249,6 +249,25 @@ export function ReportsPanel({ ownerID, masked, requestedMonth, onMonthChange }:
               </div>
 
               <div className="mt-3">
+                <Text size="xs" tone="secondary">Chênh lệch thu–chi</Text>
+                <div className="mt-0.5">
+                  <AnimatedAmount
+                    amount={report.totals.net}
+                    masked={masked}
+                    signed
+                    size="2xl"
+                    weight="extrabold"
+                    tone={report.totals.net < 0 ? "danger" : "action"}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2 text-center">
+                <Metric label="Thu nhập" amount={report.totals.income} tone="action" masked={masked} />
+                <Metric label="Chi tiêu" amount={report.totals.expense} tone="danger" masked={masked} />
+              </div>
+
+              <div className="mt-4">
                 <SegmentedControl
                   size="sm"
                   ariaLabel="Chế độ biểu đồ tổng quan"
@@ -281,19 +300,11 @@ export function ReportsPanel({ ownerID, masked, requestedMonth, onMonthChange }:
                   />
                 </>
               )}
-
-              <div className="mt-4 grid grid-cols-2 gap-2 text-center">
-                <Metric label="Chi tiêu" amount={report.totals.expense} tone="danger" masked={masked} />
-                <Metric label="Thu nhập" amount={report.totals.income} tone="action" masked={masked} />
-                <div className="col-span-2">
-                  <Metric label="Chênh lệch" amount={report.totals.net} tone="ink" masked={masked} size="base" />
-                </div>
-              </div>
             </SurfaceCard>
           </MotionReveal>
 
           <MotionReveal delay={0.04}>
-            <SurfaceCard padding="md">
+            <SurfaceCard radius="reference" padding="lg">
               <SectionTitle title="Xu hướng chi tiêu" action={reportMonthLabel(month)} />
               <div className="mt-3 space-y-2">
                 <SegmentedControl
@@ -331,7 +342,7 @@ export function ReportsPanel({ ownerID, masked, requestedMonth, onMonthChange }:
           </MotionReveal>
 
           <MotionReveal delay={0.08}>
-            <SurfaceCard padding="md">
+            <SurfaceCard radius="reference" padding="lg">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <SectionTitle title="Theo nhóm" action={categorySlices.length ? `${categorySlices.length} danh mục` : undefined} />
               </div>
@@ -385,7 +396,7 @@ export function ReportsPanel({ ownerID, masked, requestedMonth, onMonthChange }:
             ) : null}
 
             <MotionReveal delay={0.12}>
-              <SurfaceCard padding="md">
+              <SurfaceCard radius="reference" padding="lg">
                 <SectionTitle title="Hoạt động trong tháng" />
                 <Text size="sm" tone="secondary" className="mt-2">
                   {report.totals.transaction_count} giao dịch được tính vào báo cáo. Chuyển ví và điều chỉnh số dư không làm tăng thu/chi.
@@ -420,7 +431,7 @@ export function ReportsPanel({ ownerID, masked, requestedMonth, onMonthChange }:
     savingsContent = (
       <div className="space-y-4">
         <MotionReveal>
-          <SurfaceCard padding="md">
+          <SurfaceCard radius="reference" padding="lg">
             <SectionTitle title="Thặng dư tài khoản" action={reportMonthLabel(month)} />
             {surplusRate != null ? (
               <div className="mt-2">
@@ -465,7 +476,7 @@ export function ReportsPanel({ ownerID, masked, requestedMonth, onMonthChange }:
         </MotionReveal>
 
         <MotionReveal delay={0.05}>
-          <SurfaceCard padding="md">
+          <SurfaceCard radius="reference" padding="lg">
             <SectionTitle title="Tổng quan ví mục tiêu" action={`${goals.items.length} ví`} />
             <BaseBarChart
               values={[Math.round(goals.opening_balance / goalMax * 100), Math.round(goals.closing_balance / goalMax * 100)]}
@@ -594,7 +605,7 @@ function InsiderCard({ value, masked }: { value: InsiderSummary; masked: boolean
   const maxTopCategory = Math.max(1, ...value.top_categories.map((cat) => cat.amount));
 
   return (
-    <SurfaceCard padding="md">
+    <SurfaceCard radius="reference" padding="lg">
       <SectionTitle title="Money Insider" action={value.estimated ? "Ước tính" : "Từ ledger thật"} />
       <Text size="sm" tone="secondary" className="mt-2">
         {value.expense_delta > 0

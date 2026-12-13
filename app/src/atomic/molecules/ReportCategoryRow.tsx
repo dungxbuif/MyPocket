@@ -1,6 +1,5 @@
 import { ChevronRight } from "lucide-react";
 import { BaseButton } from "../atoms/BaseButton";
-import { Progress } from "../atoms/Progress";
 import { Text } from "../atoms/Text";
 import { AnimatedAmount } from "../atoms/AnimatedAmount";
 
@@ -35,28 +34,21 @@ export function ReportCategoryRow({
   const sharePercent = Math.max(0, Math.min(100, shareBps / 100));
   const color = CHART_SERIES_VARS[colorIndex % CHART_SERIES_VARS.length];
   return (
-    <div className="space-y-1.5 border-b border-line pb-3 last:border-b-0 last:pb-0">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} />
-          <div className="min-w-0 flex-1">
-            <Text weight="semibold" className="truncate">{name}</Text>
-            <Text size="xs" tone="secondary">
-              Chi · {transactionCount} giao dịch · {sharePercent.toFixed(1)}%
-            </Text>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <AnimatedAmount amount={amount} masked={masked} size="sm" weight="semibold" tone="danger" />
-          <ChevronRight size={15} className="text-muted" aria-hidden />
+    <div className="flex items-center justify-between gap-2 border-b border-line py-2.5 last:border-b-0 last:pb-0">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} />
+        <div className="min-w-0 flex-1">
+          <Text weight="semibold" className="truncate">{name}</Text>
+          <Text size="xs" tone="secondary">
+            Chi · {transactionCount} giao dịch
+          </Text>
         </div>
       </div>
-      <div className="flex items-center gap-3">
-        <div className="flex-1">
-          <Progress value={sharePercent} label={`Tỷ trọng ${name}`} />
-        </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <Text as="span" size="xs" tone="secondary" numeric>{sharePercent.toFixed(1)}%</Text>
+        <AnimatedAmount amount={amount} masked={masked} size="sm" weight="semibold" tone="danger" />
         <BaseButton variant="ghost" size="sm" onClick={onSelect} aria-label={`Xem giao dịch nhóm ${name}`}>
-          Xem giao dịch
+          <ChevronRight size={16} aria-hidden />
         </BaseButton>
       </div>
     </div>

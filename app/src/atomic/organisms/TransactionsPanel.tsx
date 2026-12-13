@@ -1,4 +1,4 @@
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, Search } from "lucide-react";
 import { BaseCheckbox } from "../atoms/BaseCheckbox";
 import { BaseModal } from "../atoms/BaseModal";
 import { BaseSelect, BaseTextInput, FormField } from "../atoms/FormField";
@@ -250,10 +250,44 @@ export function TransactionsPanel({ refreshKey = 0, ownerID = "", queueRows = []
     provisionalCreate: editingQueuedCreateRowID !== null,
   });
 
+  const scopeBalance = selectedWallet
+    ? selectedWallet.current_balance
+    : wallets.filter((wallet) => wallet.is_in_total).reduce((sum, wallet) => sum + wallet.current_balance, 0);
+  const periodIncome = visible.filter((item) => item.type === "income").reduce((sum, item) => sum + item.amount, 0);
+  const periodExpense = visible.filter((item) => item.type === "expense").reduce((sum, item) => sum + item.amount, 0);
+  const periodNet = periodIncome - periodExpense;
+
   return (
     <section className="space-y-3">
-      <ScreenHeader title={COPY.title} action={<BaseButton variant="chip" size="sm" aria-label="Tùy chọn giao dịch" onClick={() => setMenu(true)}><MoreHorizontal size={20} /></BaseButton>} />
-      <WalletScopeSelector wallets={wallets} selectedID={walletFilter || null} onSelect={id => selectWallet(id ?? "")} onAdd={() => void navigate({ to: "/account/wallets" })} onEdit={() => void navigate({ to: "/account/wallets" })} />
+      <ScreenHeader
+        leading={
+          <WalletScopeSelector
+            wallets={wallets}
+            selectedID={walletFilter || null}
+            onSelect={id => selectWallet(id ?? "")}
+            onAdd={() => void navigate({ to: "/account/wallets" })}
+            onEdit={() => void navigate({ to: "/account/wallets" })}
+          />
+        }
+        action={
+          <>
+            {!isGoalWallet && !isCreditWallet && !searchAvailable ? (
+              <BaseButton variant="chip" size="sm" aria-label="Tìm giao dịch" onClick={() => void navigate({ to: "/transactions", search: { ...(walletFilter ? { wallet_id: walletFilter } : {}), search: "1" } })}>
+                <Search size={18} />
+              </BaseButton>
+            ) : null}
+            <BaseButton variant="chip" size="sm" aria-label="Tùy chọn giao dịch" onClick={() => setMenu(true)}>
+              <MoreHorizontal size={20} />
+            </BaseButton>
+          </>
+        }
+      />
+      {!isGoalWallet && !isCreditWallet && wallets.length > 0 ? (
+        <SurfaceCard radius="reference" padding="md">
+          <Text size="xs" tone="secondary">Số dư</Text>
+          <Text numeric size="xl" weight="extrabold" tone="heading" className="mt-0.5">{formatVND(scopeBalance)}</Text>
+        </SurfaceCard>
+      ) : null}
       {!isGoalWallet && !isCreditWallet ? <LedgerPeriodSelector mode={periodMode} range={periodRange} weekOffset={weekOffset} onModeChange={selectPeriodMode} onPreviousWeek={() => setWeekOffset(value => value - 1)} onNextWeek={() => setWeekOffset(value => Math.min(value + 1, 0))} onEditCustom={openCustomPeriod} /> : null}
       {searchAvailable ? <SurfaceCard tone="form" padding="md"><div className="space-y-3"><FormField label={COPY.searchField}><BaseTextInput aria-label={COPY.searchField} value={searchQuery} placeholder="Tên danh mục, ghi chú, người, ví, hũ hoặc số tiền" onChange={(event) => setSearchQuery(event.target.value)} /></FormField><FormField label={COPY.searchType}><BaseSelect aria-label={COPY.searchType} value={searchType} onChange={(event) => setSearchType(event.target.value)}><option value="">{COPY.searchAll}</option><option value="expense">Khoản chi</option><option value="income">Khoản thu</option><option value="adjustment">Điều chỉnh số dư</option></BaseSelect></FormField><FormField label={COPY.searchCategory}><BaseSelect aria-label={COPY.searchCategory} value={searchCategoryID} onChange={(event) => setSearchCategoryID(event.target.value)}><option value="">{COPY.searchAll}</option>{categories.filter(category => category.is_active !== false).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</BaseSelect></FormField><Text size="xs" tone="secondary">Phạm vi: {searchScopeLabel}. Tìm kiếm chỉ chạy trên dữ liệu đã tải, không gọi máy chủ.</Text><div className="flex justify-between gap-2"><BaseButton variant="ghost" size="sm" disabled={!hasSearchFilter} onClick={clearSearch}>{COPY.searchClear}</BaseButton><BaseButton variant="ghost" size="sm" onClick={closeSearch}>{COPY.searchClose}</BaseButton></div></div></SurfaceCard> : null}
       {selectionMode ? <SurfaceCard tone="form" padding="sm"><div className="flex items-center justify-between gap-3"><Text size="sm">Đã chọn {selectedIDs.length}/100</Text><div className="flex gap-2"><BaseButton variant="ghost" size="sm" disabled={bulkDeleting} onClick={leaveSelectionMode}>Hủy</BaseButton><BaseButton size="sm" loading={bulkDeleting} disabled={selectedIDs.length === 0 || selectedIDs.length > 100 || selectedIDs.some(id => projection.pendingIds.has(id) || projectedCreateIDs.has(id))} onClick={() => void bulkDelete()}>Xóa</BaseButton></div></div>{bulkError ? <StatusMessage tone="danger">{bulkError}</StatusMessage> : <Text size="xs" tone="secondary" className="mt-1">Không thể chọn giao dịch đang chờ đồng bộ, chuyển ví hoặc điều chỉnh số dư.</Text>}</SurfaceCard> : null}
@@ -264,7 +298,29 @@ export function TransactionsPanel({ refreshKey = 0, ownerID = "", queueRows = []
       {error ? <StatusMessage tone="danger">{COPY.error}</StatusMessage> : null}
       {isGoalWallet && !loading && !error && selectedWallet ? <WalletDetailPanel embedded wallet={selectedWallet} transactions={transactions} categories={categories} onBack={() => selectWallet("")} onChanged={() => { setLocalRefresh(value => value + 1); onChanged(); }} onQueueChanged={onQueueChanged} /> : null}
       {isCreditWallet && !loading && !error && selectedWallet ? <CreditWalletPanel wallet={selectedWallet} wallets={wallets} categories={categories} onChanged={() => { setLocalRefresh(value => value + 1); onChanged(); }} /> : null}
-      {!isGoalWallet && !isCreditWallet && !loading && !error && projection.rows.length > 0 ? <SurfaceCard tone="form" padding="md"><div className="flex justify-between"><Text>Tiền vào</Text><Text tone="action" numeric>{formatVND(visible.filter(item => item.type === "income").reduce((sum, item) => sum + item.amount, 0))}</Text></div><div className="mt-3 flex justify-between"><Text>Tiền ra</Text><Text tone="danger" numeric>{formatVND(visible.filter(item => item.type === "expense").reduce((sum, item) => sum + item.amount, 0))}</Text></div></SurfaceCard> : null}
+      {!isGoalWallet && !isCreditWallet && !loading && !error && projection.rows.length > 0 ? (
+        <SurfaceCard radius="reference" padding="md">
+          <div className="grid grid-cols-2 gap-3 pb-3">
+            <div>
+              <Text size="xs" tone="secondary">Tiền vào</Text>
+              <Text tone="action" numeric weight="bold" className="mt-0.5">+{formatVND(periodIncome)}</Text>
+            </div>
+            <div className="text-right">
+              <Text size="xs" tone="secondary">Tiền ra</Text>
+              <Text tone="danger" numeric weight="bold" className="mt-0.5">-{formatVND(periodExpense)}</Text>
+            </div>
+          </div>
+          <Divider />
+          <div className="flex items-center justify-between py-2.5">
+            <Text size="sm" tone="secondary">Chênh lệch</Text>
+            <Text numeric weight="bold">{periodNet > 0 ? `+${formatVND(periodNet)}` : formatVND(periodNet)}</Text>
+          </div>
+          <Divider />
+          <div className="pt-2 text-center">
+            <BaseButton variant="ghost" size="sm" onClick={() => void navigate({ to: "/reports" })}>Xem báo cáo</BaseButton>
+          </div>
+        </SurfaceCard>
+      ) : null}
       {!isGoalWallet && !isCreditWallet && !loading && !error && !searchAvailable && visible.length === 0 ? <StatusMessage variant="plain">{transactions.length === 0 ? COPY.empty : COPY.noMatch}</StatusMessage> : null}
       {searchAvailable && !loading && !error ? (!hasSearchFilter ? <StatusMessage variant="plain">{COPY.searchPrompt}: {COPY.searchPromptDetail}</StatusMessage> : searchResults.length === 0 ? <StatusMessage variant="plain">{COPY.searchEmpty}: {COPY.searchEmptyDetail}</StatusMessage> : <Text size="sm" tone="secondary">{searchResults.length} kết quả</Text>) : null}
       {!isGoalWallet && !isCreditWallet && !loading && !error ? groups.map((group) => {

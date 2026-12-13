@@ -69,11 +69,28 @@ export function BudgetsPanel({ masked, refreshKey=0, onChanged }: { masked:boole
     <ScreenHeader title="Ngân sách" action={<BaseButton variant="chip" size="sm" onClick={()=>open()}>Thêm</BaseButton>} />
     {loading?<StatusMessage>Đang tải ngân sách...</StatusMessage>:error?<StatusMessage tone="danger">{error}<BaseButton variant="ghost" onClick={()=>setReload(value=>value+1)}>Thử lại</BaseButton></StatusMessage>:data?<>
       {data.items.length===0?<StatusMessage variant="plain">Chưa có ngân sách.</StatusMessage>:<>
-        <SurfaceCard padding="lg"><Text weight="semibold">Các ngân sách đang chạy</Text><BudgetGauge value={ratioPercent(data.spent,data.limit_amount)} label="Đã dùng" /><div className="grid grid-cols-3 gap-2"><MetricBox label="Ngân sách" value={money(data.limit_amount)} /><MetricBox label="Đã chi" value={money(data.spent)} danger /><MetricBox label="Còn lại" value={money(data.limit_amount-data.spent)} /></div></SurfaceCard>
+        <SurfaceCard radius="reference" padding="lg">
+          <Text weight="bold" size="base" tone="heading">Các ngân sách đang chạy</Text>
+          <Text size="xs" tone="secondary" className="mt-2">Còn lại</Text>
+          <Text numeric size="2xl" weight="extrabold" tone={data.limit_amount - data.spent < 0 ? "danger" : "heading"} className="mt-0.5">{money(data.limit_amount - data.spent)}</Text>
+          <BudgetGauge value={ratioPercent(data.spent,data.limit_amount)} label="Đã dùng" />
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <MetricBox label="Ngân sách" value={money(data.limit_amount)} />
+            <MetricBox label="Đã chi" value={money(data.spent)} danger />
+          </div>
+        </SurfaceCard>
         {data.items.map(budget=>{
           const category=categories.find(item=>item.id===budget.category_id);
           const icon=category?categoryPresentationFor(category.system_key??category.icon_key).icon:Tags;
-          return <div key={budget.id} className="space-y-2"><BudgetProgressItem masked={masked} budget={{name:budget.name,spent:budget.spent,limit:budget.limit_amount,icon}} /><Text size="xs" tone="secondary">{budget.start_date} — {budget.end_date} · {budget.ended?"Đã kết thúc":budget.start_date>todayDateKey(timezone)?"Sắp bắt đầu":`Còn ${budget.days_remaining} ngày`}</Text>{!budget.ended?<Text size="sm">Gợi ý chi/ngày: {money(Math.max(0,Math.floor((budget.limit_amount-budget.spent)/Math.max(1,budget.days_remaining))))}</Text>:null}{budget.spent>=budget.limit_amount*0.75?<Text tone={budget.spent>budget.limit_amount?"danger":"secondary"}>{budget.spent>budget.limit_amount?"Đã vượt ngân sách":"Đã dùng ít nhất 75% ngân sách"}</Text>:null}<BaseButton variant="chip" onClick={()=>open(budget)}>{budget.ended?"Xem / Xóa":"Sửa / Xóa"}</BaseButton></div>;
+          return (
+            <SurfaceCard key={budget.id} radius="reference" padding="md" className="space-y-2.5">
+              <BudgetProgressItem masked={masked} budget={{name:budget.name,spent:budget.spent,limit:budget.limit_amount,icon}} />
+              <Text size="xs" tone="secondary">{budget.start_date} — {budget.end_date} · {budget.ended?"Đã kết thúc":budget.start_date>todayDateKey(timezone)?"Sắp bắt đầu":`Còn ${budget.days_remaining} ngày`}</Text>
+              {!budget.ended?<Text size="sm">Gợi ý chi/ngày: {money(Math.max(0,Math.floor((budget.limit_amount-budget.spent)/Math.max(1,budget.days_remaining))))}</Text>:null}
+              {budget.spent>=budget.limit_amount*0.75?<Text size="xs" weight="semibold" tone={budget.spent>budget.limit_amount?"danger":"secondary"}>{budget.spent>budget.limit_amount?"Đã vượt ngân sách":"Đã dùng ít nhất 75% ngân sách"}</Text>:null}
+              <BaseButton variant="secondary" size="sm" className="w-full" onClick={()=>open(budget)}>{budget.ended?"Xem / Xóa":"Sửa / Xóa"}</BaseButton>
+            </SurfaceCard>
+          );
         })}
       </>}
     </>:null}

@@ -62,7 +62,7 @@ export function AccountPanel({
 
       <div className="space-y-1.5">
         <Text size="xs" weight="bold" tone="secondary" className="px-1 uppercase tracking-wide">Ví</Text>
-        <SurfaceCard radius="md" className="overflow-hidden">
+        <SurfaceCard radius="reference" className="overflow-hidden">
           <AccountMenuRow to="/account/wallets" icon={Wallet} label="Ví của tôi" />
           <Divider className="mx-4" />
           <AccountMenuRow to="/account/groups" icon={Layers3} label="Nhóm" />
@@ -73,7 +73,7 @@ export function AccountPanel({
 
       <div className="space-y-1.5">
         <Text size="xs" weight="bold" tone="secondary" className="px-1 uppercase tracking-wide">Ghi giao dịch thông minh</Text>
-        <SurfaceCard radius="md" className="overflow-hidden">
+        <SurfaceCard radius="reference" className="overflow-hidden">
           <AccountMenuRow to="/account/bank-imports" icon={Landmark} label="Nhập thông báo ngân hàng" />
           <Divider className="mx-4" />
           <AccountMenuRow to="/account/notifications" icon={Bell} label="Thông báo" />
@@ -82,7 +82,7 @@ export function AccountPanel({
 
       <div className="space-y-1.5">
         <Text size="xs" weight="bold" tone="secondary" className="px-1 uppercase tracking-wide">Định kì & Tiện ích</Text>
-        <SurfaceCard radius="md" className="overflow-hidden">
+        <SurfaceCard radius="reference" className="overflow-hidden">
           <AccountMenuRow to="/account/recurring" icon={Repeat2} label="Giao dịch định kỳ" />
           <Divider className="mx-4" />
           <AccountMenuRow to="/account/obligations" icon={HandCoins} label="Sổ nợ" />
@@ -93,7 +93,7 @@ export function AccountPanel({
 
       <div className="space-y-1.5">
         <Text size="xs" weight="bold" tone="secondary" className="px-1 uppercase tracking-wide">Riêng của MyPocket</Text>
-        <SurfaceCard radius="md" className="overflow-hidden">
+        <SurfaceCard radius="reference" className="overflow-hidden">
           <AccountMenuRow to="/reports" icon={BarChart3} label="Báo cáo" />
           <Divider className="mx-4" />
           <AccountMenuRow onClick={() => void navigate({ to: "/months/$month", params: { month: accountMonthKey(new Date(), timezone) } })} icon={CalendarDays} label="Tháng" />
@@ -108,7 +108,7 @@ export function AccountPanel({
 
       <div className="space-y-1.5">
         <Text size="xs" weight="bold" tone="secondary" className="px-1 uppercase tracking-wide">Hỗ trợ & Cài đặt</Text>
-        <SurfaceCard radius="md" className="overflow-hidden">
+        <SurfaceCard radius="reference" className="overflow-hidden">
           <AccountMenuRow to="/account/settings" icon={Settings} label="Cài đặt" />
           <Divider className="mx-4" />
           <AccountMenuRow to="/account/api-keys" icon={KeyRound} label="API Keys" />
