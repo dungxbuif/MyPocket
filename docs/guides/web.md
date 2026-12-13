@@ -7,7 +7,7 @@ xuất hiện. Nếu không thấy nút, vẫn dùng trang web bình thường t
 
 ## Tìm chức năng
 
-Thanh điều hướng có **Tổng quan**, **Giao dịch**, **Hũ** và **Tài khoản**;
+Thanh điều hướng có **Tổng quan**, **Giao dịch**, **Ngân sách** và **Tài khoản**;
 nút **+** ở giữa mở biểu mẫu thêm giao dịch. Nhấn giữ nút **+** để mở nhập bằng
 AI. Trong **Tài khoản** có **Ví của tôi**, **Nhóm**, **Ngân sách**, **Tháng**,
 **Giao dịch định kỳ**, **Travel Mode**, **Danh mục đầu tư**, **Sổ nợ**,
@@ -15,7 +15,7 @@ AI. Trong **Tài khoản** có **Ví của tôi**, **Nhóm**, **Ngân sách**, *
 **Cài đặt**, **Báo cáo**, **Phản hồi** và **Trợ lý tài chính**. Từ Tổng quan,
 **Hũ tháng** mở quản lý hũ. Trợ lý mở trong màn riêng; nút quay
 lại đưa bạn về Tài khoản. Bạn có thể lưu đường dẫn của một màn, chẳng hạn
-`/jars` hoặc `/account/settings`, để mở lại sau khi đăng nhập.
+`/budgets` hoặc `/account/settings`, để mở lại sau khi đăng nhập.
 
 **Tìm giao dịch:** mở kính lúp từ Tổng quan hoặc vào Giao dịch. Từ khóa, loại
 và nhóm chỉ lọc các giao dịch đã tải trong ví và kỳ đang chọn; kết quả trống
@@ -24,7 +24,7 @@ tải CSV; hãy giữ tệp ở nơi riêng tư vì nó chứa giao dịch của
 
 ## Người và địa điểm của giao dịch
 
-Khi máy chủ hỗ trợ thông tin chi tiết, mở
+Trong bản web đang phát triển, khi máy chủ hỗ trợ thông tin chi tiết, mở
 **Thêm chi tiết** trong biểu mẫu thu/chi để ghi **Với** (các tên ngăn bằng dấu
 phẩy hoặc xuống dòng) và **Địa điểm**. Có thể ghi tối đa 10 người, mỗi tên tối
 đa 80 ký tự Unicode; địa điểm tối đa 200 ký tự. Khi sửa, để nguyên giá trị sẽ
@@ -33,26 +33,23 @@ giữ người và địa điểm, nhưng không sao chép giờ nhắc. Nếu m
 trợ hoặc không kiểm tra được khi mất mạng, web chỉ cho xem giá trị hiện có và
 vẫn giữ chúng khi lưu các trường khác.
 
-Giờ **Nhắc nhở** do iPhone đặt vẫn được hiển thị. Web chỉ cho đặt hoặc sửa giờ
-nhắc theo từng giao dịch khi máy chủ bật `transaction_reminders_v1`, Web Push
-đang hoạt động và trình duyệt đã cấp quyền nhận thông báo. Nếu chưa đủ điều
-kiện, giờ nhắc hiện có chỉ để xem và được giữ nguyên khi lưu trường khác. Cài
-đặt nhắc chi tiêu hằng ngày là chức năng khác. Luồng người/địa điểm đã qua
-kiểm thử với API cục bộ; nghiệm thu thông báo trên thiết bị và host còn mở.
+Giờ **Nhắc nhở** do iPhone đặt được hiển thị để tham khảo. Web chưa cho đặt hay
+gửi nhắc theo từng giao dịch; cài đặt nhắc chi tiêu hằng ngày là chức năng
+khác. Luồng người/địa điểm đã qua kiểm thử trình duyệt cục bộ; nghiệm thu có
+đăng nhập trên host và thử với API thật còn mở.
 
 Tham chiếu cho AI agent: `GET /api/v1/sync/capabilities` phải có
 `features: ["transaction_details_v1", ...]` trước khi web cho sửa chi tiết.
 Giao dịch thường dùng `with: string[]` (tối đa 10 tên, mỗi tên tối đa 80 Unicode
 scalars), `location_label: string|null` (tối đa 200 scalars), và
-`remind_at: RFC3339|null`. Khi PATCH, bỏ qua key nghĩa là giữ
-giá trị cũ; `with: []` và `location_label: ""` xóa đúng trường. Chỉ gửi
-`remind_at` khi capability, push và quyền trình duyệt cùng cho phép; gửi null
-để xóa nhắc nhở có chủ ý. Outbox và mutation receipt kiểm chứng các detail key
+`remind_at: RFC3339|null` chỉ đọc trên web. Khi PATCH, bỏ qua key nghĩa là giữ
+giá trị cũ; `with: []` và `location_label: ""` xóa đúng trường. Web không ghi
+`remind_at`, kể cả null. Outbox và mutation receipt kiểm chứng các detail key
 đã ghi trước khi báo giao dịch được xác nhận.
 
 ## Theo dõi chuyến đi bằng Travel Mode
 
-Mở **Tài khoản → Travel Mode** để tạo một chuyến,
+Trong bản web đang phát triển, mở **Tài khoản → Travel Mode** để tạo một chuyến,
 chọn biểu tượng và phạm vi **Tất cả ví** hoặc một ví. Danh sách chia chuyến đang
 áp dụng, đã kết thúc và đã hoàn tất. Chọn **Chi tiết** để xem giao dịch đã gắn,
 tổng thu và tổng chi; chế độ che số dư cũng che số tiền ở đây. Có thể bật nhiều
@@ -87,14 +84,15 @@ ledger trước lần sửa tiếp.
 
 ## Đề xuất ngân sách trong Trợ lý
 
-Khi Trợ lý đề xuất tạo hoặc cập nhật ngân sách,
+Trong bản web đang phát triển, khi Trợ lý đề xuất tạo hoặc cập nhật ngân sách,
 thẻ **Đề xuất ngân sách** cho bạn xem tên, hạn mức, khoảng ngày và phạm vi ví
 hoặc danh mục trước khi quyết định. Mở thẻ không thay đổi ngân sách. Chỉ nút
 **Xác nhận tạo ngân sách** hoặc **Xác nhận cập nhật ngân sách** mới gửi yêu cầu
 cho máy chủ. Nếu trang báo đề xuất đã bị từ chối hoặc trạng thái chưa rõ, hãy
 tải lại lịch sử Trợ lý để kiểm tra trước khi thử tiếp. Chế độ che số dư cũng
 che hạn mức trên thẻ. Luồng này đã qua kiểm thử trình duyệt cục bộ với dữ liệu
-giả lập và API cục bộ; nghiệm thu có đăng nhập trên host vẫn còn mở.
+giả lập; bản production 0.0.12 chưa có và nghiệm thu có đăng nhập trên host
+vẫn còn mở.
 
 Tham chiếu cho AI agent: part `budget_confirmation` (kể cả alias
 `budget_creation_proposal`/`budget_update_proposal`) dùng
@@ -105,7 +103,7 @@ chỉ từ HTTP 200; `status:rejected` là trạng thái không áp dụng.
 
 ## Đề xuất gán hũ trong Trợ lý
 
-Khi Trợ lý đề xuất gán giao dịch vào hũ, thẻ
+Ở bản web đang chuẩn bị phát hành, khi Trợ lý đề xuất gán giao dịch vào hũ, thẻ
 **Đề xuất gán hũ** sẽ hiện từng khoản chi, lý do và hũ được gợi ý. Bạn có thể
 chọn hũ khác, chọn **Bỏ gán hũ** hoặc bỏ một khoản khỏi đề xuất. Chỉ nút
 **Áp dụng** mới gửi yêu cầu xác nhận; mở thẻ hoặc đổi lựa chọn chưa làm thay đổi
@@ -113,11 +111,12 @@ sổ giao dịch. Sau khi áp dụng, thẻ hiện kết quả cho từng khoả
 ngắt khi lưu chỉnh sửa, tải lại lịch sử Trợ lý để kiểm tra trạng thái trước khi
 thử tiếp; đừng bấm lặp khi chưa biết lần trước đã được máy chủ nhận hay chưa.
 Chế độ che số dư cũng che số tiền trên thẻ này. Tính năng hiện mới qua kiểm thử
-trình duyệt và API cục bộ; nghiệm thu có đăng nhập trên host vẫn còn mở.
+trình duyệt cục bộ; bản web production 0.0.12 chưa có và nghiệm thu có đăng
+nhập trên host vẫn còn mở.
 
 ## Phân loại hũ bằng Trợ lý
 
-Từ tab **Hũ** (hoặc **Hũ tháng** ở Tổng quan) và chọn
+Ở bản web đang chuẩn bị phát hành, từ **Hũ tháng** (mở từ Tổng quan) và chọn
 tháng, mỗi hũ đang dùng có nút **Phân loại bằng Trợ lý**. Bấm nút này để mở Trợ
 lý với ngữ cảnh của hũ đó: một thẻ **Ngữ cảnh Hũ** hiện phía trên, cho biết tên
 hũ và tháng sau khi kiểm tra, cùng câu hỏi được điền sẵn như trên mobile;
@@ -131,13 +130,13 @@ nhập đã đổi, ngữ cảnh sẽ bị bỏ và có thông báo để bạn 
 che số dư, thẻ ngữ cảnh dùng câu mô tả chung và không hiện tên hũ hay số tiền.
 Nếu không kiểm tra được hũ do lỗi kết nối, Trợ lý cũng bỏ ngữ cảnh; bạn vẫn có
 thể gửi một câu hỏi thông thường không kèm hũ.
-Nếu phiên đăng nhập chỉ cần làm mới token khi Trợ
+Trong bản đang phát triển, nếu phiên đăng nhập chỉ cần làm mới token khi Trợ
 lý đang trả lời, luồng sẽ tự thử lại một lần và tiếp tục từ sự kiện đã nhận.
 Ngữ cảnh Hũ cũng còn hiệu lực qua lần làm mới đó. Đăng xuất hoặc đăng nhập lại
 (kể cả cùng tài khoản) sẽ dừng luồng cũ. Nếu kết nối vẫn lỗi, mở lại lịch sử
 Trợ lý để kiểm tra câu trả lời đã được máy chủ lưu trước khi gửi lại.
-Tính năng này đã qua kiểm thử trình duyệt cục bộ; nghiệm thu có đăng nhập trên
-host vẫn còn mở.
+Tính năng này mới qua kiểm thử trình duyệt cục bộ; bản web production 0.0.12 chưa
+có và nghiệm thu có đăng nhập trên host vẫn còn mở.
 
 ## Khi mất mạng
 
@@ -154,7 +153,7 @@ giao dịch sau khi kết nối trở lại; đừng coi trạng thái chờ là
 Trình duyệt có thể xóa dữ liệu lưu cục bộ, nên đừng xóa dữ liệu trang khi còn
 khoản đang chờ. Nhập bằng AI và tệp đính kèm cần kết nối mạng.
 
-Web cũng đưa **sửa và xóa giao dịch thường** vào cùng hàng
+Bản web đang phát triển cũng đưa **sửa và xóa giao dịch thường** vào cùng hàng
 đợi này. Bạn có thể mở giao dịch đã có trong sổ lưu gần nhất khi mất mạng để
 sửa hoặc xóa; giao dịch vừa tạo nhưng chưa có xác nhận từ máy chủ cũng có thể
 sửa nội dung trước khi đồng bộ. Thay đổi chờ được hiển thị ngay trong sổ cùng
@@ -166,7 +165,7 @@ tác đang chờ trong hàng đợi; hãy kiểm tra trạng thái trước khi 
 nối bị ngắt đúng lúc gửi. Chức năng này đã qua kiểm thử cục bộ với API thử
 nghiệm; nghiệm thu có đăng nhập trên host production vẫn còn mở.
 
-Mục **Tài khoản → Cài đặt → Nhắc ghi chi tiêu hằng
+Trong bản web đang phát triển, **Tài khoản → Cài đặt → Nhắc ghi chi tiêu hằng
 ngày** cho chọn giờ theo múi giờ tài khoản. Khi máy chủ đã bật dịch vụ nhắc,
 trình duyệt hỗ trợ và bạn bấm bật, trang mới xin quyền thông báo, đăng ký thiết
 bị, rồi bật nhắc. Có thể tắt nhắc hoặc thu hồi tất cả trình duyệt đã đăng ký.
@@ -175,43 +174,46 @@ Safari ở tab thường không bật được. Nếu trang báo máy chủ chư
 thể bật nhắc. Thông báo chỉ có lời nhắc chung, không có số liệu; giờ đến có thể
 trễ tùy mạng và thiết bị.
 
-Nút bật phụ thuộc capability và cấu hình Web Push trên máy chủ; nếu chưa sẵn
-sàng, không thể bật gửi nhắc. Việc nhận thông báo trên thiết bị thật và nghiệm
-thu có đăng nhập vẫn chưa hoàn tất. Xem [ma trận parity](../work/tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md)
+**Bản production 0.0.12 chưa có nút bật này.** Máy chủ production vẫn tắt Web
+Push; cần cấu hình gửi, thử nhận thông báo trên thiết bị thật và nghiệm thu có
+đăng nhập trước khi phát hành. Xem [ma trận parity](../work/tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md)
 và [kiểm toán offline](../work/tickets/WEB-OFFLINE-PARITY-20261208-AUDIT.md).
 
 ## Tham chiếu cho AI agent và tích hợp
 
-### Xác nhận đề xuất của Trợ lý
+### Xác nhận đề xuất của Trợ lý (bản web đang phát triển)
 
 Trong cuộc trò chuyện, Trợ lý có thể đề xuất thêm, sửa, xóa hoặc đổi danh mục
 giao dịch; chuyển tiền giữa hai ví; hoặc thêm, sửa danh mục. Kiểm tra số tiền,
 thời điểm, loại và các ví/danh mục được chọn trên thẻ trước khi bấm **Xác nhận**.
 Thời điểm có thể vắng mặt trong một đề xuất tạo giao dịch hợp lệ; nếu
-không có thời điểm, máy chủ dùng thời gian hiện tại. Với đề xuất sửa giao
-dịch hoặc danh mục, trường tùy chọn bị bỏ qua sẽ giữ giá trị cũ; thao tác xóa
-giá trị phải hiện rõ trên thẻ trước khi xác nhận. Xem [kiểm chứng sửa lỗi](../work/bugs/WEB-ASSISTANT-OMITTED-FIELDS-20261210.md).
+không có thời điểm, máy chủ dùng thời gian hiện tại. **Với đề xuất sửa giao
+dịch, chưa nên xác nhận thẻ thiếu thời điểm hoặc ghi chú:** bản đang phát
+triển có thể chuyển ngày sang hiện tại và xóa ghi chú dù thẻ không báo.
+Tương tự, chưa nên xác nhận thẻ sửa danh mục nếu thẻ không cho kiểm tra phạm
+vi ví, danh mục cha và biểu tượng; các giá trị đó có thể bị xóa hoặc đặt lại.
+Chúng tôi đang xử lý [lỗi này](../work/bugs/WEB-ASSISTANT-OMITTED-FIELDS-20261210.md).
 Giao dịch cần một danh mục
 hợp lệ. Danh mục có thể thuộc loại
 thu, chi hoặc nợ. Thẻ xóa giao dịch có cảnh báo riêng. Không có thay đổi nào được gửi khi chỉ mở
 thẻ. Nếu kết quả chưa rõ, tải lại lịch sử trò chuyện để xem trạng thái mới nhất
-trước khi thử lại. Chức năng này đã qua kiểm thử cục bộ; thử nghiệm trên máy chủ
-có đăng nhập vẫn còn mở.
+trước khi thử lại. Chức năng này đã qua kiểm thử cục bộ nhưng chưa có trong bản
+production 0.0.12; thử nghiệm trên máy chủ có đăng nhập vẫn còn mở.
 
 | Mục | Contract hiện tại |
 | --- | --- |
 | Gốc web | `https://money.dungxbuif.com/` |
 | API | `https://money.dungxbuif.com/api/v1`; tài liệu tại `/api/v1/docs/index.html` và [API reference](../architecture/API.md) |
-| Route chính | `/`, `/transactions`, `/jars`, `/account`, `/assistant`; ngân sách ở `/account/budgets` |
+| Route chính | `/`, `/transactions`, `/budgets`, `/account`, `/assistant` |
 | Route tài khoản | `/account/wallets`, `/account/groups`, `/account/budgets`, `/account/recurring`, `/account/travel`, `/account/portfolio`, `/account/obligations`, `/account/credit`, `/account/notifications`, `/account/bank-imports`, `/account/api-keys`, `/account/settings` |
 | Xác thực | Các route tài chính cần phiên chủ tài khoản; dùng contract tại [Auth API](../architecture/AUTH_API.md). Không đưa token/API key vào URL hoặc nội dung công khai. |
 | Ghi giao dịch | Trạng thái hàng đợi local không phải receipt máy chủ. Tạo mới dùng `POST /api/v1/transactions` hoặc `POST /api/v1/transactions/transfer`; sửa/xóa giao dịch thường dùng `PATCH`/`DELETE /api/v1/transactions/{id}` với `Mutation-Contract: 2`, `Idempotency-Key` và `expected_version` đã đóng băng, chỉ sau khi capability quảng bá thao tác cùng `client_ids`/`versioned_writes`. Contract đầy đủ tại [Offline Sync API](offline-sync-api.md); chỉ báo đã lưu khi có phản hồi được kiểm chứng. |
-| Nhắc hằng ngày trên web | `GET/PUT /api/v1/notifications/daily-reminder` và `POST/DELETE /api/v1/notifications/web-push-subscriptions`; nút bật phụ thuộc capability, cấu hình máy chủ và Push API. Đăng ký trước, bật preference sau. `/sw.js` hiển thị lời nhắc chung, bỏ qua payload. Xem [thiết kế](../work/tickets/WEB-DAILY-REMINDER-20261208-DETAIL_DESIGN.md). |
-| Thẻ Trợ lý gán hũ | `jar_assignment_confirmation` trong lịch sử; chỉnh đề xuất qua `PATCH /api/v1/ai/advisor/actions/{id}/replace`, sau đó xác nhận `POST /api/v1/ai/advisor/actions/{returned_id}/confirm`. Xem [thiết kế và giới hạn retry](../work/tickets/WEB-ASSISTANT-JAR-ASSIGNMENT-20261209-DETAIL_DESIGN.md). |
-| Thẻ Trợ lý giao dịch/chuyển ví/danh mục | Bảy alias `transaction_*_proposal`, `wallet_transfer_proposal`, `category_*_proposal` trong lịch sử; chỉ xác nhận action đã lưu bằng `POST /api/v1/ai/advisor/actions/{id}/confirm` với `conversation_id` và `generation`. Dispatch đầu trả resource, chuyển ví trả hai dòng, xóa thành công trả HTTP 204; replay trả `status=applied`. Client không gửi CRUD trực tiếp từ thẻ. Xem [thiết kế](../work/tickets/WEB-ASSISTANT-GENERIC-CONFIRMATION-20261210-DETAIL_DESIGN.md). |
-| Ngữ cảnh Hũ → Trợ lý | Từ **Hũ**, nút **Phân loại bằng Trợ lý** mở `/assistant?month=YYYY-MM&jar_id=<id>`; Trợ lý điền sẵn câu hỏi, hiện thẻ **Ngữ cảnh Hũ** có thể bỏ, và chỉ gửi `jar_context: {month, jar_id}` một lần khi bấm **Gửi** (tin thường không kèm). Xem [thiết kế](../work/tickets/WEB-JAR-ASSISTANT-HANDOFF-20261209-DETAIL_DESIGN.md). |
-| SSE của Trợ lý khi token hết hạn | Client dùng `GET /api/v1/ai/advisor/runs/{id}/events?after_seq=N`, refresh một lần khi nhận 401 trước khi đọc body, rồi đọc tiếp bằng token mới của cùng login instance. Một lần đăng nhập mới hoặc logout dừng run cũ; không gửi mã phiên cục bộ lên API. Xem [thiết kế](../work/tickets/WEB-ADVISOR-SSE-REFRESH-20261209-DETAIL_DESIGN.md). |
-| Mức chứng cứ | Release `prod-0.0.15` xác nhận build, test cục bộ và host công khai; [release note](../releases/REL-0.0.15-20261213.md) ghi rõ các bước nghiệm thu có đăng nhập, FPT và Push trên thiết bị còn mở. |
+| Nhắc hằng ngày trên web | Client đang phát triển dùng `GET/PUT /api/v1/notifications/daily-reminder` và `POST/DELETE /api/v1/notifications/web-push-subscriptions`; chỉ hiện nút bật khi capability từ máy chủ và Push API cho phép. Đăng ký trước, bật preference sau. `/sw.js` hiển thị lời nhắc chung, bỏ qua payload. Production 0.0.12 chưa phát hành client và `WEB_PUSH_ENABLED=false`; xem [thiết kế](../work/tickets/WEB-DAILY-REMINDER-20261208-DETAIL_DESIGN.md). |
+| Thẻ Trợ lý gán hũ | `jar_assignment_confirmation` trong lịch sử; chỉnh đề xuất qua `PATCH /api/v1/ai/advisor/actions/{id}/replace`, sau đó xác nhận `POST /api/v1/ai/advisor/actions/{returned_id}/confirm`. Đây là tính năng chưa phát hành ở web 0.0.12; xem [thiết kế và giới hạn retry](../work/tickets/WEB-ASSISTANT-JAR-ASSIGNMENT-20261209-DETAIL_DESIGN.md). |
+| Thẻ Trợ lý giao dịch/chuyển ví/danh mục | Bảy alias `transaction_*_proposal`, `wallet_transfer_proposal`, `category_*_proposal` trong lịch sử; chỉ xác nhận action đã lưu bằng `POST /api/v1/ai/advisor/actions/{id}/confirm` với `conversation_id` và `generation`. Dispatch đầu trả resource, chuyển ví trả hai dòng, xóa thành công trả HTTP 204; replay trả `status=applied`. Client không gửi CRUD trực tiếp từ thẻ. Chưa phát hành ở web 0.0.12; xem [thiết kế](../work/tickets/WEB-ASSISTANT-GENERIC-CONFIRMATION-20261210-DETAIL_DESIGN.md). |
+| Ngữ cảnh Hũ → Trợ lý | Từ **Hũ tháng**, nút **Phân loại bằng Trợ lý** mở `/assistant?month=YYYY-MM&jar_id=<id>`; Trợ lý điền sẵn câu hỏi, hiện thẻ **Ngữ cảnh Hũ** có thể bỏ, và chỉ gửi `jar_context: {month, jar_id}` một lần khi bấm **Gửi** (tin thường không kèm). Đây là tính năng chưa phát hành ở web 0.0.12; xem [thiết kế](../work/tickets/WEB-JAR-ASSISTANT-HANDOFF-20261209-DETAIL_DESIGN.md). |
+| SSE của Trợ lý khi token hết hạn | Client đang phát triển dùng `GET /api/v1/ai/advisor/runs/{id}/events?after_seq=N`, refresh một lần khi nhận 401 trước khi đọc body, rồi đọc tiếp bằng token mới của cùng login instance. Một lần đăng nhập mới hoặc logout dừng run cũ; không gửi mã phiên cục bộ lên API. Production 0.0.12 chưa có thay đổi này; xem [thiết kế](../work/tickets/WEB-ADVISOR-SSE-REFRESH-20261209-DETAIL_DESIGN.md). |
+| Mức chứng cứ | Release `prod-0.0.12` xác nhận host, shell, API công khai và điều hướng tháng ở Báo cáo; [release note](../releases/REL-0.0.12-20261209.md) ghi rõ UAT có đăng nhập và parity tài chính còn mở. |
 
 Trang này mô tả cách dùng và trạng thái đã kiểm chứng; OpenAPI là nguồn chuẩn
 cho chi tiết request/response, còn page specs trong `docs/design/pages/` là

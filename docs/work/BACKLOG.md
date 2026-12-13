@@ -18,11 +18,6 @@ shared_fields:
 updated: 2026-12-12
 ---
 
-## Final parity comparison and OpenCode skill — 2026-12-13
-
-- **IN REVIEW:** `OPENCODE-MYPOCKET-API-SKILL-20261213` — project-local OpenCode skill now maps the active REST/MCP contract. Static route/doc checks and `scripts/test-local.sh` pass; both FPT GLM and DeepSeek calls returned `Access denied` before skill loading, so provider-level invocation still needs a retry after access restoration.
-- **OPEN acceptance after `prod-0.0.15`:** authenticated deployed-host journeys, configured FPT Assistant generation and real-device Web Push delivery. The public host/release smoke and local parity gates are recorded in the [release receipt](../releases/REL-0.0.15-20261213.md), not a substitute for those checks.
-
 ## Web Reports ECharts & Mobile Layout Parity — 2026-12-13
 
 - **DONE (local, verified):** `WEB-REPORTS-ECHARTS-UI-20261213` — upgraded `/reports` and `/` (Overview) visualizations using tree-shaken lazy-loaded Apache ECharts (`echarts/core`), `@number-flow/react`, and `motion` (Bar, Cashflow Waterfall, Area/Bar/Cumulative/Calendar Heatmap, Donut/Treemap with real `/reports/monthly/transactions` drill-down, Money Insider Gauge, `Tiết kiệm & Mục tiêu` tab via `/reports/savings` + drill-down, Overview sparkline & gauge).

@@ -22,10 +22,6 @@ shared_fields:
 updated: 2026-12-12
 ---
 
-## Final comparison and OpenCode API skill — 2026-12-13
-
-The latest `prod-0.0.15` release receipt records local parity gates and public production smoke. A final comparison checkpoint was added to the [web/mobile matrix](work/tickets/WEB-MOBILE-PARITY-20261208-MATRIX.md): authenticated production UAT, configured FPT Assistant generation and real-device Web Push remain open. The active repository now has an OpenCode-discoverable `mypocket-api` skill for the current Go Swagger and MCP contracts; public web/AI-readable guidance was corrected for Hũ navigation, conditional transaction reminders and the existing offline transaction outbox. `scripts/test-local.sh` passes, production health/Swagger return 200, and 7/7 sampled live routes match the skill. Both FPT GLM and DeepSeek model invocations returned `Access denied`; validate skill loading when FPT access works. See [work item](work/tickets/OPENCODE-MYPOCKET-API-SKILL-20261213.md) and [validation](work/VALIDATION_MATRIX.md).
-
 ## Web Reports ECharts & Mobile Layout Parity — local, 2026-12-13
 
 Upgraded `/reports` and `/` (Overview) charts with tree-shaken lazy-loaded Apache ECharts (`echarts/core`), `@number-flow/react` animated VND readouts, and `motion` transitions, and aligned web shell/page layouts with native mobile (`MonthlyReportsView.swift`, `MoreView.swift`, `SecondaryFeatureViews.swift`):
