@@ -130,19 +130,24 @@ function installsChromium(job) {
   return job.script.some(command => /apt-get install[^\n]*\bchromium\b/.test(command));
 }
 
-test('test:web keeps non-browser PWA and AI release contracts', async () => {
-  const job = jobs.get('test:web');
-  assert.ok(job, 'test:web job must exist');
-  const files = referencedScripts(job.script);
-  assert.ok(files.has('scripts/pwa-release-gate.test.mjs'), 'test:web must keep the PWA release gate');
-  assert.ok(files.has('scripts/ai-entry.test.mjs'), 'test:web must keep the non-browser AI entry contract');
-  assert.ok(files.has(SELF), 'test:web must enforce the CI Chrome placement guard');
-  for (const gate of ['npm run check:design', 'npm run test:design', 'npm run build', 'npm audit --audit-level=high']) {
-    assert.ok(job.script.some(command => command.includes(gate)), `test:web must keep ${gate}`);
+test('local test runner keeps non-browser PWA, AI and browser release gates', async () => {
+  const localRunner = await readFile(path.join(repoRoot, 'scripts/test-local.sh'), 'utf8');
+  for (const gate of [
+    'npm run check:design',
+    'npm run test:design',
+    'npm run build',
+    'npm audit --audit-level=high',
+    'scripts/pwa-release-gate.test.mjs',
+    'scripts/ai-entry.test.mjs',
+    'scripts/ai-entry-browser.test.mjs',
+    'scripts/portfolio-owner-switch.test.mjs',
+    'scripts/wallet-management-owner-switch-ui.test.mjs',
+  ]) {
+    assert.ok(localRunner.includes(gate), `scripts/test-local.sh must keep ${gate}`);
   }
 });
 
-test('browser-dependent scripts only run in jobs that provide Chromium', async () => {
+test('browser-dependent scripts only run in CI jobs that provide Chromium', async () => {
   const missing = [];
   for (const job of jobs.values()) {
     if (!job.script.length) continue;
@@ -154,19 +159,6 @@ test('browser-dependent scripts only run in jobs that provide Chromium', async (
     }
   }
   assert.deepEqual(missing, [], `Chrome-dependent tests must run in a Chromium-enabled job:\n${missing.join('\n')}`);
-});
-
-test('AI entry browser acceptance runs in test:web:browser', async () => {
-  const job = jobs.get('test:web:browser');
-  assert.ok(job, 'test:web:browser job must exist');
-  const browsers = await chromeScripts(job);
-  assert.ok(browsers.includes('scripts/ai-entry-browser.test.mjs'), 'test:web:browser must run the AI entry browser acceptance');
-  assert.equal(variablesOf(job).CHROME_BIN, '/usr/bin/chromium');
-  assert.ok(installsChromium(job), 'test:web:browser must install Chromium');
-  assert.ok(job.script.some(command => /chromium --version/.test(command)), 'test:web:browser must prove Chromium is available');
-  for (const kept of ['scripts/portfolio-owner-switch.test.mjs', 'scripts/wallet-management-owner-switch-ui.test.mjs']) {
-    assert.ok(referencedScripts(job.script).has(kept), `test:web:browser must keep ${kept}`);
-  }
 });
 
 test('AI entry browser launcher sandboxes Chromium only for root Linux', async () => {
@@ -188,10 +180,18 @@ test('AI entry browser launcher sandboxes Chromium only for root Linux', async (
   assert.ok(raw.includes('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), 'macOS default Chrome path must remain');
 });
 
-test('build:web:image still needs both web test jobs', () => {
-  const job = jobs.get('build:web:image');
-  assert.ok(job, 'build:web:image job must exist');
-  const needs = needsOf(job);
-  assert.ok(needs.includes('test:web'), 'build:web:image must need test:web');
-  assert.ok(needs.includes('test:web:browser'), 'build:web:image must need test:web:browser');
+test('CI skips test jobs and gates build + promote directly on release:main', () => {
+  for (const skipped of ['test:backend', 'test:promotion', 'test:web', 'test:web:browser']) {
+    assert.ok(!jobs.has(skipped), `${skipped} should not run in CI when local pre-push testing is used`);
+  }
+  for (const buildJobName of ['build:image', 'build:web:image']) {
+    const job = jobs.get(buildJobName);
+    assert.ok(job, `${buildJobName} job must exist`);
+    assert.ok(needsOf(job).includes('release:main'), `${buildJobName} must need release:main`);
+  }
+  const promote = jobs.get('promote:homelab-ops');
+  assert.ok(promote, 'promote:homelab-ops job must exist');
+  const promoteNeeds = needsOf(promote);
+  assert.ok(promoteNeeds.includes('build:image'), 'promote:homelab-ops must need build:image');
+  assert.ok(promoteNeeds.includes('build:web:image'), 'promote:homelab-ops must need build:web:image');
 });

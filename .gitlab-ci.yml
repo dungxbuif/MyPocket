@@ -7,7 +7,7 @@ workflow:
         $CI_COMMIT_TAG =~ /^prod-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/
     - when: never
 
-stages: [validate, test, build, promote]
+stages: [validate, build, promote]
 
 default:
   tags: [ci-build]
@@ -30,128 +30,6 @@ release:main:
     - git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
     - test "$(git rev-parse refs/remotes/origin/main)" = "$CI_COMMIT_SHA"
 
-test:backend:
-  stage: test
-  image: golang:1.26-alpine
-  rules:
-    - *production_ref
-    - when: never
-  script:
-    - cd backend
-    - CGO_ENABLED=0 go test ./... -count=1
-
-test:promotion:
-  stage: test
-  image:
-    name: python:3.12-alpine
-    entrypoint: [""]
-  rules:
-    - *production_ref
-    - when: never
-  script:
-    - apk add --no-cache git
-    - sh scripts/mypocket-promotion-contract.test.sh
-
-test:web:
-  stage: test
-  image: node:24-alpine
-  rules:
-    - *production_ref
-    - when: never
-  script:
-    - cd app
-    - npm ci
-    - npm audit --audit-level=high
-    - npm run check:design
-    - npm run test:design
-    - node --test scripts/pwa-release-gate.test.mjs
-    - node scripts/ai-entry.test.mjs
-    - node scripts/travel-contract.test.mjs
-    - node scripts/travel-manual-link-service.test.mjs
-    - >-
-      node --test --test-concurrency=1 scripts/ci-chrome-placement.test.mjs
-      scripts/obligations.test.mjs scripts/obligations-ui.test.mjs
-      scripts/credit-ledger.test.mjs scripts/credit-shell-refresh.test.mjs
-      scripts/notifications.test.mjs
-      scripts/bank-notification-imports.test.mjs
-      scripts/bank-imports-api-keys-navigation.test.mjs
-      scripts/api-keys.test.mjs scripts/settings-export.test.mjs
-      scripts/daily-reminder.test.mjs
-      scripts/daily-reminder-service-worker.test.mjs
-      scripts/account-timezone-auth.test.mjs
-      scripts/auth-refresh.test.mjs
-      scripts/ai-advisor-sse-refresh.test.mjs
-      scripts/transaction-search.test.mjs
-      scripts/transactions-search-navigation.test.mjs
-      scripts/quick-add-idempotency.test.mjs
-      scripts/sync-capabilities.test.mjs
-      scripts/offline-receipts.test.mjs
-      scripts/offline-sender.test.mjs
-      scripts/client-transaction-id.test.mjs
-      scripts/transaction-ledger-projection.test.mjs
-      scripts/quick-add-queue-status.test.mjs
-      scripts/transaction-details.test.mjs
-      scripts/owner-scope-storage.test.mjs
-      scripts/insider-auth.test.mjs scripts/portfolio-auth.test.mjs
-      scripts/portfolio-correction-service.test.mjs
-      scripts/portfolio-asset-metadata-service.test.mjs
-      scripts/portfolio-unit-source-service.test.mjs
-      scripts/portfolio-asset-create-service.test.mjs
-      scripts/portfolio-trade-settlement-service.test.mjs
-      scripts/account-credit-notifications-navigation.test.mjs
-      scripts/account-budgets-navigation.test.mjs
-      scripts/native-shell-navigation.test.mjs
-      scripts/settings-months-navigation.test.mjs
-      scripts/wallet-detail-navigation.test.mjs
-    - npm run build
-
-test:web:browser:
-  stage: test
-  image: node:24-bookworm
-  rules:
-    - *production_ref
-    - when: never
-  variables:
-    CHROME_BIN: /usr/bin/chromium
-  script:
-    - apt-get update
-    - apt-get install -y chromium
-    - chromium --version
-    - cd app
-    - npm ci
-    - node scripts/ai-entry-browser.test.mjs
-    - >-
-      node --test --test-concurrency=1 scripts/portfolio-owner-switch.test.mjs
-      scripts/portfolio-trade-history.test.mjs
-      scripts/portfolio-correction-ui.test.mjs
-      scripts/portfolio-asset-metadata-ui.test.mjs
-      scripts/portfolio-unit-source-ui.test.mjs
-      scripts/portfolio-asset-create-ui.test.mjs
-      scripts/portfolio-trade-settlement-ui.test.mjs
-      scripts/recurring-owner-switch.test.mjs
-      scripts/recurring-draft-parity.test.mjs
-      scripts/months-owner-switch-ui.test.mjs
-      scripts/reports-owner-switch-ui.test.mjs
-      scripts/credit-owner-switch-ui.test.mjs
-      scripts/obligations-owner-switch-ui.test.mjs
-      scripts/bank-imports-owner-switch-ui.test.mjs
-      scripts/notifications-owner-switch-ui.test.mjs
-      scripts/wallet-detail-owner-switch-ui.test.mjs
-      scripts/wallet-detail-route-ui.test.mjs
-      scripts/transactions-search-owner-switch-ui.test.mjs
-      scripts/wallet-management-owner-switch-ui.test.mjs
-      scripts/native-shell-navigation-ui.test.mjs
-      scripts/daily-reminder-ui.test.mjs
-      scripts/ai-advisor-sse-refresh-ui.test.mjs
-      scripts/ai-advisor-jar-assignment-ui.test.mjs
-      scripts/ai-advisor-budget-confirmation-ui.test.mjs
-      scripts/ai-advisor-generic-confirmation-ui.test.mjs
-      scripts/jar-assistant-handoff-ui.test.mjs
-      scripts/transaction-details-ui.test.mjs
-      scripts/travel-visible-parity-ui.test.mjs
-      scripts/travel-manual-link-ui.test.mjs
-      scripts/pwa-offline-bootstrap.test.mjs
-
 build:image:
   stage: build
   image: docker:27.5.1-cli
@@ -167,7 +45,7 @@ build:image:
     - *production_ref
     - when: never
   needs:
-    - job: test:backend
+    - job: release:main
   script:
     - |
       set -eu
@@ -211,8 +89,7 @@ build:web:image:
     - *production_ref
     - when: never
   needs:
-    - job: test:web
-    - job: test:web:browser
+    - job: release:main
   script:
     - |
       set -eu
@@ -248,7 +125,6 @@ promote:homelab-ops:
     entrypoint: [""]
   rules: *release_rules
   needs:
-    - job: test:promotion
     - job: build:image
       artifacts: true
     - job: build:web:image
