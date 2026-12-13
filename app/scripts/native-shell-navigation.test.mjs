@@ -13,12 +13,12 @@ try {
   );
 
   test("bottom navigation mirrors the native shell order", () => {
-    const labels = ["Tổng quan", "Giao dịch", "Ngân sách", "Tài khoản"];
+    const labels = ["Tổng quan", "Giao dịch", "Hũ", "Tài khoản"];
     const positions = labels.map((label) => nav.indexOf(label));
     for (const [index, position] of positions.entries()) {
       assert.ok(position >= 0, `${labels[index]} must be a primary destination`);
     }
-    assert.deepEqual(positions, [...positions].sort((left, right) => left - right), "nav order must be overview, transactions, budgets, account");
+    assert.deepEqual(positions, [...positions].sort((left, right) => left - right), "nav order must be overview, transactions, jars, account");
     assert.doesNotMatch(nav, /Trợ lý/, "Assistant must not be a primary bottom-nav destination");
     assert.match(nav, /aria-label="Thêm giao dịch"/, "the centered Add action must remain");
     assert.match(nav, /grid-cols-5/, "the four destinations plus Add keep the five-slot grid");

@@ -229,11 +229,24 @@ function resolveWrite() {
 }
 
 function fieldControl(labelStart) {
+  const byAria = document.querySelector("input[aria-label='" + labelStart + "'], select[aria-label='" + labelStart + "']");
+  if (byAria) return byAria;
   const label = Array.from(document.querySelectorAll("label")).find(function (entry) { return entry.textContent.trim().indexOf(labelStart) === 0; });
   if (!label) throw new Error("missing field " + labelStart);
   const control = label.querySelector("select,input");
   if (!control) throw new Error("missing control for " + labelStart);
   return control;
+}
+
+function dialogOpen() {
+  return !!document.querySelector("[role='dialog']");
+}
+
+function openTradeSheet() {
+  const opener = document.querySelector("button[aria-label='Mở ghi giao dịch']");
+  if (!opener) throw new Error("missing opener button Mở ghi giao dịch");
+  opener.click();
+  return true;
 }
 
 function setControl(labelStart, value) {
@@ -414,6 +427,8 @@ window.__h = {
   resolveHistoryUnauthorized: resolveHistoryUnauthorized,
   resolveWrite: resolveWrite,
   fillTrade: fillTrade,
+  dialogOpen: dialogOpen,
+  openTradeSheet: openTradeSheet,
   submitTradeClicks: submitTradeClicks,
   pendingHistoryKeys: pendingHistoryKeys,
   pendingSummaryOwners: pendingSummaryOwners,
@@ -447,6 +462,13 @@ const waitForText = (needle, label, timeout = 15_000) =>
 
 const waitForPendingSummary = (ownerID) =>
   waitFor(async () => (await pendingSummaryOwners()).includes(ownerID), `summary GET for ${ownerID}`);
+
+const openTradeSheet = async () => {
+  if (!(await evaluate("window.__h.dialogOpen()"))) {
+    await evaluate("window.__h.openTradeSheet()");
+    await waitFor(async () => evaluate("window.__h.dialogOpen()"), "the trade sheet to open");
+  }
+};
 
 const waitForPendingHistory = (ownerID, assetID) =>
   waitFor(async () => (await pendingHistoryKeys()).includes(`${ownerID}:${assetID}`), `history GET for ${ownerID}/${assetID}`);
@@ -567,6 +589,7 @@ test("PortfolioPanel trade history: real Chromium against the real component", {
       await evaluate("window.__h.resolveHistory('owner-a', 'asset-a')");
       await waitForText("2 giao dịch", "owner A's initial history");
 
+      await openTradeSheet();
       await evaluate(`window.__h.fillTrade(${JSON.stringify({ assetID: "asset-a", side: "buy", quantity: "1.5", unitPrice: "100000", fee: "2500", occurredAt: "2026-12-06" })})`);
       assert.equal(await evaluate("window.__h.submitTradeClicks()"), 1, "three rapid clicks before the POST resolves must submit exactly one trade");
       await waitFor(async () => (await evaluate("window.__h.pendingWriteCount()")) === 1, "the single deferred trade POST");
@@ -605,6 +628,7 @@ test("PortfolioPanel trade history: real Chromium against the real component", {
       // Cross-owner write-lock safety: owner A's trade POST settles while
       // owner B's trade POST is still pending. The late A completion must not
       // release B's lock and let a concurrent write slip through.
+      await openTradeSheet();
       await evaluate(`window.__h.fillTrade(${JSON.stringify({ assetID: "asset-a", side: "buy", quantity: "2", unitPrice: "120000", fee: "0", occurredAt: "2026-12-07" })})`);
       await evaluate("window.__h.clickButton('Lưu giao dịch')");
       await waitFor(async () => (await evaluate("window.__h.pendingWriteCount()")) === 1, "owner A's second deferred trade POST");
@@ -617,6 +641,7 @@ test("PortfolioPanel trade history: real Chromium against the real component", {
       await evaluate("window.__h.resolveHistory('owner-b', 'asset-b')");
       await waitForText("Mua 2", "owner B's initial history");
 
+      await openTradeSheet();
       await evaluate(`window.__h.fillTrade(${JSON.stringify({ assetID: "asset-b", side: "buy", quantity: "1", unitPrice: "25000", fee: "0", occurredAt: "2026-12-08" })})`);
       await evaluate("window.__h.clickButton('Lưu giao dịch')");
       await waitFor(async () => (await evaluate("window.__h.pendingWriteCount()")) === 2, "owner A and owner B trade POSTs both pending");

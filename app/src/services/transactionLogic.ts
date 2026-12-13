@@ -13,3 +13,22 @@ export function signedTransactionAmount(transaction: { type: TransactionDirectio
   if (transaction.type === "adjustment") return transaction.adjustment_direction === "increase" ? transaction.amount : -transaction.amount;
   return -transaction.amount;
 }
+
+/**
+ * Canonical client-side eligibility predicate matching backend `applyCanonicalReportEligibility`:
+ * transfers, credit payments, balance adjustments, and rows with `included_in_reports === false`
+ * must never be summed into income/expense totals or reports.
+ */
+export function isReportableTransaction(transaction: {
+  type: string;
+  included_in_reports?: boolean;
+  transfer_id?: string | null;
+  credit_payment_id?: string | null;
+}): boolean {
+  return (
+    (transaction.type === "income" || transaction.type === "expense") &&
+    transaction.included_in_reports !== false &&
+    !transaction.transfer_id &&
+    !transaction.credit_payment_id
+  );
+}

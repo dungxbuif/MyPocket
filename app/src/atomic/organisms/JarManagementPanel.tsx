@@ -9,7 +9,8 @@ import { StatusMessage } from "../atoms/StatusMessage";
 import { SurfaceCard } from "../atoms/SurfaceCard";
 import { Text } from "../atoms/Text";
 import { BaseBottomSheet } from "../molecules/BaseBottomSheet";
-import { PageBackHeader } from "../molecules/PageBackHeader";
+import { AmountField } from "../molecules/AmountField";
+import { ScreenHeader } from "../molecules/ScreenHeader";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 import { fetchJarCumulative, fetchJarMonth, createJar, removeJarMonth, updateJarMonth, type JarCumulative, type JarItem, type JarMonthSummary, type JarConfigInput } from "../../services/jars";
 import { rememberAssistantHandoff } from "../../services/assistantHandoff";
@@ -137,7 +138,7 @@ export function JarManagementPanel({ masked, refreshKey = 0 }: { masked: boolean
 
   return (
     <>
-      <PageBackHeader title="Hũ chi tiêu" backTo="/" backLabel="Về tổng quan" />
+      <ScreenHeader title="Hũ chi tiêu" action={<BaseButton variant="chip" size="sm" onClick={openCreate}>Thêm hũ</BaseButton>} />
       <div className="space-y-3 pb-4">
         <FormField label="Tháng">
           <BaseSelect aria-label="Chọn tháng cho hũ" value={month} onChange={(event) => changeMonth(event.target.value)}>
@@ -148,7 +149,7 @@ export function JarManagementPanel({ masked, refreshKey = 0 }: { masked: boolean
         {loading ? <StatusMessage>Đang tải hũ tháng này...</StatusMessage> : null}
         {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
         {!loading && !error && summary ? <>
-          <SurfaceCard padding="md">
+          <SurfaceCard radius="reference" padding="md">
             <Heading as="h2" size="section">Tổng quan tháng</Heading>
             <div className="mt-3 grid grid-cols-2 gap-3">
               <Metric label="Thu thực tế" value={summary.actual_income} masked={masked} />
@@ -161,22 +162,29 @@ export function JarManagementPanel({ masked, refreshKey = 0 }: { masked: boolean
 
           <div className="flex items-center justify-between gap-3">
             <Heading as="h2" size="section">Hũ tháng</Heading>
-            <BaseButton variant="secondary" size="sm" onClick={openCreate}>Thêm hũ</BaseButton>
+            <Text size="xs" tone="secondary">{summary.items.length} hũ</Text>
           </div>
-          {summary.items.length === 0 ? <SurfaceCard padding="md"><StatusMessage variant="plain">Chưa có hũ cho tháng này. Chi tiêu vẫn được ghi nhận bình thường.</StatusMessage></SurfaceCard> : summary.items.map((item) => {
+          {summary.items.length === 0 ? <SurfaceCard radius="reference" padding="md"><StatusMessage variant="plain">Chưa có hũ cho tháng này. Chi tiêu vẫn được ghi nhận bình thường.</StatusMessage></SurfaceCard> : summary.items.map((item) => {
             const allocation = item.calculated_allocation ?? (item.allocation_mode === "fixed" ? item.allocation_amount : undefined);
             const usage = jarUsagePercent(item.spent, allocation);
-            return <SurfaceCard key={item.jar_id} padding="md">
+            const remaining = allocation == null ? null : allocation - item.spent;
+            return <SurfaceCard key={item.jar_id} radius="reference" padding="md">
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0"><Text weight="bold">{item.name}</Text><Text size="sm" tone="secondary">{allocation == null ? "Chưa đặt phân bổ" : `Phân bổ ${masked ? "••••••" : formatVND(allocation)}`}</Text></div>
-                <Text numeric weight="bold">{masked ? "••••••" : formatVND(item.spent)}</Text>
+                <div className="min-w-0">
+                  <Text weight="bold">{item.name}</Text>
+                  <Text size="sm" tone="secondary">{allocation == null ? "Chưa đặt phân bổ" : `Phân bổ ${masked ? "••••••" : formatVND(allocation)}`}</Text>
+                </div>
+                <div className="text-right">
+                  <Text numeric weight="bold">{masked ? "••••••" : formatVND(item.spent)}</Text>
+                  {remaining !== null ? <Text size="xs" numeric tone={remaining < 0 ? "danger" : "secondary"}>{remaining < 0 ? `Vượt ${masked ? "••••••" : formatVND(Math.abs(remaining))}` : `Còn ${masked ? "••••••" : formatVND(remaining)}`}</Text> : null}
+                </div>
               </div>
               {usage !== null ? <div className="mt-3"><Progress value={usage} label={`Mức sử dụng hũ ${item.name}`} danger={usage > 100} /><Text size="xs" tone={usage > 100 ? "danger" : "secondary"}>{Math.round(usage)}% mức phân bổ</Text></div> : null}
               {item.active ? <div className="mt-3 flex flex-wrap gap-2"><BaseButton variant="outline" size="sm" onClick={() => openEdit(item)}>Sửa tháng này</BaseButton><BaseButton variant="secondary" size="sm" aria-label={`Phân loại bằng Trợ lý cho ${item.name}`} onClick={() => openAssistant(item)}>Phân loại bằng Trợ lý</BaseButton><BaseButton variant="ghost" size="sm" onClick={() => void removeCurrentMonth(item)}>Gỡ khỏi tháng</BaseButton></div> : <Text size="xs" tone="secondary">Cấu hình lịch sử; giao dịch vẫn được giữ.</Text>}
             </SurfaceCard>;
           })}
 
-          <SurfaceCard padding="md">
+          <SurfaceCard radius="reference" padding="md">
             <Heading as="h2" size="section">Cộng dồn</Heading>
             {summary.jars.length === 0 ? <StatusMessage variant="plain">Tạo hũ để xem chi tiêu cộng dồn.</StatusMessage> : <>
               <FormField label="Chọn hũ">
@@ -200,7 +208,8 @@ export function JarManagementPanel({ masked, refreshKey = 0 }: { masked: boolean
         <div className="space-y-4">
           <FormField label="Tên hũ"><BaseTextInput value={draft.name} maxLength={80} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Ví dụ: Ăn uống" /></FormField>
           <FormField label="Phân bổ"><BaseSelect value={draft.mode} onChange={(event) => setDraft({ ...draft, mode: event.target.value as JarItem["allocation_mode"], amount: "" })}><option value="none">Không đặt</option><option value="fixed">Số tiền cố định</option><option value="percent">Phần trăm thu thực tế</option></BaseSelect></FormField>
-          {draft.mode !== "none" ? <FormField label={draft.mode === "fixed" ? "Số tiền (VND)" : "Tỷ lệ (%)"}><BaseTextInput type="number" min="0" max={draft.mode === "percent" ? 100 : undefined} step={draft.mode === "percent" ? "0.01" : "1"} inputMode="decimal" value={draft.amount} onChange={(event) => setDraft({ ...draft, amount: event.target.value })} /></FormField> : null}
+          {draft.mode === "fixed" ? <AmountField compact label="Số tiền (VND)" ariaLabel="Số tiền (VND)" value={draft.amount} disabled={saving} placeholder="2.000.000" onChange={(amount) => setDraft({ ...draft, amount })} /> : null}
+          {draft.mode === "percent" ? <FormField label="Tỷ lệ (%)"><BaseTextInput type="number" min="0" max={100} step="0.01" inputMode="decimal" value={draft.amount} onChange={(event) => setDraft({ ...draft, amount: event.target.value })} /></FormField> : null}
           {formError ? <StatusMessage tone="danger">{formError}</StatusMessage> : null}
         </div>
       </BaseBottomSheet> : null}

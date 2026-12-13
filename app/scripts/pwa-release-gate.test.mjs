@@ -13,7 +13,10 @@ const styles = await readFile(new URL("../src/styles.css", import.meta.url), "ut
 test("PWA manifest and install surfaces are complete", () => {
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.start_url, "/");
-  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length > 0);
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 3);
+  assert.ok(manifest.icons.some((icon) => icon.src === "/pwa-icon-192.png" && icon.sizes === "192x192" && icon.type === "image/png"));
+  assert.ok(manifest.icons.some((icon) => icon.src === "/pwa-icon-512.png" && icon.sizes === "512x512" && icon.type === "image/png"));
+  assert.match(index, /apple-touch-icon\.png/);
   assert.match(index, /manifest\.webmanifest/);
   assert.match(index, /viewport-fit=cover/);
   assert.match(main, /serviceWorker\.register/);

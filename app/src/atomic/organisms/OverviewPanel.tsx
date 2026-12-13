@@ -13,6 +13,7 @@ import { WalletCard } from "../molecules/WalletCard";
 import { categoryPresentationFor } from "../atoms/categoryPresentation";
 import { fetchCategories, type Category } from "../../services/categories";
 import { fetchTransactions, signedTransactionAmount, type Transaction } from "../../services/transactions";
+import { isReportableTransaction } from "../../services/transactionLogic";
 import { fetchWallets, type Wallet } from "../../services/wallets";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
 import { accountMonthKey, formatAccountDateTime } from "../../services/accountTime";
@@ -81,7 +82,7 @@ export function OverviewPanel({ masked, refreshKey = 0 }: { masked: boolean; ref
   const recentExpenseSparkline = useMemo(() => {
     const byDay = new Map<string, number>();
     for (const tx of transactions) {
-      if (tx.type !== "expense" || tx.included_in_reports === false) continue;
+      if (tx.type !== "expense" || !isReportableTransaction(tx)) continue;
       const dayKey = tx.occurred_at.slice(0, 10);
       byDay.set(dayKey, (byDay.get(dayKey) ?? 0) + tx.amount);
     }

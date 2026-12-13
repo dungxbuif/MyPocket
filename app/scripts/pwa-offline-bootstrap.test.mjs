@@ -473,14 +473,15 @@ test("production bundle: full-network offline deep-link reload renders the app a
 
     const keys = await cacheKeys();
     const cachedPaths = Object.values(keys).flat();
+    const expectedShell = new Set(["/", "/manifest.webmanifest", "/pwa-icon.svg", "/apple-touch-icon.png", "/pwa-icon-192.png", "/pwa-icon-512.png"]);
     assert.ok(cachedPaths.includes("/"), "the generic root document is cached");
-    assert.ok(cachedPaths.includes("/manifest.webmanifest") && cachedPaths.includes("/pwa-icon.svg"), "the manifest and icon are cached");
+    assert.ok(cachedPaths.includes("/manifest.webmanifest") && cachedPaths.includes("/pwa-icon.svg") && cachedPaths.includes("/apple-touch-icon.png") && cachedPaths.includes("/pwa-icon-192.png") && cachedPaths.includes("/pwa-icon-512.png"), "the manifest and SVG/PNG icons are cached");
     for (const asset of assetURLs) assert.ok(cachedPaths.includes(asset), `hashed asset ${asset} is cached`);
     assert.deepEqual(cachedPaths.filter((p) => p.startsWith("/api/")), [], "the worker never caches /api URLs");
     for (const leaked of ["owner-a", "owner-b", LEDGER_MARKER[OWNER_A], LEDGER_MARKER[OWNER_B]]) {
       assert.ok(!cachedPaths.some((p) => p.includes(leaked)), `no owner data (${leaked}) appears in CacheStorage keys`);
     }
-    assert.deepEqual([...new Set(cachedPaths)].filter((p) => !p.startsWith("/assets/") && p !== "/" && p !== "/manifest.webmanifest" && p !== "/pwa-icon.svg"), [], "CacheStorage holds only the generic shell and hashed assets");
+    assert.deepEqual([...new Set(cachedPaths)].filter((p) => !p.startsWith("/assets/") && !expectedShell.has(p)), [], "CacheStorage holds only the generic shell and hashed assets");
     assert.deepEqual(pageExceptions, [], "the offline reloads raised no uncaught browser exceptions");
   });
   console.log("PASS: PWA full-offline bootstrap — production build, online first visit precaches the coherent root + hashed assets, a full-CDP-network-offline /transactions deep-link reload runs the real JS/CSS from CacheStorage, paints the owner-scoped last-known ledger with the stale banner, isolates a foreign owner, proves zero server contact while offline, and leaves CacheStorage free of /api or owner data.");

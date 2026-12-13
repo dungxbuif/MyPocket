@@ -56,14 +56,18 @@ func decodeBTMCHTML(body []byte) ([]ProviderQuote, error) {
 			missing = append(missing, row.id)
 			continue
 		}
-		price, priceErr := parseBTMCPrice(values[0])
-		if priceErr != nil {
+		buyPrice, buyErr := parseBTMCPrice(values[0])
+		sellPrice, sellErr := parseBTMCPrice(values[1])
+		// BTMC columns are ordered Mua vào (buyback) then Bán ra (retail sell).
+		// Always store the buyback price (what the shop pays when the user sells)
+		// and reject inverted columns so sell prices never leak into buyback quotes.
+		if buyErr != nil || sellErr != nil || buyPrice > sellPrice {
 			missing = append(missing, row.id)
 			continue
 		}
 		quotes = append(quotes, ProviderQuote{
 			ExternalProductID: row.id,
-			Price:             price,
+			Price:             buyPrice,
 			Unit:              goldUnit,
 			Currency:          goldCurrency,
 			ObservedAt:        observedAt,

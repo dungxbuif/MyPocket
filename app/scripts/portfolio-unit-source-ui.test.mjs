@@ -841,7 +841,7 @@ test("PortfolioPanel unit/source parity: real Chromium at 375px", { timeout: 300
 
       assert.equal(await hasInput("Giá hiện tại SJC"), true, "the manual asset exposes the manual price input");
       assert.equal(await hasInput("Giá hiện tại AUTO"), false, "the automatic asset never exposes the manual price input");
-      assert.equal(await evaluate("window.__h.inputValue('Giá hiện tại SJC')"), "15000000", "the manual input is prefilled from the asset price");
+      assert.equal(await evaluate("window.__h.inputValue('Giá hiện tại SJC')"), "15.000.000", "the manual input is prefilled from the asset price formatted as VND");
 
       await evaluate("window.__h.setInput('Giá hiện tại SJC', '16000000')");
       await evaluate("window.__h.clickLabel('Cập nhật giá SJC')");
@@ -854,7 +854,7 @@ test("PortfolioPanel unit/source parity: real Chromium at 375px", { timeout: 300
       await evaluate("window.__h.resolvePrice('owner-a', 200)");
       await waitForPendingSummary("owner-a");
       await evaluate("window.__h.resolveSummary('owner-a')");
-      await waitFor(async () => (await evaluate("window.__h.inputValue('Giá hiện tại SJC')")) === "16000000", "the reloaded manual price");
+      await waitFor(async () => (await evaluate("window.__h.inputValue('Giá hiện tại SJC')")) === "16.000.000", "the reloaded manual price formatted as VND");
       assert.equal(await hasInput("Giá hiện tại AUTO"), false, "the automatic asset still has no manual price control after the reload");
       await assertCleanConsole("manual price update");
     });

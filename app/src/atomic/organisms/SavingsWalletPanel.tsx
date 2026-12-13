@@ -9,6 +9,7 @@ import { TransactionItem } from "../molecules/TransactionItem";
 import { QuickAddSheet } from "./QuickAddSheet";
 import type { Wallet } from "../../services/wallets";
 import { signedTransactionAmount, type Transaction } from "../../services/transactions";
+import { isReportableTransaction } from "../../services/transactionLogic";
 import { formatVND } from "../utils/format";
 import type { Category } from "../../services/categories";
 import { categoryPresentationFor } from "../atoms/categoryPresentation";
@@ -23,11 +24,12 @@ export function WalletDetailPanel({wallet, transactions, categories, onBack, onC
     const key = accountMonthKey(row.occurred_at,timezone);
     groups.set(key,[...(groups.get(key) ?? []), row]);
   });
-  const income = walletTransactions(transactions, wallet.id).filter(row => row.type === "income").reduce((sum, row) => sum + row.amount, 0);
-  const expense = walletTransactions(transactions, wallet.id).filter(row => row.type === "expense").reduce((sum, row) => sum + row.amount, 0);
+  const reportableWalletRows = walletTransactions(transactions, wallet.id).filter(isReportableTransaction);
+  const income = reportableWalletRows.filter(row => row.type === "income").reduce((sum, row) => sum + row.amount, 0);
+  const expense = reportableWalletRows.filter(row => row.type === "expense").reduce((sum, row) => sum + row.amount, 0);
   return <section className="space-y-4">{!embedded ? <header className="flex items-center justify-between gap-3"><BaseButton variant="chip" onClick={onBack}>Chọn ví</BaseButton><Text as="h1" size="lg" weight="bold" className="truncate">{wallet.name}</Text></header> : null}{wallet.type === "goal" ? <SavingsSummary wallet={wallet} /> : <SurfaceCard tone="form" padding="md"><div className="flex items-center justify-between"><Text tone="secondary">Số dư hiện tại</Text><Text numeric weight="bold" tone={wallet.current_balance < 0 ? "danger" : "ink"}>{formatVND(wallet.current_balance)}</Text></div><div className="mt-3 grid grid-cols-2 gap-3"><div><Text size="xs" tone="secondary">Tiền vào</Text><Text numeric tone="action">{formatVND(income)}</Text></div><div><Text size="xs" tone="secondary">Tiền ra</Text><Text numeric tone="danger">{formatVND(expense)}</Text></div></div></SurfaceCard>}<Text weight="bold">TẤT CẢ CÁC GIAO DỊCH</Text>
     {groups.size === 0 ? <StatusMessage variant="plain">Chưa có giao dịch.</StatusMessage> : null}
-    {[...groups].map(([label,rows]) => <SurfaceCard key={label} padding="md"><div className="mb-3 flex items-center justify-between gap-2"><Text weight="bold">Tháng {label.slice(5,7)} {label.slice(0,4)}</Text><Text numeric>{formatVND(rows.reduce((sum,row) => sum+signedTransactionAmount(row),0))}</Text></div>{rows.map(row => {
+    {[...groups].map(([label,rows]) => <SurfaceCard key={label} padding="md"><div className="mb-3 flex items-center justify-between gap-2"><Text weight="bold">Tháng {label.slice(5,7)} {label.slice(0,4)}</Text><Text numeric>{formatVND(rows.filter(isReportableTransaction).reduce((sum,row) => sum+signedTransactionAmount(row),0))}</Text></div>{rows.map(row => {
       const category = categories.find(item => item.id === row.category_id);
       const presentation = category ? categoryPresentationFor(category.system_key ?? category.icon_key) : {icon:row.type === "income" ? ArrowDownLeft : ArrowUpRight, tone:row.type === "income" ? "success" as const : "danger" as const};
       const dateKey=dateKeyAt(row.occurred_at,timezone);

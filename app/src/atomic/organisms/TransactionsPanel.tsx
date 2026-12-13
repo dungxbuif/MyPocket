@@ -17,6 +17,7 @@ import { categoryPresentationFor } from "../atoms/categoryPresentation";
 import { Tags } from "lucide-react";
 import { fetchCategories, type Category } from "../../services/categories";
 import { deleteTransactions, fetchTransactions, signedTransactionAmount, type Transaction } from "../../services/transactions";
+import { isReportableTransaction } from "../../services/transactionLogic";
 import { canLinkExistingTransactionTravel } from "../../services/travel";
 import { fetchWallets, type Wallet } from "../../services/wallets";
 import { readSession } from "../../services/auth";
@@ -253,8 +254,8 @@ export function TransactionsPanel({ refreshKey = 0, ownerID = "", queueRows = []
   const scopeBalance = selectedWallet
     ? selectedWallet.current_balance
     : wallets.filter((wallet) => wallet.is_in_total).reduce((sum, wallet) => sum + wallet.current_balance, 0);
-  const periodIncome = visible.filter((item) => item.type === "income").reduce((sum, item) => sum + item.amount, 0);
-  const periodExpense = visible.filter((item) => item.type === "expense").reduce((sum, item) => sum + item.amount, 0);
+  const periodIncome = visible.filter((item) => item.type === "income" && isReportableTransaction(item)).reduce((sum, item) => sum + item.amount, 0);
+  const periodExpense = visible.filter((item) => item.type === "expense" && isReportableTransaction(item)).reduce((sum, item) => sum + item.amount, 0);
   const periodNet = periodIncome - periodExpense;
 
   return (
@@ -324,7 +325,7 @@ export function TransactionsPanel({ refreshKey = 0, ownerID = "", queueRows = []
       {!isGoalWallet && !isCreditWallet && !loading && !error && !searchAvailable && visible.length === 0 ? <StatusMessage variant="plain">{transactions.length === 0 ? COPY.empty : COPY.noMatch}</StatusMessage> : null}
       {searchAvailable && !loading && !error ? (!hasSearchFilter ? <StatusMessage variant="plain">{COPY.searchPrompt}: {COPY.searchPromptDetail}</StatusMessage> : searchResults.length === 0 ? <StatusMessage variant="plain">{COPY.searchEmpty}: {COPY.searchEmptyDetail}</StatusMessage> : <Text size="sm" tone="secondary">{searchResults.length} kết quả</Text>) : null}
       {!isGoalWallet && !isCreditWallet && !loading && !error ? groups.map((group) => {
-        const total = group.rows.reduce((sum, transaction) => sum + signedTransactionAmount(transaction), 0);
+        const total = group.rows.filter(isReportableTransaction).reduce((sum, transaction) => sum + signedTransactionAmount(transaction), 0);
         return <SurfaceCard key={group.key} tone="form" padding="md"><div className="mb-3 flex items-center justify-between gap-2"><div className="flex items-center gap-3">{!byCategory ? <Text size="4xl" weight="bold">{Number(group.key.slice(8))}</Text> : null}<div><Text size="sm" tone="secondary">{byCategory ? group.label : new Intl.DateTimeFormat("vi-VN", { weekday: "long", timeZone:"UTC" }).format(new Date(`${group.key}T12:00:00Z`))}</Text><Text size="xs" tone="secondary">{byCategory ? `${group.rows.length} giao dịch` : new Intl.DateTimeFormat("vi-VN", { month: "long", year: "numeric", timeZone:"UTC" }).format(new Date(`${group.key}T12:00:00Z`))}</Text></div></div><Text numeric weight="bold">{formatVND(total)}</Text></div><Divider /><div className="mt-3 space-y-2">{group.rows.map((transaction) => {
           const category = transaction.category_id ? categoryByID.get(transaction.category_id) : undefined;
           const presentation = category ? categoryPresentationFor(category.system_key ?? category.icon_key) : { icon: Tags, tone: "categorySlate" as const };
@@ -333,7 +334,8 @@ export function TransactionsPanel({ refreshKey = 0, ownerID = "", queueRows = []
           const pending = projection.pendingIds.has(transaction.id);
           const queuedCreate = pending ? queueRows.find(candidate => candidate.ownerId === ownerID && candidate.operation === "transaction.create" && candidate.body.id === transaction.id && candidate.state !== "cancelled" && candidate.state !== "conflict" && candidate.state !== "rejected" && candidate.state !== "applied") : undefined;
           const hasWaitingChild = queueRows.some(candidate => candidate.ownerId === ownerID && candidate.targetId === transaction.id && (candidate.operation === "transaction.update" || candidate.operation === "transaction.delete") && (candidate.state === "pending" || candidate.state === "sending" || candidate.state === "retryWait" || candidate.state === "blockedAuth"));
-          const row = <TransactionItem item={{ title, metadata: [walletNames.get(transaction.wallet_id) ?? "Ví đã xóa", transaction.note, pending ? "Đang chờ đồng bộ" : ""].filter(Boolean).join(" · "), amount: signedTransactionAmount(transaction), kind: transaction.type, icon: presentation.icon, tone: presentation.tone }} onActivate={(pending && (!queuedCreate || hasWaitingChild)) || (projectedCreateIDs.has(transaction.id) && !pending) || selectionMode || selectedWallet?.type === "credit" || (snapshotAt !== null && (immutable || !!transaction.credit_kind)) ? undefined : () => { setEditingQueuedCreateRowID(queuedCreate?.rowId ?? null); setEditing(transaction); }} />;
+          const reportTag = transaction.transfer_id ? "Chuyển ví" : transaction.included_in_reports === false && transaction.type !== "adjustment" ? "Không tính báo cáo" : "";
+          const row = <TransactionItem item={{ title, metadata: [walletNames.get(transaction.wallet_id) ?? "Ví đã xóa", transaction.note, reportTag, pending ? "Đang chờ đồng bộ" : ""].filter(Boolean).join(" · "), amount: signedTransactionAmount(transaction), kind: transaction.transfer_id ? "transfer" : transaction.type, icon: presentation.icon, tone: presentation.tone }} onActivate={(pending && (!queuedCreate || hasWaitingChild)) || (projectedCreateIDs.has(transaction.id) && !pending) || selectionMode || selectedWallet?.type === "credit" || (snapshotAt !== null && (immutable || !!transaction.credit_kind)) ? undefined : () => { setEditingQueuedCreateRowID(queuedCreate?.rowId ?? null); setEditing(transaction); }} />;
           return selectionMode ? <div key={transaction.id} className="flex items-center gap-2"><BaseCheckbox label={`Chọn ${title}`} checked={selectedIDs.includes(transaction.id)} disabled={immutable || pending || projectedCreateIDs.has(transaction.id) || bulkDeleting} onChange={() => toggleSelected(transaction.id)}><span className="sr-only">{title}</span></BaseCheckbox><div className="min-w-0 flex-1">{row}</div></div> : <div key={transaction.id}>{row}</div>;
         })}</div></SurfaceCard>;
       }) : null}

@@ -124,6 +124,21 @@ func TestGoldSourceProviderFailsClosedOnPartialResponse(t *testing.T) {
 	}
 }
 
+func TestGoldSourceARejectsInvertedBuySellColumns(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<html><body>Cập nhật lúc 13/12/2026 09:00
+			VÀNG MIẾNG VRTL BẢO TÍN MINH CHÂU 13.500 13.200
+			NHẪN TRÒN TRƠN BẢO TÍN MINH CHÂU 13.500 13.200
+		</body></html>`))
+	}))
+	defer server.Close()
+
+	_, err := NewGoldSourceAProvider(server.URL).Fetch(context.Background())
+	if err == nil || !errors.Is(err, ErrProviderPartial) {
+		t.Fatalf("Fetch() error = %v, want ErrProviderPartial when buy > sell", err)
+	}
+}
+
 func TestGoldSourcesReadOnlyLiveContract(t *testing.T) {
 	if os.Getenv("RUN_GOLD_SOURCE_LIVE") != "1" {
 		t.Skip("set RUN_GOLD_SOURCE_LIVE=1 for the bounded external GET check")

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Plus } from "lucide-react";
 import { BaseButton } from "../atoms/BaseButton";
 import { BaseModal } from "../atoms/BaseModal";
 import { BaseSwitch } from "../atoms/BaseSwitch";
@@ -7,6 +8,7 @@ import { SectionTitle } from "../atoms/SectionTitle";
 import { StatusMessage } from "../atoms/StatusMessage";
 import { SurfaceCard } from "../atoms/SurfaceCard";
 import { Text } from "../atoms/Text";
+import { AmountField } from "../molecules/AmountField";
 import { BaseBottomSheet } from "../molecules/BaseBottomSheet";
 import { formatVND } from "../utils/format";
 import { useAccountTimezone } from "../../services/AccountTimezoneContext";
@@ -263,6 +265,8 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
   const [historyLoading, setHistoryLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [assetSheetOpen, setAssetSheetOpen] = useState(false);
+  const [tradeSheetOpen, setTradeSheetOpen] = useState(false);
   const [assetForm, setAssetForm] = useState({ symbol: "", name: "", unit: "" });
   const [assetCreateError, setAssetCreateError] = useState("");
   const [assetCreateNotice, setAssetCreateNotice] = useState("");
@@ -437,6 +441,8 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
       setTradesByAsset({});
       setHistoryLoading(false);
       setError("");
+      setAssetSheetOpen(false);
+      setTradeSheetOpen(false);
       setAssetForm({ symbol: "", name: "", unit: "" });
       setAssetCreateError("");
       setAssetCreateNotice("");
@@ -614,6 +620,7 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
       // Only a server-confirmed create clears the draft/key and repaints.
       frozenAssetCreateRef.current = null;
       setAssetForm({ symbol: "", name: "", unit: "" });
+      setAssetSheetOpen(false);
       setTradeForm(form => ({ ...form, assetID: form.assetID || created.id }));
       await load();
     } catch (nextError) {
@@ -720,6 +727,7 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
       setSettlementEnabled(false);
       setSettlement(EMPTY_SETTLEMENT);
       setTradeNotice("");
+      setTradeSheetOpen(false);
       // Reload both the summary and every per-asset history so the painted
       // position and the chronological trade list reflect the server.
       await load();
@@ -1169,40 +1177,97 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
   const assetCatalogEmpty = !!catalog && assetCreateUnits.length === 0;
   const assetCatalogLoading = !catalogError && (!catalog || catalogBusy);
 
+  const openTradeSheet = (assetID?: string) => {
+    if (assetID) {
+      updateTradeForm({ assetID });
+    }
+    setError("");
+    setTradeSheetOpen(true);
+  };
+
   return <section className="space-y-3">
-    <header className="grid grid-cols-[1fr_auto] items-center"><div><Text as="h1" size="lg" weight="bold">Danh mục đầu tư</Text><Text size="sm" tone="secondary">Theo dõi mua bán độc lập với số dư ví</Text></div><BaseButton variant="chip" size="sm" onClick={() => void load()}>Làm mới</BaseButton></header>
-    {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
-    <SurfaceCard padding="md"><SectionTitle title="Tổng danh mục" /><div className="mt-3 grid grid-cols-2 gap-2"><Metric label="Giá vốn" value={summary.total_cost_basis} /><Metric label="Giá trị hiện tại" value={summary.total_market_value} unknown={summary.total_market_value == null} /><Metric label="Lãi/lỗ chưa thực hiện" value={summary.total_unrealized_pnl} unknown={summary.total_unrealized_pnl == null} /></div></SurfaceCard>
-    <SurfaceCard padding="md"><SectionTitle title="Thêm tài sản" /><div className="mt-3 space-y-3"><div className="grid gap-3 sm:grid-cols-2"><FormField label="Mã"><BaseTextInput aria-label="Mã tài sản mới" value={assetForm.symbol} disabled={saving} onChange={event => updateAssetForm({ symbol: event.target.value })} placeholder="VN30F" /></FormField><FormField label="Tên"><BaseTextInput aria-label="Tên tài sản mới" value={assetForm.name} disabled={saving} onChange={event => updateAssetForm({ name: event.target.value })} placeholder="Quỹ chỉ số" /></FormField></div><FormField label="Đơn vị"><BaseSelect aria-label="Đơn vị tài sản mới" value={assetForm.unit} disabled={saving || !catalog || assetCatalogEmpty || catalogBusy} onChange={event => updateAssetForm({ unit: event.target.value })}><option value="">Chọn đơn vị</option>{assetCreateUnits.map(unit => <option key={unit.code} value={unit.code}>{unit.label}</option>)}</BaseSelect></FormField>{assetCatalogLoading ? <StatusMessage variant="plain">Đang tải danh mục đơn vị...</StatusMessage> : null}{assetCatalogEmpty ? <StatusMessage variant="plain">Danh mục chưa có đơn vị khả dụng. Tải lại danh mục rồi thử lại.</StatusMessage> : null}{catalogError ? <StatusMessage tone="danger">{catalogError}</StatusMessage> : null}{!assetCatalogLoading ? <BaseButton variant="ghost" size="sm" disabled={catalogBusy} onClick={() => void loadCatalog()}>{catalogBusy ? "Đang tải danh mục..." : "Tải lại danh mục"}</BaseButton> : null}{!assetCreateReady && (assetForm.symbol.trim() || assetForm.name.trim()) ? <StatusMessage variant="plain" tone="danger">{assetCreateDraft}</StatusMessage> : null}{assetCreateError ? <StatusMessage tone="danger">{assetCreateError}</StatusMessage> : null}{assetCreateNotice ? <StatusMessage>{assetCreateNotice}</StatusMessage> : null}</div><BaseButton className="mt-3 w-full" disabled={saving || !assetCreateReady} loading={saving} onClick={() => void addAsset()}>Thêm tài sản</BaseButton></SurfaceCard>
-    <SurfaceCard padding="md"><SectionTitle title="Ghi giao dịch" /><div className="mt-3 space-y-3">
-      <FormField label="Tài sản"><BaseSelect value={tradeForm.assetID} disabled={saving} onChange={event => updateTradeForm({ assetID: event.target.value })}><option value="">Chọn tài sản</option>{assets.map(asset => <option key={asset.id} value={asset.id}>{asset.symbol} · {asset.name}</option>)}</BaseSelect></FormField>
-      <div className="grid grid-cols-2 gap-3">
-        <FormField label="Loại"><BaseSelect value={tradeForm.side} disabled={saving} onChange={event => updateTradeForm({ side: event.target.value as "buy" | "sell" })}><option value="buy">Mua</option><option value="sell">Bán</option></BaseSelect></FormField>
-        <FormField label="Khối lượng"><BaseTextInput value={tradeForm.quantity} disabled={saving} onChange={event => updateTradeForm({ quantity: event.target.value })} inputMode="decimal" placeholder="1.5" /></FormField>
-        <FormField label="Giá đơn vị"><BaseTextInput value={tradeForm.unitPrice} disabled={saving} onChange={event => updateTradeForm({ unitPrice: event.target.value })} inputMode="numeric" placeholder="100000" /></FormField>
-        <FormField label="Phí"><BaseTextInput value={tradeForm.fee} disabled={saving} onChange={event => updateTradeForm({ fee: event.target.value })} inputMode="numeric" /></FormField>
-        <FormField label="Ngày"><BaseTextInput type="date" value={tradeForm.occurredAt} disabled={saving} onChange={event => updateTradeForm({ occurredAt: event.target.value })} /></FormField>
+    <header className="grid grid-cols-[1fr_auto] items-center gap-2"><div><Text as="h1" size="lg" weight="bold">Tài sản tích lũy</Text><Text size="sm" tone="secondary">Theo dõi mua bán và lãi/lỗ theo giá mua vào</Text></div><BaseButton variant="chip" size="sm" onClick={() => void load()}>Làm mới</BaseButton></header>
+    {error && !tradeSheetOpen ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
+    <SurfaceCard radius="reference" padding="md">
+      <SectionTitle title="Tổng danh mục" />
+      <div className="mt-3 grid grid-cols-2 gap-2"><Metric label="Giá vốn" value={summary.total_cost_basis} /><Metric label="Giá trị hiện tại" value={summary.total_market_value} unknown={summary.total_market_value == null} /><Metric label="Lãi/lỗ chưa thực hiện" value={summary.total_unrealized_pnl} unknown={summary.total_unrealized_pnl == null} /></div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <BaseButton variant="secondary" size="sm" aria-label="Mở thêm tài sản" disabled={saving} onClick={() => { setAssetCreateError(""); setAssetSheetOpen(true); }}><Plus size={16} />Thêm tài sản</BaseButton>
+        <BaseButton size="sm" aria-label="Mở ghi giao dịch" disabled={saving || assets.length === 0} onClick={() => openTradeSheet()}><Plus size={16} />Ghi giao dịch</BaseButton>
       </div>
-      <BaseSwitch label={tradeForm.side === "buy" ? "Trừ tiền từ ví" : "Cộng tiền vào ví"} checked={settlementEnabled} disabled={saving} onChange={event => toggleSettlement(event.target.checked)} />
-      {settlementEnabled ? <div className="space-y-3">
-        {settlementOptionsStatus === "loading" ? <StatusMessage variant="plain">Đang tải ví và danh mục để liên kết dòng tiền...</StatusMessage> : null}
-        {settlementOptionsStatus === "error" ? <StatusMessage tone="danger">{settlementOptionsError || "Không thể tải ví và danh mục để liên kết dòng tiền."}</StatusMessage> : null}
-        {settlementOptionsStatus === "ready" && settlementWallets.length === 0 ? <StatusMessage variant="plain">Chưa có ví VND nào có thể liên kết. Tạo ví VND (không phải thẻ tín dụng) trước khi bật liên kết ví.</StatusMessage> : null}
-        <FormField label="Ví VND"><BaseSelect aria-label="Ví VND" value={settlement.walletID} disabled={saving || settlementOptionsStatus !== "ready" || settlementWallets.length === 0} onChange={event => updateSettlement({ walletID: event.target.value })}><option value="">Chọn ví</option>{settlementWallets.map(wallet => <option key={wallet.id} value={wallet.id}>{wallet.name}</option>)}</BaseSelect></FormField>
-        <FormField label={principalCategoryLabel}><BaseSelect aria-label={principalCategoryLabel} value={settlement.principalCategoryID} disabled={saving || settlementOptionsStatus !== "ready" || !settlementWallet} onChange={event => updateSettlement({ principalCategoryID: event.target.value })}><option value="">Chọn danh mục</option>{principalCategoryOptions.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</BaseSelect></FormField>
-        {settlementOptionsStatus === "ready" && settlementWallet && principalCategoryOptions.length === 0 ? <StatusMessage variant="plain">Ví đã chọn chưa có danh mục {tradeForm.side === "buy" ? "chi (vốn mua)" : "thu (tiền bán)"} đang hoạt động và áp dụng cho ví này.</StatusMessage> : null}
-        <BaseSwitch label="Tính dòng vốn vào báo cáo" checked={settlement.principalIncludedInReports} disabled={saving} onChange={event => updateSettlement({ principalIncludedInReports: event.target.checked })} />
-        {tradeFeePositive ? <>
-          <FormField label="Danh mục phí"><BaseSelect aria-label="Danh mục phí" value={settlement.feeCategoryID} disabled={saving || settlementOptionsStatus !== "ready" || !settlementWallet} onChange={event => updateSettlement({ feeCategoryID: event.target.value })}><option value="">Chọn danh mục phí</option>{feeCategoryOptions.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</BaseSelect></FormField>
-          {settlementOptionsStatus === "ready" && settlementWallet && feeCategoryOptions.length === 0 ? <StatusMessage variant="plain">Ví đã chọn chưa có danh mục chi (phí) đang hoạt động và áp dụng cho ví này.</StatusMessage> : null}
-          <BaseSwitch label="Tính phí vào báo cáo" checked={settlement.feeIncludedInReports} disabled={saving} onChange={event => updateSettlement({ feeIncludedInReports: event.target.checked })} />
-        </> : null}
-        {settlementOptionsStatus !== "loading" ? <BaseButton variant="ghost" size="sm" disabled={saving} onClick={() => void loadSettlementOptions()}>Tải lại ví và danh mục</BaseButton> : null}
-      </div> : null}
-      {tradeNotice ? <StatusMessage>{tradeNotice}</StatusMessage> : null}
-      <BaseButton className="w-full" aria-label="Lưu giao dịch" disabled={saving || !selectedAsset || !tradeForm.quantity.trim() || !tradeForm.unitPrice.trim() || !tradeForm.occurredAt || (settlementEnabled && !settlementReady)} loading={saving} onClick={() => void addTrade()}>Lưu giao dịch</BaseButton>
-    </div></SurfaceCard>
-    {assets.length === 0 ? <StatusMessage variant="plain">Chưa có tài sản. Thêm tài sản để bắt đầu ghi lịch sử mua bán.</StatusMessage> : <div className="space-y-3">{assets.map(asset => <AssetCard key={asset.id} asset={asset} position={summary.positions.find(position => position.asset_id === asset.id)} trades={tradesByAsset[asset.id]} historyLoading={historyLoading} timezone={timezone} priceDraft={priceDrafts[asset.id] ?? (asset.latest_price != null ? String(asset.latest_price) : "")} onPriceDraft={value => setPriceDrafts(current => ({ ...current, [asset.id]: value }))} onSavePrice={() => void savePrice(asset)} correctionDisabled={saving || correctionBusy} onCorrect={(trade, operation) => openCorrection(asset, trade, operation)} actionsDisabled={saving || correctionBusy || metadataBusy || deleteBusy || unitSourceBusy} canDelete={Array.isArray(tradesByAsset[asset.id]) && tradesByAsset[asset.id].length === 0} onEdit={() => openAssetMetadata(asset)} onEditUnitSource={() => openUnitSource(asset)} onDelete={() => openDeleteAsset(asset)} />)}</div>}
+    </SurfaceCard>
+    {assets.length === 0 ? <StatusMessage variant="plain">Chưa có tài sản. Nhấn “Thêm tài sản” để bắt đầu ghi lịch sử mua bán.</StatusMessage> : <div className="space-y-3">{assets.map(asset => <AssetCard key={asset.id} asset={asset} position={summary.positions.find(position => position.asset_id === asset.id)} trades={tradesByAsset[asset.id]} historyLoading={historyLoading} timezone={timezone} priceDraft={priceDrafts[asset.id] ?? (asset.latest_price != null ? String(asset.latest_price) : "")} onPriceDraft={value => setPriceDrafts(current => ({ ...current, [asset.id]: value }))} onSavePrice={() => void savePrice(asset)} onAddTrade={() => openTradeSheet(asset.id)} correctionDisabled={saving || correctionBusy} onCorrect={(trade, operation) => openCorrection(asset, trade, operation)} actionsDisabled={saving || correctionBusy || metadataBusy || deleteBusy || unitSourceBusy} canDelete={Array.isArray(tradesByAsset[asset.id]) && tradesByAsset[asset.id].length === 0} onEdit={() => openAssetMetadata(asset)} onEditUnitSource={() => openUnitSource(asset)} onDelete={() => openDeleteAsset(asset)} />)}</div>}
+    {assetSheetOpen ? (
+      <BaseBottomSheet
+        presentation="form"
+        title="Thêm tài sản"
+        closeLabel="Hủy"
+        closingDisabled={saving}
+        onClose={() => { if (!saving) setAssetSheetOpen(false); }}
+        footer={<BaseButton className="w-full" size="lg" aria-label="Xác nhận thêm tài sản" disabled={saving || !assetCreateReady} loading={saving} onClick={() => void addAsset()}>Thêm tài sản</BaseButton>}
+      >
+        <SurfaceCard tone="form" padding="md">
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label="Mã"><BaseTextInput aria-label="Mã tài sản mới" value={assetForm.symbol} disabled={saving} onChange={event => updateAssetForm({ symbol: event.target.value })} placeholder="VN30F" /></FormField>
+              <FormField label="Tên"><BaseTextInput aria-label="Tên tài sản mới" value={assetForm.name} disabled={saving} onChange={event => updateAssetForm({ name: event.target.value })} placeholder="Quỹ chỉ số" /></FormField>
+            </div>
+            <FormField label="Đơn vị"><BaseSelect aria-label="Đơn vị tài sản mới" value={assetForm.unit} disabled={saving || !catalog || assetCatalogEmpty || catalogBusy} onChange={event => updateAssetForm({ unit: event.target.value })}><option value="">Chọn đơn vị</option>{assetCreateUnits.map(unit => <option key={unit.code} value={unit.code}>{unit.label}</option>)}</BaseSelect></FormField>
+            {assetCatalogLoading ? <StatusMessage variant="plain">Đang tải danh mục đơn vị...</StatusMessage> : null}
+            {assetCatalogEmpty ? <StatusMessage variant="plain">Danh mục chưa có đơn vị khả dụng. Tải lại danh mục rồi thử lại.</StatusMessage> : null}
+            {catalogError ? <StatusMessage tone="danger">{catalogError}</StatusMessage> : null}
+            {!assetCatalogLoading ? <BaseButton variant="ghost" size="sm" disabled={catalogBusy} onClick={() => void loadCatalog()}>{catalogBusy ? "Đang tải danh mục..." : "Tải lại danh mục"}</BaseButton> : null}
+            {!assetCreateReady && (assetForm.symbol.trim() || assetForm.name.trim()) ? <StatusMessage variant="plain" tone="danger">{assetCreateDraft}</StatusMessage> : null}
+            {assetCreateError ? <StatusMessage tone="danger">{assetCreateError}</StatusMessage> : null}
+            {assetCreateNotice ? <StatusMessage>{assetCreateNotice}</StatusMessage> : null}
+          </div>
+        </SurfaceCard>
+      </BaseBottomSheet>
+    ) : null}
+    {tradeSheetOpen ? (
+      <BaseBottomSheet
+        presentation="form"
+        title="Ghi giao dịch"
+        closeLabel="Hủy"
+        closingDisabled={saving}
+        onClose={() => { if (!saving) setTradeSheetOpen(false); }}
+        footer={<BaseButton className="w-full" size="lg" aria-label="Lưu giao dịch" disabled={saving || !selectedAsset || !tradeForm.quantity.trim() || !tradeForm.unitPrice.trim() || !tradeForm.occurredAt || (settlementEnabled && !settlementReady)} loading={saving} onClick={() => void addTrade()}>Lưu giao dịch</BaseButton>}
+      >
+        <div className="space-y-3">
+          {error ? <StatusMessage tone="danger">{error}</StatusMessage> : null}
+          <SurfaceCard tone="form" padding="md">
+            <div className="space-y-3">
+              <FormField label="Tài sản"><BaseSelect value={tradeForm.assetID} disabled={saving} onChange={event => updateTradeForm({ assetID: event.target.value })}><option value="">Chọn tài sản</option>{assets.map(asset => <option key={asset.id} value={asset.id}>{asset.symbol} · {asset.name}</option>)}</BaseSelect></FormField>
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="Loại"><BaseSelect value={tradeForm.side} disabled={saving} onChange={event => updateTradeForm({ side: event.target.value as "buy" | "sell" })}><option value="buy">Mua</option><option value="sell">Bán</option></BaseSelect></FormField>
+                <FormField label="Khối lượng"><BaseTextInput value={tradeForm.quantity} disabled={saving} onChange={event => updateTradeForm({ quantity: event.target.value })} inputMode="decimal" placeholder="1.5" /></FormField>
+              </div>
+              <AmountField compact label="Giá đơn vị" ariaLabel="Giá đơn vị" value={tradeForm.unitPrice} disabled={saving} placeholder="100.000" onChange={unitPrice => updateTradeForm({ unitPrice })} />
+              <Text size="xs" tone="secondary">{tradeForm.side === "buy" ? "Nhập giá cửa hàng bán ra (giá bạn thực mua)." : "Nhập giá cửa hàng mua lại (giá bạn thực bán)."}</Text>
+              <AmountField compact label="Phí" ariaLabel="Phí" value={tradeForm.fee} disabled={saving} placeholder="0" onChange={fee => updateTradeForm({ fee })} />
+              <FormField label="Ngày"><BaseTextInput type="date" value={tradeForm.occurredAt} disabled={saving} onChange={event => updateTradeForm({ occurredAt: event.target.value })} /></FormField>
+              <BaseSwitch label={tradeForm.side === "buy" ? "Trừ tiền từ ví" : "Cộng tiền vào ví"} checked={settlementEnabled} disabled={saving} onChange={event => toggleSettlement(event.target.checked)} />
+              {settlementEnabled ? <div className="space-y-3">
+                {settlementOptionsStatus === "loading" ? <StatusMessage variant="plain">Đang tải ví và danh mục để liên kết dòng tiền...</StatusMessage> : null}
+                {settlementOptionsStatus === "error" ? <StatusMessage tone="danger">{settlementOptionsError || "Không thể tải ví và danh mục để liên kết dòng tiền."}</StatusMessage> : null}
+                {settlementOptionsStatus === "ready" && settlementWallets.length === 0 ? <StatusMessage variant="plain">Chưa có ví VND nào có thể liên kết. Tạo ví VND (không phải thẻ tín dụng) trước khi bật liên kết ví.</StatusMessage> : null}
+                <FormField label="Ví VND"><BaseSelect aria-label="Ví VND" value={settlement.walletID} disabled={saving || settlementOptionsStatus !== "ready" || settlementWallets.length === 0} onChange={event => updateSettlement({ walletID: event.target.value })}><option value="">Chọn ví</option>{settlementWallets.map(wallet => <option key={wallet.id} value={wallet.id}>{wallet.name}</option>)}</BaseSelect></FormField>
+                <FormField label={principalCategoryLabel}><BaseSelect aria-label={principalCategoryLabel} value={settlement.principalCategoryID} disabled={saving || settlementOptionsStatus !== "ready" || !settlementWallet} onChange={event => updateSettlement({ principalCategoryID: event.target.value })}><option value="">Chọn danh mục</option>{principalCategoryOptions.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</BaseSelect></FormField>
+                {settlementOptionsStatus === "ready" && settlementWallet && principalCategoryOptions.length === 0 ? <StatusMessage variant="plain">Ví đã chọn chưa có danh mục {tradeForm.side === "buy" ? "chi (vốn mua)" : "thu (tiền bán)"} đang hoạt động và áp dụng cho ví này.</StatusMessage> : null}
+                <BaseSwitch label="Tính dòng vốn vào báo cáo" checked={settlement.principalIncludedInReports} disabled={saving} onChange={event => updateSettlement({ principalIncludedInReports: event.target.checked })} />
+                {tradeFeePositive ? <>
+                  <FormField label="Danh mục phí"><BaseSelect aria-label="Danh mục phí" value={settlement.feeCategoryID} disabled={saving || settlementOptionsStatus !== "ready" || !settlementWallet} onChange={event => updateSettlement({ feeCategoryID: event.target.value })}><option value="">Chọn danh mục phí</option>{feeCategoryOptions.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</BaseSelect></FormField>
+                  {settlementOptionsStatus === "ready" && settlementWallet && feeCategoryOptions.length === 0 ? <StatusMessage variant="plain">Ví đã chọn chưa có danh mục chi (phí) đang hoạt động và áp dụng cho ví này.</StatusMessage> : null}
+                  <BaseSwitch label="Tính phí vào báo cáo" checked={settlement.feeIncludedInReports} disabled={saving} onChange={event => updateSettlement({ feeIncludedInReports: event.target.checked })} />
+                </> : null}
+                {settlementOptionsStatus !== "loading" ? <BaseButton variant="ghost" size="sm" disabled={saving} onClick={() => void loadSettlementOptions()}>Tải lại ví và danh mục</BaseButton> : null}
+              </div> : null}
+              {tradeNotice ? <StatusMessage>{tradeNotice}</StatusMessage> : null}
+            </div>
+          </SurfaceCard>
+        </div>
+      </BaseBottomSheet>
+    ) : null}
     {metadataDraft ? <AssetMetadataSheet draft={metadataDraft} error={metadataError} busy={metadataBusy} onChange={updateAssetMetadata} onSave={() => void saveAssetMetadata()} onClose={closeAssetMetadata} /> : null}
     {deleteTarget ? <PortfolioDeleteConfirm asset={deleteTarget} error={deleteError} busy={deleteBusy} onCancel={closeDeleteAsset} onConfirm={() => void confirmDeleteAsset()} /> : null}
     {unitSourceDraft && unitSourceAsset ? <UnitSourceSheet asset={unitSourceAsset} draft={unitSourceDraft} catalog={catalog} catalogError={catalogError} catalogBusy={catalogBusy} error={unitSourceError} busy={unitSourceBusy} onChange={updateUnitSource} onReloadCatalog={() => void loadCatalog()} onSave={() => void saveUnitSource()} onClose={closeUnitSource} /> : null}
@@ -1212,21 +1277,28 @@ export function PortfolioPanel({ ownerID, refreshKey = 0 }: { ownerID: string; r
 
 function Metric({ label, value, unknown = false }: { label: string; value?: number; unknown?: boolean }) { return <SurfaceCard padding="sm" tone="muted" elevation="flat"><Text size="xs" tone="secondary">{label}</Text><Text numeric weight="bold" className="mt-1">{unknown ? "Chưa có giá" : formatVND(value ?? 0)}</Text></SurfaceCard>; }
 
-function AssetCard({ asset, position, trades, historyLoading, timezone, priceDraft, onPriceDraft, onSavePrice, correctionDisabled, onCorrect, actionsDisabled, canDelete, onEdit, onEditUnitSource, onDelete }: { asset: PortfolioAsset; position?: PortfolioSummary["positions"][number]; trades?: PortfolioTrade[]; historyLoading: boolean; timezone: string; priceDraft: string; onPriceDraft: (value: string) => void; onSavePrice: () => void; correctionDisabled: boolean; onCorrect: (trade: PortfolioTrade, operation: CorrectionOperation) => void; actionsDisabled: boolean; canDelete: boolean; onEdit: () => void; onEditUnitSource: () => void; onDelete: () => void }) {
+function AssetCard({ asset, position, trades, historyLoading, timezone, priceDraft, onPriceDraft, onSavePrice, onAddTrade, correctionDisabled, onCorrect, actionsDisabled, canDelete, onEdit, onEditUnitSource, onDelete }: { asset: PortfolioAsset; position?: PortfolioSummary["positions"][number]; trades?: PortfolioTrade[]; historyLoading: boolean; timezone: string; priceDraft: string; onPriceDraft: (value: string) => void; onSavePrice: () => void; onAddTrade: () => void; correctionDisabled: boolean; onCorrect: (trade: PortfolioTrade, operation: CorrectionOperation) => void; actionsDisabled: boolean; canDelete: boolean; onEdit: () => void; onEditUnitSource: () => void; onDelete: () => void }) {
   const automaticPrice = asset.price_mode === "automatic";
   const unitLabel = asset.unit_label?.trim() || "Chưa xác nhận";
-  return <SurfaceCard padding="md">
+  return <SurfaceCard radius="reference" padding="md">
     <div className="flex items-start justify-between gap-3"><div className="min-w-0 flex-1"><Text weight="bold" className="wrap-anywhere">{asset.symbol}</Text><Text size="sm" tone="secondary" className="wrap-anywhere">{asset.name}</Text></div><Text numeric size="sm" weight="semibold" className="shrink-0">{position?.quantity ?? "0"}</Text></div>
     <Text size="xs" tone="secondary" className="mt-1 wrap-anywhere">Đơn vị: {unitLabel} · {automaticPrice ? "Giá tự động" : "Giá thủ công"}{automaticPrice && asset.latest_price_source ? ` · ${asset.latest_price_source}` : ""}</Text>
     <div className="mt-2 flex flex-wrap gap-1">
+      <BaseButton variant="ghost" size="sm" aria-label={`Ghi giao dịch ${asset.symbol}`} disabled={actionsDisabled} onClick={onAddTrade}>+ Giao dịch</BaseButton>
       <BaseButton variant="ghost" size="sm" aria-label={`Sửa tên và mã ${asset.symbol}`} disabled={actionsDisabled} onClick={onEdit}>Sửa tên và mã</BaseButton>
       <BaseButton variant="ghost" size="sm" aria-label={`Đơn vị và nguồn giá ${asset.symbol}`} disabled={actionsDisabled} onClick={onEditUnitSource}>Đơn vị và nguồn giá</BaseButton>
       {canDelete ? <BaseButton variant="ghost" size="sm" aria-label={`Xóa tài sản ${asset.symbol}`} disabled={actionsDisabled} onClick={onDelete}>Xóa tài sản</BaseButton> : null}
     </div>
-    <div className="mt-3 grid grid-cols-2 gap-2"><Metric label="Giá vốn" value={position?.cost_basis ?? 0} /><Metric label="Bình quân" value={position?.average_cost ?? 0} /><Metric label="Giá trị" value={position?.market_value} unknown={position?.market_value == null} /><Metric label="Lãi/lỗ" value={position?.unrealized_pnl} unknown={position?.unrealized_pnl == null} /></div>
+    <div className="mt-3 grid grid-cols-2 gap-2">
+      <Metric label="Giá hiện tại (mua vào)" value={asset.latest_price ?? undefined} unknown={asset.latest_price == null} />
+      <Metric label="Bình quân" value={position?.average_cost ?? 0} />
+      <Metric label="Giá vốn" value={position?.cost_basis ?? 0} />
+      <Metric label="Giá trị" value={position?.market_value} unknown={position?.market_value == null} />
+      <Metric label="Lãi/lỗ" value={position?.unrealized_pnl} unknown={position?.unrealized_pnl == null} />
+    </div>
     {automaticPrice
-      ? <div className="mt-3"><Text size="xs" tone="secondary" className="wrap-anywhere">Giá hiện tại do nguồn tự động cung cấp. Đổi sang Giá thủ công trong “Đơn vị và nguồn giá” nếu muốn tự nhập giá.</Text></div>
-      : <div className="mt-3 flex items-end gap-2"><FormField label="Giá hiện tại"><BaseTextInput aria-label={`Giá hiện tại ${asset.symbol}`} value={priceDraft} onChange={event => onPriceDraft(event.target.value)} inputMode="numeric" placeholder="Để trống nếu chưa biết" /></FormField><BaseButton variant="secondary" size="sm" aria-label={`Cập nhật giá ${asset.symbol}`} onClick={onSavePrice}>Cập nhật</BaseButton></div>}
+      ? <div className="mt-3"><Text size="xs" tone="secondary" className="wrap-anywhere">Giá hiện tại do nguồn tự động cung cấp theo giá mua vào (cửa hàng mua lại). Đổi sang Giá thủ công trong “Đơn vị và nguồn giá” để tự nhập.</Text></div>
+      : <div className="mt-3 flex items-end gap-2"><div className="min-w-0 flex-1"><AmountField compact label="Giá hiện tại (mua vào)" ariaLabel={`Giá hiện tại ${asset.symbol}`} value={priceDraft} onChange={onPriceDraft} placeholder="Để trống nếu chưa biết" /></div><BaseButton variant="secondary" size="sm" aria-label={`Cập nhật giá ${asset.symbol}`} onClick={onSavePrice}>Cập nhật</BaseButton></div>}
     <div className="mt-3 border-t border-line pt-3">
       <div className="flex items-center justify-between gap-2"><Text size="xs" tone="secondary" weight="semibold">Lịch sử giao dịch</Text>{trades ? <Text size="xs" tone="secondary">{trades.length} giao dịch</Text> : null}</div>
       {trades === undefined && historyLoading ? <Text size="xs" tone="secondary" className="mt-1">Đang tải lịch sử giao dịch...</Text>
@@ -1269,7 +1341,7 @@ function UnitSourceSheet({ asset, draft, catalog, catalogError, catalogBusy, err
             products.length > 0 ? <FormField label="Nguồn giá tự động">
               <BaseSelect aria-label="Nguồn giá tự động" value={draft.productID} disabled={busy} onChange={event => onChange({ productID: event.target.value })}>
                 <option value="">Chọn nguồn giá</option>
-                {products.map(product => <option key={product.id} value={product.id}>{product.name} · {product.unit}</option>)}
+                {products.map(product => <option key={product.id} value={product.id}>{product.name} · {product.unit}{product.valuation_side === "buyback" ? " · Giá mua vào" : ""}</option>)}
               </BaseSelect>
             </FormField> : <StatusMessage variant="plain">Đơn vị này chưa có nguồn giá tự động; hãy chọn Nhập thủ công.</StatusMessage>
           ) : null}

@@ -345,11 +345,24 @@ function resolvePendingOptions(ownerID) {
 }
 
 function fieldControl(labelStart) {
+  const byAria = document.querySelector("input[aria-label='" + labelStart + "'], select[aria-label='" + labelStart + "']");
+  if (byAria) return byAria;
   const label = Array.from(document.querySelectorAll("label")).find(function (entry) { return entry.textContent.trim().indexOf(labelStart) === 0; });
   if (!label) throw new Error("missing field " + labelStart);
   const control = label.querySelector("select,input");
   if (!control) throw new Error("missing control for " + labelStart);
   return control;
+}
+
+function dialogOpen() {
+  return !!document.querySelector("[role='dialog']");
+}
+
+function openTradeSheet() {
+  const opener = document.querySelector("button[aria-label='Mở ghi giao dịch']");
+  if (!opener) throw new Error("missing opener button Mở ghi giao dịch");
+  opener.click();
+  return true;
 }
 
 function setControl(labelStart, value) {
@@ -591,6 +604,8 @@ window.__h = {
   pendingTrades: function () { return state.pendingTrades.filter(function (entry) { return !entry.resolved; }).map(function (entry) { return { owner: entry.owner, assetID: entry.assetID, key: entry.key, body: entry.body }; }); },
   pendingOptionOwners: function () { return pendingOwners(state.pendingOptions); },
   fillTrade: fillTrade,
+  dialogOpen: dialogOpen,
+  openTradeSheet: openTradeSheet,
   setControl: setControl,
   controlValue: function (labelStart) { return fieldControl(labelStart).value; },
   setSwitch: setSwitch,
@@ -665,10 +680,21 @@ const settleInitialLoad = async (ownerID, assetName) => {
   await evaluate(`window.__h.resolveHistories(${JSON.stringify(ownerID)})`);
 };
 
+const waitForDialog = (expected, label, timeout = 15_000) =>
+  waitFor(async () => (await evaluate("window.__h.dialogOpen()")) === expected, label, timeout);
+
+const openTradeSheet = async () => {
+  if (!(await evaluate("window.__h.dialogOpen()"))) {
+    await evaluate("window.__h.openTradeSheet()");
+    await waitForDialog(true, "the trade sheet to open");
+  }
+};
+
 const openOwner = async (ownerID = "owner-a") => {
   await evaluate("window.__h.reset()");
   await evaluate(`window.__h.mount(${JSON.stringify(ownerID)})`);
   await settleInitialLoad(ownerID, ownerID === "owner-a" ? "Tài sản A" : "Tài sản B");
+  await openTradeSheet();
 };
 
 const settleReload = async (ownerID, assetName) => {
@@ -800,7 +826,9 @@ test("PortfolioPanel trade create with optional wallet settlement: real Chromium
       assert.equal((await optionReads()).length, 0, "portfolio-only creation reads no wallets or categories");
 
       await evaluate("window.__h.resolveTrade('owner-a', 201)");
+      await waitForDialog(false, "the confirmed trade closes the sheet");
       await settleReload("owner-a", "Tài sản A");
+      await openTradeSheet();
       await waitFor(async () => (await evaluate("window.__h.controlValue('Khối lượng')")) === "", "the confirmed trade to clear the quantity");
       assert.equal(await evaluate("window.__h.controlValue('Phí')"), "0", "the confirmed trade resets the fee draft");
       assert.equal(await evaluate("window.__h.switchChecked('Trừ tiền từ ví')"), false, "success keeps settlement off");
@@ -859,7 +887,9 @@ test("PortfolioPanel trade create with optional wallet settlement: real Chromium
       }, "the exact backend settlement object is sent with the trade body");
 
       await evaluate("window.__h.resolveTrade('owner-a', 201)");
+      await waitForDialog(false, "confirmed success closes the trade sheet");
       await settleReload("owner-a", "Tài sản A");
+      await openTradeSheet();
       await waitFor(async () => (await evaluate("window.__h.controlValue('Khối lượng')")) === "", "success to clear the settled draft");
       assert.equal(await evaluate("window.__h.hasSelect('Ví VND')"), false, "confirmed success resets the opt-in settlement editor");
       assert.equal((await tradePosts()).length, 1, "a confirmed settled trade is never resent");
@@ -938,8 +968,8 @@ test("PortfolioPanel trade create with optional wallet settlement: real Chromium
       assert.equal(await evaluate("window.__h.controlValue('Tài sản')"), "asset-a", "the asset selection is unchanged");
       assert.equal(await evaluate("window.__h.controlValue('Loại')"), "buy", "the side is unchanged");
       assert.equal(await evaluate("window.__h.controlValue('Khối lượng')"), "2", "the quantity draft is unchanged");
-      assert.equal(await evaluate("window.__h.controlValue('Giá đơn vị')"), "100000", "the unit price draft is unchanged");
-      assert.equal(await evaluate("window.__h.controlValue('Phí')"), "2500", "the fee draft is unchanged");
+      assert.equal(await evaluate("window.__h.controlValue('Giá đơn vị')"), "100.000", "the unit price draft is unchanged");
+      assert.equal(await evaluate("window.__h.controlValue('Phí')"), "2.500", "the fee draft is unchanged");
       assert.equal(await evaluate("window.__h.controlValue('Ngày')"), "2026-12-06", "the date draft is unchanged");
       assert.equal(await evaluate("window.__h.selectValue('Ví VND')"), "wallet-bank", "the settlement wallet is unchanged");
       assert.equal(await evaluate("window.__h.selectValue('Danh mục vốn mua')"), "cat-buy-bank", "the principal category is unchanged");
@@ -957,8 +987,8 @@ test("PortfolioPanel trade create with optional wallet settlement: real Chromium
       await waitForText("cùng mã chống trùng", "the ambiguous notice after the held trade");
       await waitFor(async () => (await evaluate("window.__h.ariaDisabled('Lưu giao dịch')")) === false, "the trade form to unlock after the ambiguous result");
       assert.equal(await evaluate("window.__h.controlValue('Khối lượng')"), "2", "the draft survives the held ambiguous result");
-      assert.equal(await evaluate("window.__h.controlValue('Giá đơn vị')"), "100000", "the unit price survives the held ambiguous result");
-      assert.equal(await evaluate("window.__h.controlValue('Phí')"), "2500", "the fee survives the held ambiguous result");
+      assert.equal(await evaluate("window.__h.controlValue('Giá đơn vị')"), "100.000", "the unit price survives the held ambiguous result");
+      assert.equal(await evaluate("window.__h.controlValue('Phí')"), "2.500", "the fee survives the held ambiguous result");
       assert.equal(await evaluate("window.__h.controlValue('Ngày')"), "2026-12-06", "the date survives the held ambiguous result");
       assert.equal(await evaluate("window.__h.selectValue('Ví VND')"), "wallet-bank", "the settlement wallet survives the held ambiguous result");
       assert.equal(await evaluate("window.__h.selectValue('Danh mục vốn mua')"), "cat-buy-bank", "the principal category survives the held ambiguous result");
@@ -973,7 +1003,9 @@ test("PortfolioPanel trade create with optional wallet settlement: real Chromium
       assert.equal((await tradePosts()).length, 2, "the retry is the only additional caller attempt");
 
       await evaluate("window.__h.resolveTrade('owner-a', 201)");
+      await waitForDialog(false, "the confirmed held trade closes the sheet");
       await settleReload("owner-a", "Tài sản A");
+      await openTradeSheet();
       await waitFor(async () => (await evaluate("window.__h.controlValue('Khối lượng')")) === "", "the confirmed held trade to clear its draft");
       assert.equal(await evaluate("window.__h.controlValue('Giá đơn vị')"), "", "a confirmed trade clears the unit price");
       assert.equal(await evaluate("window.__h.controlValue('Phí')"), "0", "a confirmed trade resets the fee");
@@ -1125,6 +1157,7 @@ test("PortfolioPanel trade create with optional wallet settlement: real Chromium
       await evaluate("window.__h.setOptionsMode('ok')");
       await evaluate("window.__h.clickText('Tải lại ví và danh mục')");
       await waitForSelectOptions("Ví VND", 4);
+      await waitForSelectValue("Ví VND", "wallet-cash");
       assert.equal(await evaluate("window.__h.selectValue('Ví VND')"), "wallet-cash", "recovery selects an eligible wallet");
 
       await evaluate("window.__h.setOptionsMode('emptyWallets')");
@@ -1162,10 +1195,12 @@ test("PortfolioPanel trade create with optional wallet settlement: real Chromium
 
       await evaluate("window.__h.switchOwner('owner-b')");
       await waitForPendingSummary("owner-b");
+      await waitForDialog(false, "owner switch closes the trade sheet");
       await evaluate("window.__h.resolveSummary('owner-b')");
       await waitForText("Tài sản B", "owner B's asset");
       await waitFor(async () => (await pendingHistoryKeys()).some((key) => key.startsWith("owner-b:")), "owner B's history GET");
       await evaluate("window.__h.resolveHistories('owner-b')");
+      await openTradeSheet();
 
       assert.equal(await evaluate("window.__h.switchChecked('Trừ tiền từ ví')"), false, "owner switch resets the settlement opt-in");
       assert.equal(await evaluate("window.__h.hasSelect('Ví VND')"), false, "owner switch hides the previous owner's settlement editor");
@@ -1190,12 +1225,14 @@ test("PortfolioPanel trade create with optional wallet settlement: real Chromium
       await evaluate("window.__h.setOptionsMode('pending')");
       await evaluate("window.__h.mount('owner-a')");
       await settleInitialLoad("owner-a", "Tài sản A");
+      await openTradeSheet();
 
       await evaluate("window.__h.setSwitch('Trừ tiền từ ví', true)");
       await waitFor(async () => (await evaluate("window.__h.pendingOptionOwners()")).filter((owner) => owner === "owner-a").length === 2, "owner A's deferred wallet/category reads");
 
       await evaluate("window.__h.switchOwner('owner-b')");
       await waitForPendingSummary("owner-b");
+      await waitForDialog(false, "owner switch closes the trade sheet during pending options");
       await evaluate("window.__h.resolveSummary('owner-b')");
       await waitForText("Tài sản B", "owner B's asset");
       await waitFor(async () => (await pendingHistoryKeys()).some((key) => key.startsWith("owner-b:")), "owner B's history GET");
@@ -1206,6 +1243,7 @@ test("PortfolioPanel trade create with optional wallet settlement: real Chromium
       await sleep(250);
       assert.equal((await text()).includes("Ví tiền mặt A"), false, "owner A's late option response never paints under owner B");
 
+      await openTradeSheet();
       await evaluate("window.__h.setSwitch('Trừ tiền từ ví', true)");
       await waitForSelectOptions("Ví VND", 2);
       assert.deepEqual(await evaluate("window.__h.selectOptions('Ví VND')"), ["", "wallet-b-bank"], "owner B still loads its own options instead of reusing owner A's late response");
@@ -1227,21 +1265,17 @@ test("PortfolioPanel trade create with optional wallet settlement: real Chromium
       assert.equal((await pendingTrades()).length, 0, "a zero quantity never reaches the API");
 
       await evaluate("window.__h.setControl('Khối lượng', '1')");
-      await evaluate("window.__h.setControl('Giá đơn vị', '1.5')");
-      await evaluate("window.__h.clickText('Lưu giao dịch')");
-      await waitForText("số nguyên VND không âm", "the integer-VND requirement");
-      assert.equal((await pendingTrades()).length, 0, "a fractional VND price never reaches the API");
-
       await evaluate("window.__h.setControl('Giá đơn vị', '9007199254740992')");
       await evaluate("window.__h.clickText('Lưu giao dịch')");
       await waitForText("số nguyên VND không âm", "the safe-integer requirement");
       assert.equal((await pendingTrades()).length, 0, "an unsafe-integer price never reaches the API");
 
       await evaluate("window.__h.setControl('Giá đơn vị', '100000')");
-      await evaluate("window.__h.setControl('Phí', '-1')");
+      assert.equal(await evaluate("window.__h.controlValue('Giá đơn vị')"), "100.000", "AmountField formats VND unit price");
+      await evaluate("window.__h.setControl('Phí', '9007199254740992')");
       await evaluate("window.__h.clickText('Lưu giao dịch')");
-      await waitForText("số nguyên VND không âm", "the non-negative fee requirement");
-      assert.equal((await pendingTrades()).length, 0, "a negative fee never reaches the API");
+      await waitForText("số nguyên VND không âm", "the safe-integer fee requirement");
+      assert.equal((await pendingTrades()).length, 0, "an unsafe-integer fee never reaches the API");
 
       await evaluate("window.__h.setControl('Phí', '2500')");
       await evaluate("window.__h.clickText('Lưu giao dịch')");

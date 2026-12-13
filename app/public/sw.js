@@ -15,10 +15,10 @@
 // strategy (kept deliberately today so an open older document keeps working).
 const CACHE_NAME = "mypocket-web-v2";
 const ROOT_CACHE_KEY = "/";
-const PRECACHE_URLS = [ROOT_CACHE_KEY, "/manifest.webmanifest", "/pwa-icon.svg"];
+const PRECACHE_URLS = [ROOT_CACHE_KEY, "/manifest.webmanifest", "/pwa-icon.svg", "/apple-touch-icon.png", "/pwa-icon-192.png", "/pwa-icon-512.png"];
 // Precached shell files that are subresources (not navigations) are served
 // cache-first with the exact URL; anything else is passed through untouched.
-const SHELL_RESOURCE_PATHS = new Set(["/manifest.webmanifest", "/pwa-icon.svg"]);
+const SHELL_RESOURCE_PATHS = new Set(["/manifest.webmanifest", "/pwa-icon.svg", "/apple-touch-icon.png", "/pwa-icon-192.png", "/pwa-icon-512.png"]);
 // v1 ran an unrestricted same-origin runtime cache (deep-link documents and
 // other unrecognized GETs); the rename drops those stale entries on activation.
 

@@ -304,9 +304,23 @@ function pendingCreateCount() {
 }
 
 function buttonByText(label) {
+  const dialog = document.querySelector("[role='dialog']");
+  const scoped = dialog ? Array.from(dialog.querySelectorAll("button")).find(function (entry) { return entry.textContent.trim() === label; }) : null;
+  if (scoped) return scoped;
   const button = Array.from(document.querySelectorAll("button")).find(function (entry) { return entry.textContent.trim() === label; });
   if (!button) throw new Error("missing button " + label);
   return button;
+}
+
+function dialogOpen() {
+  return !!document.querySelector("[role='dialog']");
+}
+
+function openCreateSheet() {
+  const opener = document.querySelector("button[aria-label='Mở thêm tài sản']");
+  if (!opener) throw new Error("missing opener button Mở thêm tài sản");
+  opener.click();
+  return true;
 }
 
 function clickText(label) {
@@ -482,6 +496,8 @@ window.__h = {
   pendingCreateCount: pendingCreateCount,
   clickText: clickText,
   clickTextThrice: clickTextThrice,
+  dialogOpen: dialogOpen,
+  openCreateSheet: openCreateSheet,
   textDisabled: textDisabled,
   hasSelect: hasSelect,
   inputValue: inputValue,
@@ -531,12 +547,21 @@ const waitForCatalogOptions = (count) =>
 const waitForPendingCreate = (ownerID) =>
   waitFor(async () => (await pendingCreates()).some((entry) => entry.owner === ownerID), `create POST for ${ownerID}`);
 
+const waitForDialog = (expected, label, timeout = 15_000) =>
+  waitFor(async () => (await evaluate("window.__h.dialogOpen()")) === expected, label, timeout);
+
+const openCreateSheet = async () => {
+  await evaluate("window.__h.openCreateSheet()");
+  await waitForDialog(true, "the add-asset sheet to open");
+};
+
 const openOwnerA = async () => {
   await evaluate("window.__h.reset()");
   await evaluate("window.__h.mount('owner-a')");
   await waitForPendingSummary("owner-a");
   await evaluate("window.__h.resolveSummary('owner-a')");
   await waitForText("Tài sản cũ", "owner A's existing asset");
+  await openCreateSheet();
   await waitForCatalogOptions(3);
 };
 
@@ -652,14 +677,17 @@ test("PortfolioPanel catalog-first asset creation: real Chromium at 375px", { ti
 
       await evaluate("window.__h.resolveCreate('owner-a', 201)");
       await waitForPendingSummary("owner-a");
-      await waitFor(async () => (await evaluate("window.__h.inputValue('Mã tài sản mới')")) === "", "the confirmed create clears the draft");
-      assert.equal(await evaluate("window.__h.inputValue('Tên tài sản mới')"), "", "the confirmed create clears the name");
-      assert.equal(await evaluate("window.__h.selectValue('Đơn vị tài sản mới')"), "", "the confirmed create clears the unit");
+      await waitForDialog(false, "the confirmed create closes the add-asset sheet");
 
       await evaluate("window.__h.resolveSummary('owner-a')");
       await waitForText("SJC", "the reloaded created asset");
       assert.match(await text(), /Vàng nhẫn 9999/, "the owner-scoped reload paints the created asset");
       assert.equal((await createPosts()).length, 1, "a confirmed create is never resent");
+
+      await openCreateSheet();
+      assert.equal(await evaluate("window.__h.inputValue('Mã tài sản mới')"), "", "the confirmed create clears the draft");
+      assert.equal(await evaluate("window.__h.inputValue('Tên tài sản mới')"), "", "the confirmed create clears the name");
+      assert.equal(await evaluate("window.__h.selectValue('Đơn vị tài sản mới')"), "", "the confirmed create clears the unit");
       await assertCleanConsole("catalog-first create success");
     });
 
@@ -686,8 +714,10 @@ test("PortfolioPanel catalog-first asset creation: real Chromium at 375px", { ti
 
       await evaluate("window.__h.resolveCreate('owner-a', 201)");
       await waitForPendingSummary("owner-a");
+      await waitForDialog(false, "success closes the sheet after the retry");
       await evaluate("window.__h.resolveSummary('owner-a')");
       await waitForText("SJC", "the created asset after retry");
+      await openCreateSheet();
       assert.equal(await evaluate("window.__h.inputValue('Mã tài sản mới')"), "", "success clears the draft after the retry");
       await assertCleanConsole("ambiguous retry");
     });
@@ -754,8 +784,10 @@ test("PortfolioPanel catalog-first asset creation: real Chromium at 375px", { ti
 
       await evaluate("window.__h.switchOwner('owner-b')");
       await waitForPendingSummary("owner-b");
+      await waitForDialog(false, "owner switch closes the add-asset sheet");
       await evaluate("window.__h.resolveSummary('owner-b')");
       await waitForText("Chưa có tài sản", "owner B's empty state");
+      await openCreateSheet();
       await waitForCatalogOptions(3);
       assert.equal(await evaluate("window.__h.inputValue('Mã tài sản mới')"), "", "owner switch clears the symbol draft");
       assert.equal(await evaluate("window.__h.selectValue('Đơn vị tài sản mới')"), "", "owner switch clears the unit draft");
@@ -801,6 +833,7 @@ test("PortfolioPanel catalog-first asset creation: real Chromium at 375px", { ti
       await evaluate("window.__h.mount('owner-a')");
       await waitForPendingSummary("owner-a");
       await evaluate("window.__h.resolveSummary('owner-a')");
+      await openCreateSheet();
       await waitForText("Đang tải danh mục đơn vị...", "the catalog loading state");
       assert.deepEqual(await evaluate("window.__h.selectOptions('Đơn vị tài sản mới')"), [""], "no unit is offered while the catalog is pending");
       assert.equal(await evaluate("window.__h.textDisabled('Thêm tài sản')"), true, "create stays disabled while the catalog is pending");
@@ -817,6 +850,7 @@ test("PortfolioPanel catalog-first asset creation: real Chromium at 375px", { ti
       await evaluate("window.__h.mount('owner-a')");
       await waitForPendingSummary("owner-a");
       await evaluate("window.__h.resolveSummary('owner-a')");
+      await openCreateSheet();
       await waitForText("Danh mục chưa khả dụng", "the catalog failure message");
       assert.deepEqual(await evaluate("window.__h.selectOptions('Đơn vị tài sản mới')"), [""], "a failed catalog offers no unit");
       await fillDraft("SJC", "Vàng nhẫn 9999", undefined);

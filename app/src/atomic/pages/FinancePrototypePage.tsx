@@ -65,7 +65,7 @@ import {
   type QuickAddQueueLifecycle,
 } from "../../services/quickAddQueueLifecycle";
 
-export type PrototypeTab = "overview" | "transactions" | "budgets" | "reports" | "assistant" | "account";
+export type PrototypeTab = "overview" | "transactions" | "jars" | "budgets" | "reports" | "assistant" | "account";
 
 type AuthPhase = "checking" | "authenticated" | "unauthenticated";
 
@@ -527,6 +527,7 @@ function accountSubrouteBackTitle(pathname: string): string | null {
 
 function tabFromPath(pathname: string): PrototypeTab {
   if (pathname.startsWith("/transactions")) return "transactions";
+  if (pathname.startsWith("/jars")) return "jars";
   if (pathname.startsWith("/budgets")) return "budgets";
   if (pathname.startsWith("/reports")) return "reports";
   if (pathname.startsWith("/assistant")) return "assistant";
@@ -534,10 +535,11 @@ function tabFromPath(pathname: string): PrototypeTab {
   return "overview";
 }
 
-function pathFromTab(tab: PrototypeTab): "/" | "/transactions" | "/budgets" | "/reports" | "/assistant" | "/account" {
-  const paths: Record<PrototypeTab, "/" | "/transactions" | "/budgets" | "/reports" | "/assistant" | "/account"> = {
+function pathFromTab(tab: PrototypeTab): "/" | "/transactions" | "/jars" | "/budgets" | "/reports" | "/assistant" | "/account" {
+  const paths: Record<PrototypeTab, "/" | "/transactions" | "/jars" | "/budgets" | "/reports" | "/assistant" | "/account"> = {
 	 overview: "/",
 	 transactions: "/transactions",
+	 jars: "/jars",
 	 budgets: "/budgets",
 	 reports: "/reports",
 	 assistant: "/assistant",

@@ -328,7 +328,7 @@ test("375px and 1440px: bottom navigation matches the native shell", { timeout: 
       await setViewport(width);
       await sleep(80);
       const items = await evaluate("window.__h.navItems()");
-      assert.deepEqual(items, ["Tổng quan", "Giao dịch", "Ngân sách", "Tài khoản"], `${width}px: nav labels and order`);
+      assert.deepEqual(items, ["Tổng quan", "Giao dịch", "Hũ", "Tài khoản"], `${width}px: nav labels and order`);
       assert.ok(!items.includes("Trợ lý"), `${width}px: Assistant is not a primary tab`);
       assert.equal(
         await evaluate("document.querySelector('button[aria-label=\"Thêm giao dịch\"]') !== null"),

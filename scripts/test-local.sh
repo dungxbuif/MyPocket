@@ -15,7 +15,7 @@ echo "==> Running web audit, design, unit tests and build"
   npm audit --audit-level=high
   npm run check:design
   npm run test:design
-  node --test scripts/pwa-release-gate.test.mjs
+  node --test scripts/pwa-release-gate.test.mjs scripts/report-eligibility.test.mjs
   node scripts/ai-entry.test.mjs
   node scripts/travel-contract.test.mjs
   node scripts/travel-manual-link-service.test.mjs
