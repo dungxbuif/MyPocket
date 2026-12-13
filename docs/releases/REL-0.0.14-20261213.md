@@ -2,8 +2,9 @@
 artifact_type: release_note
 version: 0.0.14
 date: 2026-12-13
-status: in_progress
+status: released
 source_tag: prod-0.0.14
+promotion_tag: mypocket-prod-0.0.14
 supersedes: prod-0.0.13
 ---
 
@@ -40,6 +41,10 @@ and [VALIDATION_MATRIX.md](../work/VALIDATION_MATRIX.md).
 
 ## Production acceptance
 
-Pending protected GitLab app pipeline for `prod-0.0.14`, ops deployment
-pipeline, schema 64 migration verification, and public read-only smoke checks on
-`https://money.dungxbuif.com`.
+- **App pipeline (`homelab/mypocket` #180):** PASSED (`03:45`, `validate`, `test`, `build`, `promote` all green for `prod-0.0.14` @ `8f45a171`).
+- **Ops deployment pipeline (`homelab/homelab-ops` #181):** PASSED (`03:39`, `validate` + `deploy` green for `mypocket-prod-0.0.14` @ `53963ee4`, schema 64 applied).
+- **Live read-only verification on `https://money.dungxbuif.com`:**
+  - `GET /api/v1/health` -> HTTP 200 (`{"data":{"status":"ok"},"meta":null}`).
+  - `GET /sw.js` -> HTTP 200 (`9469` bytes, `const CACHE_NAME = "mypocket-web-v2"`).
+  - `GET /`, `/reports`, `/transactions`, `/manifest.webmanifest` -> HTTP 200.
+  - Hashed production assets `/assets/index-Do4G30v-.js` and `/assets/index-CXtIrwHj.css` -> HTTP 200.
