@@ -2,7 +2,7 @@
 artifact_type: release_note
 version: 0.0.15
 date: 2026-12-13
-status: releasing
+status: released
 source_tag: prod-0.0.15
 promotion_tag: mypocket-prod-0.0.15
 supersedes: prod-0.0.14
@@ -37,4 +37,12 @@ See [REL-0.0.14-20261213.md](REL-0.0.14-20261213.md) and [CHANGELOG.md](CHANGELO
 
 ## Production acceptance
 
-- Pending `homelab/mypocket` and `homelab/homelab-ops` pipeline verification for `prod-0.0.15`.
+- **App pipeline (`homelab/mypocket` #186):** PASSED (`release:main` #639, `build:web:image` #641, `build:image` #643 retry after transient registry push timeout on #640, `promote:homelab-ops` #642 all green for `prod-0.0.15` @ `c0d0fc77`).
+- **Ops deployment pipeline (`homelab/homelab-ops` #187):** PASSED (`validate:mypocket-release` #644, `deploy:mypocket` #645, `verify:mypocket-production` #646 all green for `mypocket-prod-0.0.15` @ `510da070`).
+- **Live read-only verification on `https://money.dungxbuif.com`:**
+  - `GET /api/v1/health` -> HTTP 200 (`{"data":{"status":"ok"},"meta":null}`).
+  - `GET /`, `/jars`, `/transactions`, `/reports`, `/account/portfolio` -> HTTP 200 (`851` bytes, referencing `/assets/index-2RUPXQP-.js` and `/apple-touch-icon.png`).
+  - `GET /assets/index-2RUPXQP-.js` (`1177162` bytes) and `/assets/index-CXtIrwHj.css` (`40214` bytes) -> HTTP 200.
+  - `GET /manifest.webmanifest` -> HTTP 200 (`737` bytes, PNG `192x192` + `512x512` + SVG).
+  - `GET /sw.js` -> HTTP 200 (`9650` bytes).
+  - `GET /apple-touch-icon.png` (`image/png`, `4083` bytes), `/pwa-icon-192.png` (`image/png`, `4429` bytes), `/pwa-icon-512.png` (`image/png`, `12715` bytes) -> HTTP 200.
