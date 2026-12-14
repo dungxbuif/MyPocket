@@ -99,10 +99,10 @@ See [correction evidence](../work/bugs/MCP-FINAL-REVIEW-20261020.md).
 The production API base URL is `https://money.dungxbuif.com/api/v1`. The
 same production host serves the root web application at `/` and browser deep
 links, while `/api/v1/*` continues to route to the Go API. Health is available
-at `/api/v1/health`, and the interactive Swagger UI is
-`/api/v1/docs/index.html`. The native app continues using the same API base
-URL. Public root, a settings deep link, API health and Swagger returned HTTP
-200 on 2026-12-08; authenticated deployed-host UAT remains open. See the
+at `/api/v1/health`. Public Swagger routes were closed at the edge on
+2026-12-14 and are being removed from the application. The native app continues
+using the same API base URL. Public root, a settings deep link, and API health
+remain available; authenticated deployed-host UAT remains open. See the
 [web guide](../guides/web.md), [0.0.11 release receipt](../releases/REL-0.0.11-20261208.md)
 and [production runbook](../operations/DEPLOYMENT.md).
 
@@ -354,9 +354,9 @@ Authenticated jar routes: `GET/POST /api/v1/jars`, `PUT/DELETE /api/v1/jars/{jar
 
 The current local Gin API will use a code-first Swagger contract: each Gin handler owns its Swagger annotations, and generated artifacts are derived from the Go source. Keep the generated surface limited to endpoints that exist in the running implementation; add annotations only when the corresponding handler and verification exist.
 
-Swagger UI is available at `/api/v1/docs/index.html`; the unauthenticated public
-entry point `/docs/` (and `/docs`) redirects there for stable links. Generated
-artifacts live under `backend/docs/`. Run `go generate ./cmd/api` from
+Swagger UI and its public redirect are disabled. Generated OpenAPI artifacts
+remain available in the source tree under `backend/docs/` for local contract
+checks; they are not served by the production API. Run `go generate ./cmd/api` from
 `backend/`: the generator declaration stays beside the Go API entry point, and
 endpoint annotations stay beside their handlers. There is no separate Swagger
 configuration file.

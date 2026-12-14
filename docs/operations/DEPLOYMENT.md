@@ -193,6 +193,15 @@ owner visual acceptance, Dynamic Type or APNs delivery. APNs remains disabled
 by default until Apple credentials, entitlements and a signed-device delivery
 check are available.
 
+## Current Swagger access rule — 2026-12-14
+
+The public MyPocket Swagger routes `/api/v1/docs` and `/docs`, including child
+paths, are closed by the Pi5 edge and must return 404. Do not restore the old
+Swagger checks below when following historical release procedures. Verify
+`/api/v1/health` returns 200 and both `/api/v1/docs/doc.json` and `/docs`
+return 404. The checked-in `backend/docs/swagger.json` is for local contract
+tests only. See [incident record](../work/bugs/PUBLIC-SWAGGER-EXPOSURE-20261214.md).
+
 ## API-only production mode — 2026-10-13
 
 The production origin routes directly to the Go API. `mypocket-api` and
@@ -438,8 +447,9 @@ physical UAT/Face ID acceptance.
 5. Update the API and worker Swarm services with the immutable image tag and
    registry auth; the API uses `/app/api` and the worker uses
    `--entrypoint /app/worker`. Wait until API and worker each report `1/1`.
-6. Verify `GET /api/v1/health` and `/api/v1/docs/index.html` return HTTP 200;
-   verify `/` does not serve the web bundle.
+6. Verify `GET /api/v1/health` returns HTTP 200 and the public Swagger paths
+   `/api/v1/docs/doc.json` and `/docs` return HTTP 404. The historical web
+   routing check below applies only to the API-only topology.
 
 Before opening the change window, run the GET-only route/version audit against
 the intended origin:

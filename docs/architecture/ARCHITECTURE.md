@@ -145,7 +145,7 @@ Frontend UI ownership: one primitive source `app/src/ui/theme.css` is imported b
 
 ## Runtime Flow
 
-Local development runs Vite on `:4173`, Gin on `:8080`, PostgreSQL on `:5432` and Redis on `:6379`. Swagger UI is served by Gin at `/api/v1/docs/index.html`.
+Local development runs Vite on `:4173`, Gin on `:8080`, PostgreSQL on `:5432` and Redis on `:6379`. OpenAPI is generated into `backend/docs/` for local checks; Gin does not serve Swagger routes.
 
 ## Dependencies
 

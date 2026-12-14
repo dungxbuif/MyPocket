@@ -18,4 +18,4 @@ MyPocket web dự kiến chạy tại `https://money.dungxbuif.com/` sau khi b�
 - Nhắc hằng ngày bằng thông báo cục bộ và phím tắt thu thập thông báo ngân hàng là chức năng riêng của iPhone. Bản web không hiển thị công tắc nhắc việc không hoạt động.
 - API key mới chỉ hiển thị một lần sau khi tạo. Lưu nó ở nơi an toàn trước khi rời màn hình. Thu hồi key trong Tài khoản nếu không còn dùng.
 
-Đây là tài liệu Markdown công khai, ổn định cho cả người dùng và trợ lý AI. Mô tả API chi tiết có tại `/api/v1/docs/doc.json`.
+Đây là tài liệu Markdown công khai, ổn định cho cả người dùng và trợ lý AI. Tài liệu OpenAPI chi tiết được lưu trong mã nguồn tại `backend/docs/swagger.json`; Swagger công khai đã đóng.

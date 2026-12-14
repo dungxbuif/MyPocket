@@ -95,8 +95,8 @@ func TestMCPAgentDocsCatalogLocatorAndExclusions(t *testing.T) {
 	if contract.ToolCount != 140 || len(mcpInventorySet()) != contract.ToolCount {
 		t.Fatalf("published tool count=%d; authenticated inventory=%d", contract.ToolCount, len(mcpInventorySet()))
 	}
-	if len(contract.ExcludedOperations) != 21 || len(mcpExcludedRouteInventory) != 21 {
-		t.Fatal("published exclusions must classify only the 21 non-tool routes")
+	if len(contract.ExcludedOperations) != 18 || len(mcpExcludedRouteInventory) != 18 {
+		t.Fatal("published exclusions must classify only the 18 non-tool routes")
 	}
 	seen := map[string]bool{}
 	for _, excluded := range contract.ExcludedOperations {

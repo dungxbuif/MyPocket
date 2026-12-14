@@ -10,6 +10,12 @@ shared_fields: [status]
 
 # Changelog
 
+## Security: public Swagger closure — 2026-12-14
+
+- Closed public MyPocket Swagger UI and JSON routes at the Pi5 edge. The Go
+  application route removal is prepared for the next protected release;
+  generated OpenAPI remains in source for contract verification.
+
 ## Agent skill documentation — 2026-12-13
 
 - Corrected the target from OpenCode to the installed OpenClaw `mypocket-finance` skill, added a current MCP tool map, and reverted the mistaken OpenCode-only commit. MyPocket application and API behavior are unchanged.

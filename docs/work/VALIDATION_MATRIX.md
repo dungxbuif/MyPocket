@@ -16,6 +16,18 @@ shared_fields:
 updated: 2026-12-12
 ---
 
+## Public Swagger closure — 2026-12-14
+
+| Gate | Result |
+| --- | --- |
+| Pre-mitigation reproduction | PASS: public `GET /api/v1/docs/doc.json` returned 200. |
+| Pi5 edge mitigation | PASS: guarded MyPocket route playbook, 23 tasks OK, 3 changed, no failures or rescue. |
+| External negative probes | PASS: `/api/v1/docs`, `/api/v1/docs/`, `/api/v1/docs/doc.json`, `/api/v1/docs/index.html`, `/docs`, `/docs/` all returned 404. |
+| Availability | PASS: `/api/v1/health` returned 200; web root/deep links returned 200 in the publication playbook. |
+| Application regression | PASS: `go test ./internal/controller/http ./cmd/api`; production app release pending. |
+
+See [incident](bugs/PUBLIC-SWAGGER-EXPOSURE-20261214.md).
+
 ## OpenClaw MyPocket skill correction — 2026-12-13
 
 | Gate | Result |

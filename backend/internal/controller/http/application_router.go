@@ -2,8 +2,6 @@ package httpapi
 
 import (
 	"net/http"
-
-	"github.com/gin-gonic/gin"
 )
 
 // ApplicationHandlers supplies dependencies without repeating route registration
@@ -47,7 +45,6 @@ type ApplicationHandlers struct {
 type ApplicationRouterOptions struct {
 	AllowedOrigins []string
 	MCPOptions     MCPHandlerOptions
-	DocsHandler    gin.HandlerFunc
 }
 
 // NewApplicationRouter is the sole application route assembly used by main and
@@ -85,12 +82,6 @@ func NewApplicationRouter(handlers ApplicationHandlers, options ApplicationRoute
 		r.RegisterAdvisorRoutes(applicationHandler(handlers.Advisor))
 	}
 	r.RegisterFeedbackRoutes(mcpFeedbackHandler(applicationHandler(handlers.Feedback)), applicationHandler(handlers.Changelog), applicationHandler(handlers.FeedbackAgent))
-	docs := options.DocsHandler
-	if docs == nil {
-		docs = gin.WrapH(http.NotFoundHandler())
-	}
-	r.Engine.GET("/api/v1/docs/*any", docs)
-	RegisterPublicDocsRedirect(r.Engine)
 	mcpOptions := options.MCPOptions
 	if mcpOptions.AllowedOrigins == nil {
 		mcpOptions.AllowedOrigins = options.AllowedOrigins

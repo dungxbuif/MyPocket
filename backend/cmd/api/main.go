@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	_ "github.com/mypocket/backend/docs"
 	"github.com/mypocket/backend/internal/config"
 	httpapi "github.com/mypocket/backend/internal/controller/http"
 	"github.com/mypocket/backend/internal/entity"
@@ -22,8 +21,6 @@ import (
 	"github.com/mypocket/backend/internal/infrastructure/storage"
 	transactionrepo "github.com/mypocket/backend/internal/repository"
 	"github.com/mypocket/backend/internal/usecase"
-	swaggerFiles "github.com/swaggo/files"
-	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
 //go:generate go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g main.go -d .,../../internal/controller/http,../../internal/usecase,../../internal/entity,../../internal/repository -o ../../docs --parseInternal
@@ -268,7 +265,6 @@ func main() {
 	handlers.FeedbackAgent = httpapi.NewFeedbackAgentMiddleware(cfg.FeedbackAgentToken)
 	router := httpapi.NewApplicationRouter(handlers, httpapi.ApplicationRouterOptions{
 		AllowedOrigins: cfg.CORSAllowedOrigins,
-		DocsHandler:    ginSwagger.WrapHandler(swaggerFiles.Handler),
 	})
 
 	if err := router.Engine.Run(cfg.HTTPAddr); err != nil {

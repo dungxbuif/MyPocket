@@ -14,20 +14,15 @@ import (
 	"github.com/mypocket/backend/internal/usecase"
 )
 
-func TestApplicationRouterPreservesPublicDocumentation(t *testing.T) {
+func TestApplicationRouterDoesNotExposeSwagger(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	router := NewApplicationRouter(ApplicationHandlers{}, ApplicationRouterOptions{DocsHandler: func(c *gin.Context) { c.String(http.StatusOK, "application docs") }})
-	for _, path := range []string{"/docs", "/docs/"} {
+	router := NewApplicationRouter(ApplicationHandlers{}, ApplicationRouterOptions{})
+	for _, path := range []string{"/docs", "/docs/", "/api/v1/docs", "/api/v1/docs/", "/api/v1/docs/doc.json", "/api/v1/docs/index.html"} {
 		response := httptest.NewRecorder()
 		router.Engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
-		if response.Code != http.StatusFound || response.Header().Get("Location") != "/api/v1/docs/index.html" {
-			t.Fatalf("documentation redirect %s = %d %q", path, response.Code, response.Header().Get("Location"))
+		if response.Code != http.StatusNotFound {
+			t.Fatalf("documentation path %s = %d, want 404", path, response.Code)
 		}
-	}
-	response := httptest.NewRecorder()
-	router.Engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/docs/index.html", nil))
-	if response.Code != http.StatusOK || response.Body.String() != "application docs" {
-		t.Fatalf("configured documentation handler was lost: %d %s", response.Code, response.Body.String())
 	}
 }
 

@@ -22,6 +22,15 @@ shared_fields:
 updated: 2026-12-12
 ---
 
+## Public Swagger closure — 2026-12-14
+
+Owner requested immediate closure. Pi5 Traefik now excludes `/api/v1/docs`
+and `/docs` paths from both MyPocket routers; external probes returned 404
+for both path families and API health returned 200. The local application
+router removal and public documentation updates are verified by focused Go
+tests but await the normal source-tag/ops promotion release. See
+[incident record](work/bugs/PUBLIC-SWAGGER-EXPOSURE-20261214.md).
+
 ## OpenClaw MyPocket skill correction — 2026-12-13
 
 The owner corrected the target from OpenCode to OpenClaw. Commit `be10d96a` reverts the mistaken OpenCode skill/documentation commit. The installed `~/.openclaw/workspace/skills/mypocket-finance/SKILL.md` now points to a task-oriented MCP tool map covering the current API families. All 86 listed tool names match the backend operation catalog; OpenClaw reports the installed workspace skill eligible and visible. No application/API behavior changed. See [work item](work/tickets/OPENCLAW-MYPOCKET-FINANCE-SKILL-20261213.md) and [validation](work/VALIDATION_MATRIX.md).

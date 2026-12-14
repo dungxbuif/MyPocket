@@ -1,6 +1,6 @@
 # Public docs route
 
-Status: locally verified; rollout remains open.
+Status: superseded by [public Swagger exposure response](../bugs/PUBLIC-SWAGGER-EXPOSURE-20261214.md) on 2026-12-14.
 
 ## Decision
 

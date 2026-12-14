@@ -31,7 +31,7 @@ or backend provider credentials.
 | Debug API base | `http://127.0.0.1:8080/api/v1` |
 | Release API base | `https://money.dungxbuif.com/api/v1` |
 | Public API health | `https://money.dungxbuif.com/api/v1/health` |
-| Swagger UI | `https://money.dungxbuif.com/api/v1/docs/index.html` |
+| API reference | `backend/docs/swagger.json` trong mã nguồn; không có Swagger công khai |
 | URL scheme | `mypocket://` |
 | Orientation | Portrait only |
 | Version/build in the checked-in plist | `1.2.0 (3)` |
@@ -226,7 +226,7 @@ bundle_id=com.mypocket.ios
 deployment_target=iOS17.0
 release_api=https://money.dungxbuif.com/api/v1
 health=https://money.dungxbuif.com/api/v1/health
-docs=https://money.dungxbuif.com/api/v1/docs/index.html
+docs=backend/docs/swagger.json (source repository only)
 debug_api=http://127.0.0.1:8080/api/v1
 personal_entitlements=mobile-ios/MyPocketIOS/Signing/MyPocketIOS.personal.entitlements
 build_gate=mobile-ios/scripts/verify-project.sh

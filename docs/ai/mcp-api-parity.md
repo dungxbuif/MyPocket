@@ -49,7 +49,7 @@ resources, `mypocket://guide/{overview,money-and-time,writes,errors}`. They hold
 no owner data and need the same authentication as tools. There are no prompts.
 The server implementation version is `2.0.0`.
 The current tested inventory is 140 named tools covering every authenticated
-owner operation, with 21 excluded credential-establishment, public, or
+owner operation, with 18 excluded credential-establishment, public, or
 security-sensitive operations. Device notification authority issuance and
 revocation are deliberately excluded because an agent must never mint or
 revoke a device credential. No owner business route is excluded merely because
@@ -86,9 +86,6 @@ are route classifications, not permission scopes:
     "GET /api/v1/mcp",
     "POST /api/v1/mcp",
     "DELETE /api/v1/mcp",
-    "GET /api/v1/docs/{any}",
-    "GET /docs",
-    "GET /docs/",
     "POST /api/v1/notification-imports/device-authority",
     "DELETE /api/v1/notification-imports/device-authority/{id}"
   ]
@@ -99,7 +96,7 @@ Login/refresh/device-login/Google exchange establish credentials outside MCP.
 Notification device-authority issuance and revocation are also outside MCP so
 an agent cannot mint or revoke a background-ingestion credential.
 The `/agent/*` and `/internal/*` feedback routes require their dedicated service
-token and are never granted by user credentials. Health, changelog and docs are
+token and are never granted by user credentials. Health and changelog are
 public surfaces; the MCP endpoint itself never becomes a recursive tool.
 
 ## Calls, owner binding and writes

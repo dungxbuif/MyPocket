@@ -18,6 +18,13 @@ shared_fields:
 updated: 2026-12-12
 ---
 
+## Public Swagger closure — 2026-12-14
+
+- **IN PROGRESS:** `PUBLIC-SWAGGER-EXPOSURE-20261214` — public edge routes
+  closed and externally verified; application handler removal prepared and
+  tested locally. Release through protected `prod-*` source tag and ops digest
+  promotion remains open. [Incident](bugs/PUBLIC-SWAGGER-EXPOSURE-20261214.md).
+
 ## OpenClaw MyPocket skill correction — 2026-12-13
 
 - **VERIFIED:** `OPENCLAW-MYPOCKET-FINANCE-SKILL-20261213` — mistaken OpenCode skill reverted; installed OpenClaw `mypocket-finance` skill updated for current MCP tool families. OpenClaw discovery passes and 86/86 referenced tool names match the backend catalog. No MyPocket runtime, API or UI change.

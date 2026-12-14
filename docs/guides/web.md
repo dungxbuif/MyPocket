@@ -203,7 +203,7 @@ production 0.0.12; thử nghiệm trên máy chủ có đăng nhập vẫn còn 
 | Mục | Contract hiện tại |
 | --- | --- |
 | Gốc web | `https://money.dungxbuif.com/` |
-| API | `https://money.dungxbuif.com/api/v1`; tài liệu tại `/api/v1/docs/index.html` và [API reference](../architecture/API.md) |
+| API | `https://money.dungxbuif.com/api/v1`; xem [API reference](../architecture/API.md). Swagger công khai đã đóng. |
 | Route chính | `/`, `/transactions`, `/budgets`, `/account`, `/assistant` |
 | Route tài khoản | `/account/wallets`, `/account/groups`, `/account/budgets`, `/account/recurring`, `/account/travel`, `/account/portfolio`, `/account/obligations`, `/account/credit`, `/account/notifications`, `/account/bank-imports`, `/account/api-keys`, `/account/settings` |
 | Xác thực | Các route tài chính cần phiên chủ tài khoản; dùng contract tại [Auth API](../architecture/AUTH_API.md). Không đưa token/API key vào URL hoặc nội dung công khai. |
