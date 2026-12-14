@@ -26,13 +26,17 @@ updated: 2026-12-12
 
 Owner requested immediate closure. Pi5 Traefik now excludes `/api/v1/docs`
 and `/docs` paths from both MyPocket routers; external probes returned 404
-for both path families and API health returned 200. The local application
-router removal and public documentation updates are verified by focused Go
-tests but await the normal source-tag/ops promotion release. See
+for both path families and API health returned 200. The application router
+removal and public documentation updates passed Go tests and were released
+through the normal source-tag/ops promotion path. See
 [incident record](work/bugs/PUBLIC-SWAGGER-EXPOSURE-20261214.md).
 The first release tag `prod-0.0.16` promoted but ops rolled back because its
 legacy health gate expected Swagger 200. Ops commit `e78c1ff` now requires
-Swagger 404; `prod-0.0.17` is the next release attempt.
+Swagger 404; `prod-0.0.17` was the corrected release.
+`prod-0.0.17` completed app pipeline #190 and ops pipeline #191; VM100 services
+run the promoted digest at 1/1 and external health/docs probes returned
+200/404. See [release receipt](releases/REL-0.0.17-20261214.md). The installed
+OpenClaw skill now includes exact `jars.month.update` argument guidance.
 
 ## OpenClaw MyPocket skill correction — 2026-12-13
 

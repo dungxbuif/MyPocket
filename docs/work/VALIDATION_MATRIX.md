@@ -24,9 +24,12 @@ updated: 2026-12-12
 | Pi5 edge mitigation | PASS: guarded MyPocket route playbook, 23 tasks OK, 3 changed, no failures or rescue. |
 | External negative probes | PASS: `/api/v1/docs`, `/api/v1/docs/`, `/api/v1/docs/doc.json`, `/api/v1/docs/index.html`, `/docs`, `/docs/` all returned 404. |
 | Availability | PASS: `/api/v1/health` returned 200; web root/deep links returned 200 in the publication playbook. |
-| Application regression | PASS: `go test ./internal/controller/http ./cmd/api`; production app release pending. |
+| Application regression | PASS: `go test ./internal/controller/http ./cmd/api`; production app released in `prod-0.0.17`. |
 | `prod-0.0.16` rollout | FAIL then safe rollback: ops release health gate still expected public Swagger 200; API, worker and web restored to previous digests. |
 | Ops health gate correction | PASS: `python3 -m unittest automation.tests.test_mypocket_release -q` (23 tests); public docs 404 is required by `e78c1ff`. |
+| `prod-0.0.17` release | PASS: app pipeline #190 and ops pipeline #191; validate, deploy and verify jobs all passed. |
+| Live production | PASS: VM100 API, worker and web 1/1 on promoted digests; external health 200 and Swagger JSON plus `/docs` 404. Public `llms.txt` and help reflect closure. |
+| OpenClaw jar skill | PASS: `openclaw skills info mypocket-finance --json` shows eligible/modelVisible; installed skill names `jars.month.update` and correct flat fields. Live MCP `tools/list` not checked because helper has no read-only list command. |
 
 See [incident](bugs/PUBLIC-SWAGGER-EXPOSURE-20261214.md).
 

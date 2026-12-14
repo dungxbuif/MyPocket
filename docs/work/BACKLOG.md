@@ -20,12 +20,16 @@ updated: 2026-12-12
 
 ## Public Swagger closure — 2026-12-14
 
-- **IN PROGRESS:** `PUBLIC-SWAGGER-EXPOSURE-20261214` — public edge routes
-  closed and externally verified; application handler removal prepared and
-  tested locally. Release through protected `prod-*` source tag and ops digest
-  promotion remains open. [Incident](bugs/PUBLIC-SWAGGER-EXPOSURE-20261214.md).
-  `prod-0.0.16` rolled back due to a legacy docs health assertion; corrected
-  ops gate is on main, with `prod-0.0.17` next.
+- **VERIFIED:** `PUBLIC-SWAGGER-EXPOSURE-20261214` — public edge routes and
+  application handler are closed; production release and negative probes
+  passed. `prod-0.0.16` rolled back due to a legacy docs health assertion;
+  corrected ops gate and `prod-0.0.17` completed.
+  [Incident](bugs/PUBLIC-SWAGGER-EXPOSURE-20261214.md).
+- **VERIFIED:** `prod-0.0.17` app #190 and ops #191 passed; Swagger remains
+  404 and health 200. [Release](../releases/REL-0.0.17-20261214.md).
+- **VERIFIED:** OpenClaw skill now documents `jars.month.update` arguments and
+  owner review; live `tools/list` discovery remains unverified because the
+  installed helper offers no list operation.
 
 ## OpenClaw MyPocket skill correction — 2026-12-13
 

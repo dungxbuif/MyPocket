@@ -1,6 +1,6 @@
 # Public Swagger exposure — 2026-12-14
 
-Status: in_progress. Owner requested immediate closure and removal.
+Status: verified. Owner requested immediate closure and removal.
 
 ## Reproduction and cause
 
@@ -35,8 +35,8 @@ mitigation stays in force independent of application release timing.
 - External probes: `/api/v1/docs`, `/api/v1/docs/`, `/api/v1/docs/doc.json`,
   `/api/v1/docs/index.html`, `/docs`, `/docs/` returned 404; health returned 200.
 - Local Go: `go test ./internal/controller/http ./cmd/api` passed after route
-  removal. Production API still runs its previous image until a protected
-  source-tag release promotes a new digest through homelab-ops.
+  removal. At this checkpoint, production still ran its previous image; the
+  later release evidence is recorded below.
 
 ## Release attempt — 2026-12-14
 
@@ -45,4 +45,12 @@ successfully, but the ops deploy health gate still required public Swagger UI
 to return 200. The release failed and the rollback restored the previous API,
 worker and web digests. The edge continues to return 404 for Swagger. Ops
 commit `e78c1ff` changes the health gate to require 404 and includes a
-regression test; the next source tag is `prod-0.0.17`.
+regression test; `prod-0.0.17` was the corrected source tag.
+
+## Final production verification
+
+`prod-0.0.17` completed app pipeline #190 and ops pipeline #191, including
+VM100 deploy and verify. API/worker and web run the promoted immutable digests
+at 1/1 replicas. External health returned 200, while Swagger JSON and `/docs`
+returned 404. Public `llms.txt` and web help show the revised reference
+location. [Release receipt](../../releases/REL-0.0.17-20261214.md).

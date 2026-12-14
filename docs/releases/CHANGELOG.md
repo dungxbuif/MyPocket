@@ -17,7 +17,9 @@ shared_fields: [status]
   generated OpenAPI remains in source for contract verification.
 - `prod-0.0.16` built and promoted but was rolled back by the old Swagger 200
   release check. Ops now requires Swagger 404; `prod-0.0.17` is the corrected
-  release attempt.
+  release.
+- `prod-0.0.17` passed the protected application and ops pipelines and is
+  deployed on VM100. Public health is 200 and Swagger routes are 404.
 
 ## Agent skill documentation — 2026-12-13
 

@@ -26,3 +26,25 @@ Trace: [backlog](../BACKLOG.md), [API master](../../architecture/API.md), [MCP c
 - Updated the installed OpenClaw `mypocket-finance` skill and added `references/current-mcp-tools.md`. Existing helper-only credential handling, owner review, version and idempotency rules remain in place. The new map covers ledger, budget/jars, monthly/savings reports, Travel, portfolio, notifications/reminders, AI entry and Assistant.
 - All 86 named tools in the new reference match `backend/internal/controller/http/mcp_operation_catalog.go`. `openclaw skills info mypocket-finance --json` reports source `openclaw-workspace`, `eligible:true`, `modelVisible:true`, and the intended skill path. No finance write or credential read was performed.
 - No public MyPocket UI/API behavior changed, so the public web guide, OpenAPI and design page specs do not require edits. The OpenClaw skill/reference are the AI-agent-readable surface. No migration, config change, deployment or ADR is needed. Owner chat UAT is not required for this instruction-only correction; the installed-skill discovery check is the acceptance gate.
+
+## 2026-12-14 jar allocation follow-up
+
+The owner asked whether OpenClaw can find the jar allocation API after the
+production release. Its installed skill names `jars.month.update`, but does
+not spell out the arguments, so add the exact owner workflow to the skill and
+reference: read `jars.list` for the stable jar ID and current name, then use
+`jars.month.update` with `jar_id`, `month` (`YYYY-MM`), `name`,
+`allocation_mode` (`none`, `fixed`, or `percent`) and the matching allocation
+amount or percentage. Obtain owner confirmation before writing and read back
+the updated month. Verify skill discovery and reference against the Go catalog;
+do not use financial writes or expose credentials as a test. This changes only
+OpenClaw instructions, not the MyPocket API or public UI.
+
+The installed `SKILL.md` and `references/current-mcp-tools.md` now name the
+exact jar update tool and its flat argument fields, preserve the current jar
+name unless the owner requests a rename, and require confirmation plus a read
+back. `openclaw skills info mypocket-finance --json` reports `eligible:true`
+and `modelVisible:true`. The released Go catalog includes
+`jars.month.update` at `PUT /api/v1/jars/{jar_id}/months/{month}`. The helper
+does not expose a read-only `tools/list` command, so live MCP declaration
+discovery was not claimed; no financial record or credential was accessed.
