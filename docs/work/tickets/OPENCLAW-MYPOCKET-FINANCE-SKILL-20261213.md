@@ -48,3 +48,33 @@ and `modelVisible:true`. The released Go catalog includes
 `jars.month.update` at `PUT /api/v1/jars/{jar_id}/months/{month}`. The helper
 does not expose a read-only `tools/list` command, so live MCP declaration
 discovery was not claimed; no financial record or credential was accessed.
+
+## 2026-12-14 direct-tool alias correction
+
+The Gateway log proves the deployed MCP name `jars.month.update` is registered
+to OpenClaw's provider-safe direct-tool alias `mypocket__jars-month-update`.
+The previous skill named only the raw MCP/helper spelling. OpenClaw attempted
+raw names as direct tools and reported `unknown tool`. Clarify in the installed
+skill and agent reference that direct agent tool calls use the alias while
+`mypocket-mcp call` uses the raw name. The deployed catalog and helper remain
+unchanged. Verify the alias in Gateway logs and skill discovery; do not issue
+a write to test name resolution. This is an instruction correction, with no
+MyPocket API, security, or public user documentation change.
+
+### Result
+
+The installed `SKILL.md` and `references/current-mcp-tools.md` now distinguish
+the direct OpenClaw aliases from raw names used by `mypocket-mcp call`. Gateway
+registration logs show `jars.month.update` mapped to
+`mypocket__jars-month-update`, with corresponding list/report aliases. Skill
+discovery still reports `eligible:true` and `modelVisible:true`. A read-only
+agent test could not verify a direct call: the primary `omlx/Qwen4` request
+timed out and the FPT DeepSeek fallback returned HTTP 401 before any MyPocket
+tool call. These model failures must not be reported as a missing MCP API.
+
+No jar allocation was changed during this diagnostic. The owner has supplied
+six fixed VND amounts but has not yet identified the target month, and the web
+session remained on its login check. Public MyPocket documentation is unchanged
+because the deployed API and user-facing behavior did not change. The installed
+skill/reference are the updated agent-readable guidance; no migration or
+deployment is involved.
