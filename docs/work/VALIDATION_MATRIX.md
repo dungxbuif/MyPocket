@@ -25,6 +25,8 @@ updated: 2026-12-12
 | External negative probes | PASS: `/api/v1/docs`, `/api/v1/docs/`, `/api/v1/docs/doc.json`, `/api/v1/docs/index.html`, `/docs`, `/docs/` all returned 404. |
 | Availability | PASS: `/api/v1/health` returned 200; web root/deep links returned 200 in the publication playbook. |
 | Application regression | PASS: `go test ./internal/controller/http ./cmd/api`; production app release pending. |
+| `prod-0.0.16` rollout | FAIL then safe rollback: ops release health gate still expected public Swagger 200; API, worker and web restored to previous digests. |
+| Ops health gate correction | PASS: `python3 -m unittest automation.tests.test_mypocket_release -q` (23 tests); public docs 404 is required by `e78c1ff`. |
 
 See [incident](bugs/PUBLIC-SWAGGER-EXPOSURE-20261214.md).
 

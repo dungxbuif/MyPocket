@@ -37,3 +37,12 @@ mitigation stays in force independent of application release timing.
 - Local Go: `go test ./internal/controller/http ./cmd/api` passed after route
   removal. Production API still runs its previous image until a protected
   source-tag release promotes a new digest through homelab-ops.
+
+## Release attempt — 2026-12-14
+
+The owner authorized release. Source tag `prod-0.0.16` built and promoted
+successfully, but the ops deploy health gate still required public Swagger UI
+to return 200. The release failed and the rollback restored the previous API,
+worker and web digests. The edge continues to return 404 for Swagger. Ops
+commit `e78c1ff` changes the health gate to require 404 and includes a
+regression test; the next source tag is `prod-0.0.17`.

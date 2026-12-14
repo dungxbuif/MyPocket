@@ -30,6 +30,9 @@ for both path families and API health returned 200. The local application
 router removal and public documentation updates are verified by focused Go
 tests but await the normal source-tag/ops promotion release. See
 [incident record](work/bugs/PUBLIC-SWAGGER-EXPOSURE-20261214.md).
+The first release tag `prod-0.0.16` promoted but ops rolled back because its
+legacy health gate expected Swagger 200. Ops commit `e78c1ff` now requires
+Swagger 404; `prod-0.0.17` is the next release attempt.
 
 ## OpenClaw MyPocket skill correction — 2026-12-13
 

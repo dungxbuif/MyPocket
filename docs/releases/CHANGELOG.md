@@ -15,6 +15,9 @@ shared_fields: [status]
 - Closed public MyPocket Swagger UI and JSON routes at the Pi5 edge. The Go
   application route removal is prepared for the next protected release;
   generated OpenAPI remains in source for contract verification.
+- `prod-0.0.16` built and promoted but was rolled back by the old Swagger 200
+  release check. Ops now requires Swagger 404; `prod-0.0.17` is the corrected
+  release attempt.
 
 ## Agent skill documentation — 2026-12-13
 
