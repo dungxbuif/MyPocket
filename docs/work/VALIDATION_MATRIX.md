@@ -29,6 +29,7 @@ updated: 2026-12-12
 | Ops health gate correction | PASS: `python3 -m unittest automation.tests.test_mypocket_release -q` (23 tests); public docs 404 is required by `e78c1ff`. |
 | `prod-0.0.17` release | PASS: app pipeline #190 and ops pipeline #191; validate, deploy and verify jobs all passed. |
 | Live production | PASS: VM100 API, worker and web 1/1 on promoted digests; external health 200 and Swagger JSON plus `/docs` 404. Public `llms.txt` and help reflect closure. |
+| Direct API and MCP boundary | PASS: `docker exec` request to new API container returned 404 for `/api/v1/docs/doc.json`; unauthenticated public `/api/v1/mcp` returned 401. |
 | OpenClaw jar skill | PASS: `openclaw skills info mypocket-finance --json` shows eligible/modelVisible; installed skill names `jars.month.update` and correct flat fields. Live MCP `tools/list` not checked because helper has no read-only list command. |
 
 See [incident](bugs/PUBLIC-SWAGGER-EXPOSURE-20261214.md).

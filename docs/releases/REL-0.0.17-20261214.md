@@ -11,6 +11,8 @@ passed validation, VM100 deployment and independent production verification.
 - API and worker: `sha256:1f37d3bfe6df20ed92d0107c571e188f423ee294e8dc049a6a71e0cb343b87d7`, 1/1 each.
 - Web: `sha256:1d04a6bf2570a1c945de12f7dcaf7a34a0b56d633263edcf74d4e9905be00d9e`, 1/1.
 - Public `/api/v1/health`: 200; `/api/v1/docs/doc.json` and `/docs`: 404.
+- The new API container itself returned 404 for Swagger JSON, and
+  unauthenticated public `/api/v1/mcp` returned 401.
 - Public `llms.txt` and web help now state that generated OpenAPI is in the
   source repository and public Swagger is closed.
 - Database migration remained at declared version 64; the ops pipeline owns
